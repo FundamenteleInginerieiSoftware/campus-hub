@@ -3,7 +3,7 @@
 **Role:** Member 4 (incidents, frontend lead)
 **Date:** 2026-11-29
 **Files:** `backend/src/main/java/com/campus/incident/web/IncidentResponse.java`, `IncidentService.java`, `IncidentController.java`, incident tests (`IncidentControllerTest`, `AdminIncidentControllerTest`, `IncidentServiceTest`, `IncidentFlowIT`), `DemoFlowIT` step 11, `frontend/src/api/incidents.ts`, `IncidentDetailsPage.tsx`, `MyIncidentsPage.tsx`, `IncidentQueuePage.tsx`, `docs/api-contract.md`, `docs/modules/incident.md` (new), `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** (Closes #269, points 3 and 5)
+**PR:** #412 (Closes #269, points 3 and 5)
 
 ---
 
