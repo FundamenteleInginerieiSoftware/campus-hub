@@ -10,8 +10,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
+import com.campus.common.error.BadRequestException;
 import com.campus.common.error.BusinessRuleException;
-import com.campus.common.error.UnauthorizedException;
 import com.campus.config.SecurityConfig;
 import com.campus.user.api.Role;
 import com.campus.user.service.UserService;
@@ -220,8 +220,8 @@ class UserControllerTest {
     }
 
     @Test
-    void changePasswordPropagates401InvalidCredentialsFromService() throws Exception {
-        doThrow(new UnauthorizedException("INVALID_CREDENTIALS", "Current password is incorrect"))
+    void changePasswordPropagates400InvalidCurrentPasswordFromService() throws Exception {
+        doThrow(new BadRequestException("INVALID_CURRENT_PASSWORD", "Current password is incorrect"))
                 .when(userService)
                 .changePassword(any());
 
@@ -235,12 +235,12 @@ class UserControllerTest {
 
         assertThat(response.getStatus())
                 .as(
-                        "UnauthorizedException from UserService must map to 401 (body: %s); see GlobalExceptionHandler.handleAppException",
+                        "BadRequestException from UserService must map to 400 (body: %s); see GlobalExceptionHandler.handleAppException",
                         response.getContentAsString())
-                .isEqualTo(401);
+                .isEqualTo(400);
         assertThat(codeOf(response))
-                .as("wrong current password must propagate INVALID_CREDENTIALS; see UserService.changePassword")
-                .isEqualTo("INVALID_CREDENTIALS");
+                .as("wrong current password must propagate INVALID_CURRENT_PASSWORD; see UserService.changePassword")
+                .isEqualTo("INVALID_CURRENT_PASSWORD");
     }
 
     @Test

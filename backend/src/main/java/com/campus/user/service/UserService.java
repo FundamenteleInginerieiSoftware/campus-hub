@@ -1,9 +1,9 @@
 package com.campus.user.service;
 
 import com.campus.common.audit.AuditService;
+import com.campus.common.error.BadRequestException;
 import com.campus.common.error.BusinessRuleException;
 import com.campus.common.error.NotFoundException;
-import com.campus.common.error.UnauthorizedException;
 import com.campus.common.security.CurrentUser;
 import com.campus.user.api.Role;
 import com.campus.user.api.UserApi;
@@ -76,7 +76,7 @@ public class UserService implements UserApi {
 
     // PUT /api/v1/users/me/password. The id always comes from the token (CurrentUser), never from the
     // request body. Checks the current password before the reuse check so a caller cannot probe
-    // guesses against 409 PASSWORD_UNCHANGED instead of 401 INVALID_CREDENTIALS.
+    // guesses against 409 PASSWORD_UNCHANGED instead of 400 INVALID_CURRENT_PASSWORD.
     @Transactional
     public void changePassword(ChangePasswordRequest request) {
         Long id = currentUser.id();
@@ -88,7 +88,9 @@ public class UserService implements UserApi {
         // bytes, so a longer input can never be the real password and must fail without calling it.
         if (!fitsBcrypt(request.currentPassword())
                 || !passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
-            throw new UnauthorizedException("INVALID_CREDENTIALS", "Current password is incorrect");
+            // Bug fixed: this answered 401, and the frontend's apiFetch treats any 401 on a request with a
+            // token as an expired session, so a typo logged the user out. Fix: 400, which the form can show.
+            throw new BadRequestException("INVALID_CURRENT_PASSWORD", "Current password is incorrect");
         }
 
         if (request.newPassword().equals(request.currentPassword())) {

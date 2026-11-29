@@ -40,10 +40,9 @@ public class UserController {
     @ApiResponse(
             responseCode = "400",
             description =
-                    "Missing fields, new password outside 8–72 characters, or over 72 UTF-8 bytes (VALIDATION_FAILED)")
-    @ApiResponse(
-            responseCode = "401",
-            description = "Missing/invalid token (UNAUTHORIZED) or wrong current password (INVALID_CREDENTIALS)")
+                    "Missing fields, new password outside 8–72 characters or over 72 UTF-8 bytes (VALIDATION_FAILED),"
+                            + " or wrong current password (INVALID_CURRENT_PASSWORD)")
+    @ApiResponse(responseCode = "401", description = "Missing or invalid token (UNAUTHORIZED)")
     @ApiResponse(responseCode = "409", description = "New password matches the current password (PASSWORD_UNCHANGED)")
     public void changePassword(@Valid @RequestBody ChangePasswordRequest request) {
         userService.changePassword(request);

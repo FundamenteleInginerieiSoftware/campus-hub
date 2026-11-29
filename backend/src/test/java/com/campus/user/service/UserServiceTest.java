@@ -9,9 +9,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.campus.common.audit.AuditService;
+import com.campus.common.error.BadRequestException;
 import com.campus.common.error.BusinessRuleException;
 import com.campus.common.error.NotFoundException;
-import com.campus.common.error.UnauthorizedException;
 import com.campus.common.security.CurrentUser;
 import com.campus.user.api.Role;
 import com.campus.user.api.UserSummary;
@@ -155,10 +155,10 @@ class UserServiceTest {
         when(passwordEncoder.matches("wrongPass", "{bcrypt}old-hash")).thenReturn(false);
 
         assertThatThrownBy(() -> userService.changePassword(new ChangePasswordRequest("wrongPass", "newPass123")))
-                .as("wrong current password must throw 401 INVALID_CREDENTIALS; see UserService.changePassword")
-                .isInstanceOf(UnauthorizedException.class)
+                .as("wrong current password must throw 400 INVALID_CURRENT_PASSWORD; see UserService.changePassword")
+                .isInstanceOf(BadRequestException.class)
                 .extracting("code")
-                .isEqualTo("INVALID_CREDENTIALS");
+                .isEqualTo("INVALID_CURRENT_PASSWORD");
         assertThat(user.getPasswordHash())
                 .as("failed password change must leave stored hash untouched; see UserService.changePassword")
                 .isEqualTo("{bcrypt}old-hash");
@@ -176,10 +176,10 @@ class UserServiceTest {
 
         assertThatThrownBy(() -> userService.changePassword(new ChangePasswordRequest(overLimit, "newPass123")))
                 .as(
-                        "currentPassword over 72 UTF-8 bytes must fail with 401 INVALID_CREDENTIALS before calling BCrypt; see UserService.changePassword")
-                .isInstanceOf(UnauthorizedException.class)
+                        "currentPassword over 72 UTF-8 bytes must fail with 400 INVALID_CURRENT_PASSWORD before calling BCrypt; see UserService.changePassword")
+                .isInstanceOf(BadRequestException.class)
                 .extracting("code")
-                .isEqualTo("INVALID_CREDENTIALS");
+                .isEqualTo("INVALID_CURRENT_PASSWORD");
         assertThat(user.getPasswordHash())
                 .as(
                         "rejected >72-byte current password must leave stored hash untouched; see UserService.changePassword")
@@ -232,10 +232,10 @@ class UserServiceTest {
 
         assertThatThrownBy(() -> userService.changePassword(new ChangePasswordRequest("wrongPass123", "wrongPass123")))
                 .as(
-                        "wrong current password must return 401 INVALID_CREDENTIALS even when newPassword equals it; see UserService.changePassword")
-                .isInstanceOf(UnauthorizedException.class)
+                        "wrong current password must return 400 INVALID_CURRENT_PASSWORD even when newPassword equals it; see UserService.changePassword")
+                .isInstanceOf(BadRequestException.class)
                 .extracting("code")
-                .isEqualTo("INVALID_CREDENTIALS");
+                .isEqualTo("INVALID_CURRENT_PASSWORD");
         verify(passwordEncoder, never()).encode(any());
         verifyNoInteractions(auditService);
     }

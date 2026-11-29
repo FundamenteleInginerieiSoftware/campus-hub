@@ -94,7 +94,7 @@ class ChangePasswordIT {
     }
 
     @Test
-    void wrongCurrentPasswordReturns401LeavesOldPasswordWorkingAndWritesNoAuditRow() throws Exception {
+    void wrongCurrentPasswordReturns400LeavesOldPasswordWorkingAndWritesNoAuditRow() throws Exception {
         long userId = register("change-wrong@campus.test", "oldPass123");
         String token = loginAndExtractToken("change-wrong@campus.test", "oldPass123");
 
@@ -102,12 +102,12 @@ class ChangePasswordIT {
 
         assertThat(response.getStatus())
                 .as(
-                        "wrong current password must return 401 (body: %s); see UserService.changePassword",
+                        "wrong current password must return 400 (body: %s); see UserService.changePassword",
                         response.getContentAsString())
-                .isEqualTo(401);
+                .isEqualTo(400);
         assertThat(codeOf(response))
-                .as("wrong current password must return INVALID_CREDENTIALS; see UserService.changePassword")
-                .isEqualTo("INVALID_CREDENTIALS");
+                .as("wrong current password must return INVALID_CURRENT_PASSWORD; see UserService.changePassword")
+                .isEqualTo("INVALID_CURRENT_PASSWORD");
         assertThat(attemptLogin("change-wrong@campus.test", "oldPass123").getStatus())
                 .as("failed change must keep the old password working; see UserService.changePassword")
                 .isEqualTo(200);
@@ -137,7 +137,7 @@ class ChangePasswordIT {
     }
 
     @Test
-    void currentPasswordOver72Utf8BytesReturns401InvalidCredentialsWithoutServerError() throws Exception {
+    void currentPasswordOver72Utf8BytesReturns400InvalidCurrentPasswordWithoutServerError() throws Exception {
         long userId = register("change-long@campus.test", "oldPass123");
         String token = loginAndExtractToken("change-long@campus.test", "oldPass123");
 
@@ -145,12 +145,12 @@ class ChangePasswordIT {
 
         assertThat(response.getStatus())
                 .as(
-                        "currentPassword over 72 UTF-8 bytes must return 401, never 400 or 500 (body: %s); see UserService.changePassword",
+                        "currentPassword over 72 UTF-8 bytes must return 400 INVALID_CURRENT_PASSWORD, never 500 (body: %s); see UserService.changePassword",
                         response.getContentAsString())
-                .isEqualTo(401);
+                .isEqualTo(400);
         assertThat(codeOf(response))
-                .as("over-72-byte currentPassword must return INVALID_CREDENTIALS; see UserService.changePassword")
-                .isEqualTo("INVALID_CREDENTIALS");
+                .as("over-72-byte currentPassword must return INVALID_CURRENT_PASSWORD; see UserService.changePassword")
+                .isEqualTo("INVALID_CURRENT_PASSWORD");
         assertThat(passwordChangedAuditCount(userId))
                 .as("rejected >72-byte currentPassword must not write an audit row; see UserService.changePassword")
                 .isZero();

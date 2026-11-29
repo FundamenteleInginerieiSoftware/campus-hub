@@ -10,8 +10,9 @@ import java.nio.charset.StandardCharsets;
 /**
  * Body of PUT /api/v1/users/me/password. Neither password is trimmed because spaces can be part of
  * a password (same as {@link RegisterRequest}). {@code currentPassword} only checks {@code @NotBlank}
- * here so a wrong value over 72 bytes becomes 401 {@code INVALID_CREDENTIALS} in {@code UserService}
- * rather than 400.
+ * here so a wrong value over 72 bytes becomes 400 {@code INVALID_CURRENT_PASSWORD} in {@code UserService}
+ * rather than a generic
+ * {@code VALIDATION_FAILED}.
  */
 public record ChangePasswordRequest(
         @Schema(example = "oldpass123") @NotBlank String currentPassword,
