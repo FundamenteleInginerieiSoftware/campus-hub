@@ -43,7 +43,7 @@ Bug fixed: the first version of the asset lookup sorted by `id,asc`; the API onl
 
 ### How tested
 
-Scratch PostgreSQL 18 on port 5433 and the app on port 8091 (`dev` profile; there is no profile without seeders, `dev` also creates the admin).
+Scratch PostgreSQL 18 on port 5433 and the app on port 8093 (`dev` profile; there is no profile without seeders, `dev` also creates the admin).
 
 | Check | Result |
 |---|---|
@@ -52,7 +52,9 @@ Scratch PostgreSQL 18 on port 5433 and the app on port 8091 (`dev` profile; ther
 | Catalog emptied (`TRUNCATE assets, categories, lab_rooms ... CASCADE`), run 1 | creates the 6 categories, 3 rooms, 35 assets (35 rows in `assets`), the student |
 | Same run again | total created 0, existed 45 |
 | Models with several units in the database | DS1054Z 3, DSOX1204G 2, Fluke 115 3, Arduino Uno R3 3, STM32F407G 3, and 9 more models with 2 |
-| Password or token in the output | none (searched) |
+| Password or token in the output | none (searched); `ps` polled every 20 ms during a run: no password, `Bearer` or `eyJ` in any `curl` command line |
+| `DEMO_STUDENT_PASSWORD` unset | stops with "set DEMO_STUDENT_PASSWORD (8 to 72 characters)", exit 1 |
+| Student exists with another password | login answers 401, register answers 409, the script stops with that message |
 | `cd backend && ./gradlew spotlessCheck --no-daemon` | passes (no backend change) |
 | `shellcheck` | not installed on this machine, not run |
 

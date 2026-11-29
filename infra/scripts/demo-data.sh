@@ -55,20 +55,22 @@ fi
 step() { printf '\n\033[1;34m== %s\033[0m\n' "$*"; }
 fail() { printf '   \033[31mFAILED\033[0m %s\n' "$*"; exit 1; }
 
-# api METHOD PATH [JSON]  ->  sets CODE (HTTP status) and BODY. The token goes in a header file on
-# stdin (-H @-) and the JSON (it holds passwords) through a /dev/fd file, so neither shows up in the
-# process list (ps) or in any output.
+# api METHOD PATH [JSON]  ->  sets CODE (HTTP status) and BODY. The JSON (it holds passwords) goes on
+# curl's stdin and the token through a /dev/fd file, so neither shows up in the process list (ps) or in
+# any output.
+# Bug fixed: the /dev/fd file used to be made while building the args array, and bash closes it as
+# soon as that line ends, so curl found nothing to read. Now <(...) is written in the curl line itself.
 TOKEN=""
 CODE=""; BODY=""
 api() {
   local method=$1 path=$2 data=${3:-}
   local args=(-s -m 30 -o /dev/stdout -w '\n%{http_code}' -X "$method" "$BASE_URL$path" -H 'Content-Type: application/json')
-  [ -n "$data" ] && args+=(--data-binary @<(printf '%s' "$data"))
+  [ -n "$data" ] && args+=(--data-binary @-)
   local out
   if [ -n "$TOKEN" ]; then
-    out=$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl "${args[@]}" -H @-) || fail "no answer from $BASE_URL"
+    out=$(printf '%s' "$data" | curl "${args[@]}" -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN")) || fail "no answer from $BASE_URL"
   else
-    out=$(curl "${args[@]}") || fail "no answer from $BASE_URL"
+    out=$(printf '%s' "$data" | curl "${args[@]}") || fail "no answer from $BASE_URL"
   fi
   CODE=${out##*$'\n'}
   BODY=${out%$'\n'*}
@@ -219,6 +221,9 @@ else
   api POST /api/v1/auth/login "$(jq -nc --arg e "$DEMO_STUDENT_EMAIL" --arg p "$DEMO_STUDENT_PASSWORD" '{email:$e,password:$p}')"
   if [ "$CODE" = 200 ]; then
     count students existed; echo "   exists   (login works)"
+  elif [ "$CODE" != 401 ]; then
+    # 429 (login rate limit, #388) or a server error: registering now would only hide the real cause.
+    fail "student login answered $CODE $BODY"
   else
     api POST /api/v1/auth/register "$student_payload"
     [ "$CODE" = 201 ] || fail "register student: $CODE $BODY (an account with this e-mail may exist with another password)"
