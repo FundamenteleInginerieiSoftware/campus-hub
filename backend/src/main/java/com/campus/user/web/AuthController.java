@@ -2,6 +2,7 @@ package com.campus.user.web;
 
 import com.campus.user.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -35,6 +36,10 @@ public class AuthController {
     @ApiResponse(responseCode = "201", description = "Account created, always with role STUDENT")
     @ApiResponse(responseCode = "400", description = "A field breaks a rule (VALIDATION_FAILED)")
     @ApiResponse(responseCode = "409", description = "The email is already used (EMAIL_TAKEN)")
+    @ApiResponse(
+            responseCode = "429",
+            description = "Too many attempts from this IP (RATE_LIMIT_EXCEEDED)",
+            headers = @Header(name = "Retry-After", description = "Seconds to wait before trying again"))
     public UserResponse register(@Valid @RequestBody RegisterRequest request) {
         return authService.register(request);
     }
@@ -46,6 +51,10 @@ public class AuthController {
     @ApiResponse(
             responseCode = "401",
             description = "Wrong email or password, or a disabled account (INVALID_CREDENTIALS)")
+    @ApiResponse(
+            responseCode = "429",
+            description = "Too many attempts from this IP (RATE_LIMIT_EXCEEDED)",
+            headers = @Header(name = "Retry-After", description = "Seconds to wait before trying again"))
     public LoginResponse login(@Valid @RequestBody LoginRequest request) {
         return authService.login(request);
     }

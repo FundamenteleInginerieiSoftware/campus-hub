@@ -9,6 +9,11 @@ app:
   aws-region: ${AWS_REGION}
   jwt:
     secret: ${JWT_SECRET}
+  auth:
+    rate-limit:
+      # Only CloudFront can reach the server (infra/security_groups.tf), and it writes the real client
+      # IP as the last X-Forwarded-For entry. Without this every student would share CloudFront's IP.
+      trust-forwarded-for: true
   storage:
     photo-bucket: ${PHOTO_BUCKET}
   messaging:
