@@ -18,12 +18,12 @@ The reservation and reassignment engine forms the core operational hub of the un
 
 | Invariant | Value / Rule | Why | Enforcement Layer |
 |---|---|---|---|
-| **Operating Hours** | 08:00 – 20:00 (Europe/Bucharest) | Labs are closed outside these hours; bookings cannot start or end at night. | `ReservationService.validateTimeSlot` |
-| **Slot Alignment** | `:00` or `:30` minute marks only | Standardizes time slices into discrete 30-minute intervals, simplifying scheduling and eliminating jagged overlaps. | `validateTimeSlot` (`getMinute() % 30 == 0`, `getSecond() == 0`, `getNano() == 0`) |
-| **Duration Bounds** | Minimum 30 min, maximum 4 hours | Prevents trivial zero-minute reservations and stops a single student from monopolizing equipment for an entire day. | `validateTimeSlot` (duration check) |
-| **Advance Horizon** | Up to 14 days in advance | Balances planning flexibility with freshness; prevents speculative bookings months ahead. | `validateTimeSlot` (`start <= now.plusDays(14)`) |
-| **Active Quota Limit** | Maximum 2 active reservations per student | Active statuses (`CONFIRMED`, `CHECKED_OUT`, `OVERDUE`). Prevents resource hoarding. Admins bypass this limit. | `ReservationService.createReservation` (`countByUserIdAndStatusIn < 2`) |
-| **Past Booking Rejection** | `startTime >= now` | Bookings cannot be created retroactively. | `validateTimeSlot` |
+| **Operating Hours** | 08:00 – 20:00 (Europe/Bucharest) | Labs are closed outside these hours; bookings cannot start or end at night. | `ReservationSlotValidator.validateSlotRules` |
+| **Slot Alignment** | `:00` or `:30` minute marks only | Standardizes time slices into discrete 30-minute intervals, simplifying scheduling and eliminating jagged overlaps. | `ReservationSlotValidator.validateSlotRules` (`getMinute() % 30 == 0`, `getSecond() == 0`, `getNano() == 0`) |
+| **Duration Bounds** | Minimum 30 min, maximum 4 hours | Prevents trivial zero-minute reservations and stops a single student from monopolizing equipment for an entire day. | `ReservationSlotValidator.validateSlotRules` |
+| **Advance Horizon** | Up to 14 days in advance | Balances planning flexibility with freshness; prevents speculative bookings months ahead. | `ReservationSlotValidator.validateHorizon` (`start <= now.plusDays(14)`) |
+| **Active Quota Limit** | Maximum 2 active booking sessions per student | Active statuses (`CONFIRMED`, `CHECKED_OUT`, `OVERDUE`); a multi-asset bundle counts as 1 session (`coalesce(bundle_id, id)`). Admins bypass this limit. | `ReservationService` / `HoldService` / `WaitlistService` (`countBookingSessionsByUserIdAndStatusIn < 2`) |
+| **Past Booking Rejection** | `startTime >= now` | Bookings cannot be created retroactively. | `ReservationSlotValidator.validateSlotRules` |
 | **Active Statuses** | `CONFIRMED`, `CHECKED_OUT`, `OVERDUE` | Defined in `ReservationStatus.ACTIVE_STATUSES`; treated as occupying the asset. | `ReservationStatus` enum |
 | **IDOR Defense** | 404, not 403, for non-owned bookings | Prevents enumeration attacks where students guess other users' reservation IDs. | `ReservationService.loadOwnedOrAdmin` |
 
@@ -138,10 +138,10 @@ We solved this (PR #169) without touching Matei's `users` table or risking phant
    SELECT count(*) FROM (SELECT pg_advisory_xact_lock(1, CAST(:userId AS integer))) AS quota_lock;
    ```
    Key 1 represents the reservation quota namespace, and key 2 is the student `userId`.
-2. **Admin Quota Bypass:** Administrators bypass the active limit rule, and therefore skip acquiring the advisory lock entirely (`if (!currentUser.isAdmin())`).
-3. **Deadlock-Free Lock Hierarchy:** The lock acquisition order is strictly enforced:
-   $$\text{Physical Asset Row Lock } (\texttt{SELECT FOR UPDATE}) \longrightarrow \text{Student Quota Advisory Lock } (\texttt{pg\_advisory\_xact\_lock})$$
-   Because no code path ever acquires an asset lock *after* acquiring a user advisory lock, cyclic wait conditions (deadlocks) are mathematically impossible.
+2. **Active Account Re-check Under Lock:** All booking, hold, transfer, extend, and waitlist paths acquire `lockUserQuota(userId)` (even for admins, `#370`) and immediately re-verify `userApi.findActiveRole(userId)` so an account disabled or demoted mid-flight is rejected with `403 USER_DISABLED` / fresh role enforcement.
+3. **Global Deadlock-Free Lock DAG (`#370`, `#349`):** Every transactional path across `reservation/` and `reassignment/` acquires locks strictly in the global DAG order:
+   $$\text{Quota } (\texttt{pg\_advisory\_xact\_lock}) \longrightarrow \text{Reservation } (\texttt{FOR UPDATE}) \longrightarrow \text{Asset } (\texttt{FOR UPDATE}) \longrightarrow \text{Transfer} \longrightarrow \text{Waitlist} \longrightarrow \text{Hold}$$
+   Multi-asset bundles sort asset IDs ascending before locking; peer transfers sort user IDs ascending before locking both quotas; waitlist promotions execute one candidate per `REQUIRES_NEW` transaction so cross-asset promotions never deadlock. Because every path respects this strict partial order, cyclic wait conditions (deadlocks) are impossible, verified on PostgreSQL 18 by `ReservationConcurrencyIT`, `WaitlistConcurrencyIT`, and `WaitlistPromotionIT`.
 4. The advisory lock automatically releases when the transaction commits or rolls back.
 
 ---
@@ -232,44 +232,30 @@ Automated architectural tests (`ModuleBoundaryArchitectureTest` and `CodingConve
 - **Entity Leakage Prevention:** `@Entity` domain classes are prohibited from being accepted or returned by `@RestController` classes; all APIs use immutable `record` DTOs.
 - **Modern Spring Boot 4 Idioms:** Forbids obsolete `javax.*` packages, deprecated security adapters, and outdated Jackson packages.
 
-### PIT Mutation Testing: Zero Mutation Survivors
+### PIT Mutation Testing & JaCoCo Coverage (Updated 29 Nov 2026)
 
 Traditional code coverage (JaCoCo) only measures which instructions are executed, not whether the assertions actually verify business invariants. PIT Mutation Testing injects synthetic bytecode faults ("mutants")—such as negating conditionals, substituting return values with null, or deleting void calls—and verifies that the test suite fails (kills the mutant).
 
-In PR #201, all surviving mutants across `reservation` and `reassignment` were eliminated:
+Following the M2 feature wave (`#349`–`#354`, `#311`, `#289`, `#370`–`#373`) and PR `#382`, our measured quality metrics (29 Nov 2026, on `main` `603439f2` + `#383`: **1,462 executed JUnit test cases** including parameterized invocations across **136 JUnit suites** / `TEST-*.xml` including `@Nested` classes; PITest measured on `603439f2`) are:
 
-```
-================================================================================
-Package: com.campus.reservation.service
-- ReservationService:           231/231 lines (100%), 142/142 mutants (100% killed)
-- ReservationLifecycleService:  103/103 lines (100%),  25/25  mutants (100% killed)
-
-Package: com.campus.reassignment.service
-- ReassignmentService:           43/43  lines (100%),  16/16  mutants (100% killed)
-- ReassignmentBookingProcessor:  50/50  lines (100%),  10/10  mutants (100% killed)
-- SameModelStrategy:             12/12  lines (100%),   9/9   mutants (100% killed)
-- SameCategoryStrategy:          12/12  lines (100%),   9/9   mutants (100% killed)
-- SubstituteStrategy:             1/1   lines (100%),   1/1   mutants (100% killed)
-================================================================================
-TOTAL MUTATION COVERAGE IN CALIN'S SERVICES: 100% (212/212 KILLED, 0 SURVIVORS)
-```
-
-#### Mutation Survivors Killed:
-1. **Relational Boundary Operators:** Tested edge conditions for pagination (`page < 0`, `size < 1`, `size > 100`, `page * size > Integer.MAX_VALUE`, `size = 1`, `size = 100`).
-2. **Post-Commit Notification Hooks:** Tested `TransactionSynchronizationManager` post-commit dispatch (`cancelReservationAdminWithActiveTransactionDefersNotification`) and error suppression (`cancelReservationAdminCatchesNotificationException`) in administrative cancellation.
-3. **Reassignment Concurrency Retries:** Tested candidate contention loops (`SubstituteNoLongerFreeException`), cross-strategy candidate deduplication via `attemptedCandidateIds`, and force-cancel fallbacks.
-4. **Strategy Interface Default Methods:** Tested candidate list mapping in `SubstituteStrategy`.
+- **JaCoCo Global Backend:** **97.7% line** (`3,834 / 3,923`), **91.1% branch** (`1,379 / 1,513`).
+- **`com.campus.reservation.service`:** **98.2% line** (`1,443 / 1,470`), **94.3% branch** (`633 / 671`).
+- **`com.campus.reassignment.service`:** **100.0% line** (`228 / 228`), **98.6% branch** (`73 / 74`).
+- **PITest Global Backend (`./gradlew pitest`):** **96% mutation coverage** (`1,665 / 1,736` killed, **98% test strength**).
+- **PITest Calin's Modules (`reservation`, `reassignment`, `common.time`):** **98.4% mutation coverage** (**906 / 921 killed**, **0 `NO_COVERAGE`**; the 15 remaining survivors are equivalent/logging/sleep-math mutants).
+- **End-to-End Integration Verification:** `ReassignmentFullFlowIT` (`#383`) verifies booking, next-free-slots (`#353`), maintenance simulator dry-run (`#351`) vs real incident reassignment, and cancel → FIFO waitlist auto-promotion (`#349`, `#350`) in one continuous HTTP + PostgreSQL 18 flow.
 
 ---
 
-## 6. Frontend Booking Calendar & Experience
+## 6. M2 Capabilities & Frontend Experience
 
-The frontend implementation (`frontend/src/pages/MyReservationsPage.tsx`, `ReservationsDeskPage.tsx`, and `CalendarBookingView.tsx`) provides students and administrators with intuitive scheduling:
-- **Interactive Calendar View (`CalendarBookingView.tsx`):** Renders week and day timelines visualizing occupied slots vs available intervals across the 08:00–20:00 window.
-- **My Reservations Management (`MyReservationsPage.tsx`):** Displays student reservations with status badges (`CONFIRMED`, `CHECKED_OUT`, `REASSIGNED`, etc.), allowing students to cancel upcoming bookings before their start time.
-- **Administrative Desk (`ReservationsDeskPage.tsx`):** Enables lab staff to filter reservations, check out equipment, mark equipment returned, or force-cancel bookings.
-- **Pre-Start Cancellation Guard:** Disables cancellation buttons and displays explanatory tooltips once the reservation start time has arrived, preventing students from canceling while equipment is in use.
-- **Dynamic Slot-Aligned Swagger Examples (`ReservationOpenApiCustomizer`):** Configured OpenAPI customizers so that Swagger "Try it out" always defaults to the next upcoming valid weekday (14:00–16:00), allowing one-click interactive testing without validation errors.
+Beyond core CRUD and the reassignment engine, the reservation and reassignment modules deliver five additional user-facing capabilities:
+- **Interactive Calendar, Holds & Substitutes (`CalendarBookingView.tsx`):** Week/day timelines over 08:00–20:00 (`Europe/Bucharest`), 1-minute slot holds (`useSlotHold`), same-model substitute suggestions (`#286`), and **Next free slots on this unit** recommendations (`#353`, `#354`, `GET /api/v1/reservations/next-free-slots`).
+- **FIFO Waitlist & Auto-Promotion (`#349`, `#350`):** Students join a FIFO waitlist (`POST /api/v1/reservations/waitlist`, max 5 active entries) on occupied slots; `SlotFreedEvent` (`AFTER_COMMIT`) + `WaitlistPromotionListener` automatically promotes the first eligible waiter in `REQUIRES_NEW` transactions on cancel, return, no-show, or hold expiry.
+- **Maintenance Impact Simulator (`#351`, `#352`, `#373`):** Admin read-only dry-run (`POST /api/v1/admin/reassignments/simulate` + `/admin/maintenance-simulator`) reusing the live `SubstituteStrategy` chain with virtual in-memory allocations to preview reassignments, force-cancels, and weighted disruption score (`1 × reassigned + 3 × force-cancelled`) with zero DB writes.
+- **Asset Retirement Reassignment (`#245`):** `LocalAssetRetiredListener` reacts to `AssetRetiredEvent` (`triggered_by = RETIRED`, nullable `incident_id`) with source-asset guards preventing double moves on concurrent incident + retire.
+- **Bundles, Extensions, Transfers & Calendar Sync (`#212`–`#214`, `#289`):** Multi-asset bundle booking & cancel (`CancelBundleModal`), active booking extensions, peer-to-peer transfers, and private RFC 5545 `.ics` calendar subscription links (`CalendarSyncPage`, `IcsWriter`).
+- **My Reservations & Pickup Pass (`MyReservationsPage.tsx`):** Displays reservations, incoming transfer offers, waitlist entries, action guards matching backend rules, and a `"Show pickup pass"` shortcut on today's `CONFIRMED` bookings.
 
 ---
 
