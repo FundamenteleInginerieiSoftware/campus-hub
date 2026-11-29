@@ -95,7 +95,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 67 | [67-sketch-color-semantics.md](67-sketch-color-semantics.md) | Semantic color alignment in `progress-beyond-crud.svg` (strict Red → Emerald polarity + color key) and `progress-lock-hierarchy.svg` (1-to-1 band-to-bug colors, `BAND` badges, and header legend) | #361 |
 | 68 | [68-audit-platform-fixes.md](68-audit-platform-fixes.md) | Audit fixes: dedicated `campus-ses-` pool, whole-second prod `LiveEvent.at`, public calendar feed in OpenAPI, `ProjectDetailsPage` DST horizon, `docker image prune -f` in `campus-deploy` | #366 |
 | 69 | [69-cloudwatch-alarms-graceful-stop.md](69-cloudwatch-alarms-graceful-stop.md) | 5 free-tier CloudWatch operational alarms (EC2 status/CPU, RDS storage/CPU, app ERROR logs) on `campus-hub-alerts`, plus `docker stop -t 15` graceful shutdown in `campus-deploy` | #376 |
-| 73 | [73-demo-flow-security-jacoco.md](73-demo-flow-security-jacoco.md) | `DemoFlowIT` grows to 13 steps (photo, pickup pass, check-out/return), expired-JWT and incident IDOR tests, 70% line-coverage gate on every `service` package in `build` | #TBD |
+| 73 | [73-demo-flow-security-jacoco.md](73-demo-flow-security-jacoco.md) | `DemoFlowIT` grows to 13 steps (photo, pickup pass, check-out/return), expired-JWT and incident IDOR tests, 70% line-coverage gate on every `service` package in `build` | #389 |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
