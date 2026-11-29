@@ -268,14 +268,23 @@ class IncidentFlowIT {
     @Test
     void theReporterAddsAPhoto_andOnlyTheReporterAndAdminsCanSeeIt() throws Exception {
         long incidentId = report(studentA, "Screen cracked");
-        assertThat(hasPhoto(getAs(studentA, "/api/v1/incidents/" + incidentId))).isFalse();
+        assertThat(hasPhoto(getAs(studentA, "/api/v1/incidents/" + incidentId)))
+                .as("hasPhoto: false before any upload; see IncidentService.toResponse")
+                .isFalse();
 
         MvcResult uploaded = uploadAs(studentA, incidentId, "image/png", PNG);
         assertThat(uploaded.getResponse().getStatus()).as(body(uploaded)).isEqualTo(200);
         // #269 point 5: the API says only that a photo exists; the storage key stays in the database.
-        assertThat(uploaded.getResponse().getContentAsString()).doesNotContain("photoKey");
-        assertThat(hasPhoto(getAs(studentA, "/api/v1/incidents/" + incidentId))).isTrue();
-        assertThat(storedPhotoKey(incidentId)).endsWith(".png");
+        assertThat(uploaded.getResponse().getContentAsString())
+                .as("the storage key must not leave the server (#269 point 5); see IncidentResponse")
+                .doesNotContain("photoKey");
+        assertThat(hasPhoto(getAs(studentA, "/api/v1/incidents/" + incidentId)))
+                .as("hasPhoto: true after upload; see IncidentService.attachPhoto / toResponse")
+                .isTrue();
+        assertThat(storedPhotoKey(incidentId))
+                .as(
+                        "the key is stored in incident_reports.photo_key with the file type; see IncidentService.attachPhoto")
+                .endsWith(".png");
 
         MvcResult mine = getAs(studentA, "/api/v1/incidents/" + incidentId + "/photo");
         assertThat(mine.getResponse().getStatus()).isEqualTo(200);
@@ -303,8 +312,14 @@ class IncidentFlowIT {
         MvcResult replaced = uploadAs(admin, incidentId, "image/jpeg", JPEG);
 
         assertThat(replaced.getResponse().getStatus()).as(body(replaced)).isEqualTo(200);
-        assertThat(hasPhoto(replaced)).isTrue();
-        assertThat(storedPhotoKey(incidentId)).isNotEqualTo(firstKey).endsWith(".jpg");
+        assertThat(hasPhoto(replaced))
+                .as("hasPhoto stays true after a replace; see IncidentService.attachPhoto")
+                .isTrue();
+        assertThat(storedPhotoKey(incidentId))
+                .as(
+                        "a replace stores a new key (the old file is cleaned up after commit); see IncidentService.attachPhoto")
+                .isNotEqualTo(firstKey)
+                .endsWith(".jpg");
         MvcResult served = getAs(studentA, "/api/v1/incidents/" + incidentId + "/photo");
         assertThat(served.getResponse().getContentType()).isEqualTo("image/jpeg");
         assertThat(served.getResponse().getContentAsByteArray()).isEqualTo(JPEG);

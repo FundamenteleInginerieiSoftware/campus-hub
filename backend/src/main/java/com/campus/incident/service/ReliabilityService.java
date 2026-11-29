@@ -2,7 +2,6 @@ package com.campus.incident.service;
 
 import com.campus.catalog.api.AssetSummary;
 import com.campus.catalog.api.CatalogApi;
-import com.campus.common.error.NotFoundException;
 import com.campus.incident.domain.IncidentReport;
 import com.campus.incident.domain.IncidentReport.IncidentStatus;
 import com.campus.incident.repository.IncidentReportRepository;
@@ -16,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
  * Builds the equipment reliability report (#291): reads the data, {@link ReliabilityCalculator} does the maths.
  * Nothing is stored; every call calculates from live data.
  */
+@Slf4j
 @Service
 public class ReliabilityService {
 
@@ -56,21 +57,23 @@ public class ReliabilityService {
         Set<Long> assetIds = new TreeSet<>(usedMinutes.keySet());
         reports.forEach(r -> assetIds.add(r.getAssetId()));
 
-        // One catalog lookup per unit: the accepted limit of spec §8 (tens of units in a lab). A bulk read on
-        // CatalogApi (Liviu) would make this one query.
+        // One catalog query for all units: Liviu's bulk read (#374). It used to be one getAsset per unit (#396).
+        Map<Long, AssetSummary> assets = catalogApi.findAssetsByIds(assetIds);
         List<UnitInput> units = new ArrayList<>();
         for (Long assetId : assetIds) {
-            try {
-                AssetSummary asset = catalogApi.getAsset(assetId);
-                units.add(new UnitInput(
-                        assetId,
-                        asset.name(),
-                        asset.model(),
-                        asset.status().name(),
-                        usedMinutes.getOrDefault(assetId, 0L)));
-            } catch (NotFoundException e) {
-                // The catalog no longer knows the asset: skip it instead of failing the whole page.
+            AssetSummary asset = assets.get(assetId);
+            if (asset == null) {
+                // The catalog no longer knows the asset (assets are retired, never deleted, so this should not
+                // happen): skip it instead of failing the whole page, but leave a trace in the log.
+                log.warn("Reliability report: asset {} is not in the catalog, skipped", assetId);
+                continue;
             }
+            units.add(new UnitInput(
+                    assetId,
+                    asset.name(),
+                    asset.model(),
+                    asset.status().name(),
+                    usedMinutes.getOrDefault(assetId, 0L)));
         }
 
         List<IncidentInput> incidents =
