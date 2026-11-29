@@ -3,7 +3,7 @@
 **Role:** Member 4 (incidents, frontend lead)
 **Date:** 2026-11-29
 **Files:** `frontend/src/api/photoResize.ts` (new), `frontend/src/components/PhotoPicker.tsx` (new), `frontend/src/api/incidents.ts`, `ReportIncidentModal.tsx`, `IncidentDetailsPage.tsx`, `backend/src/main/java/com/campus/incident/service/ReliabilityService.java`, `ReliabilityServiceTest`, `IncidentFlowIT` (assertion messages), `docs/api-contract.md`, `docs/modules/incident.md`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** (Closes #396)
+**PR:** #419 (Closes #396)
 
 ---
 
