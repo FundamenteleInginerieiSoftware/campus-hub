@@ -6,12 +6,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Needs a token: SecurityConfig's /api/v1/** rule answers 401 before this controller is reached. */
@@ -31,12 +29,12 @@ public class UserController {
     }
 
     @PutMapping("/me/password")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(
             summary = "Change the logged-in user's password",
-            description =
-                    "Verifies the current password, updates the hash, and writes a USER_PASSWORD_CHANGED audit entry.")
-    @ApiResponse(responseCode = "204", description = "Password changed")
+            description = "Verifies the current password, updates the hash, and writes a USER_PASSWORD_CHANGED audit"
+                    + " entry. Every token issued before the change stops working (401 UNAUTHORIZED), including"
+                    + " this request's own token, so the response carries a fresh one: same body as login.")
+    @ApiResponse(responseCode = "200", description = "Password changed; a new token for this session")
     @ApiResponse(
             responseCode = "400",
             description =
@@ -44,7 +42,7 @@ public class UserController {
                             + " or wrong current password (INVALID_CURRENT_PASSWORD)")
     @ApiResponse(responseCode = "401", description = "Missing or invalid token (UNAUTHORIZED)")
     @ApiResponse(responseCode = "409", description = "New password matches the current password (PASSWORD_UNCHANGED)")
-    public void changePassword(@Valid @RequestBody ChangePasswordRequest request) {
-        userService.changePassword(request);
+    public LoginResponse changePassword(@Valid @RequestBody ChangePasswordRequest request) {
+        return userService.changePassword(request);
     }
 }

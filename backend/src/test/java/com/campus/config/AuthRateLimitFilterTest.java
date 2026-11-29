@@ -74,6 +74,48 @@ class AuthRateLimitFilterTest {
                 .isEqualTo(429);
     }
 
+    // PUT /users/me/password checks the current password with BCrypt like login: a stolen token must
+    // not give unlimited guesses at it, nor keep BCrypt busy (doc 78).
+    @Test
+    void wrongCurrentPasswordsAreLimitedLikeFailedLogins() throws Exception {
+        chainStatus = 400; // INVALID_CURRENT_PASSWORD
+        MockHttpServletResponse first = send(changePassword("198.51.100.8"));
+        MockHttpServletResponse second = send(changePassword("198.51.100.8"));
+
+        assertThat(first.getStatus())
+                .as("the first wrong current password reaches UserService; see AuthRateLimitFilter.doFilterInternal")
+                .isEqualTo(400);
+        assertThat(second.getStatus())
+                .as(
+                        "max 1 failed attempt: the 2nd wrong current password must get 429; see AuthRateLimitFilter.endpointOf")
+                .isEqualTo(429);
+        assertThat(second.getHeader("Retry-After"))
+                .as("same 1-minute window as login; see AuthRateLimiter.tryPasswordCheck")
+                .isEqualTo("60");
+        assertThat(send(post("/api/v1/auth/login", "198.51.100.8")).getStatus())
+                .as(
+                        "password-change failures have their own count, separate from login; see AuthRateLimiter.tryPasswordCheck")
+                .isEqualTo(400);
+    }
+
+    @Test
+    void successfulPasswordChangesOnlyHitTheAllAttemptsLimit() throws Exception {
+        limits.setMaxLoginRequests(3);
+        chainStatus = 200;
+        for (int i = 0; i < 3; i++) {
+            assertThat(send(changePassword("198.51.100.9")).getStatus())
+                    .as(
+                            "change %d worked (200): it must not use up the failed-attempt limit of 1; see"
+                                    + " AuthRateLimitFilter.doFilterInternal",
+                            i + 1)
+                    .isEqualTo(200);
+        }
+        assertThat(send(changePassword("198.51.100.9")).getStatus())
+                .as(
+                        "max 3 attempts in all per window, even successful ones (BCrypt cost); see AuthRateLimiter.tryPasswordCheck")
+                .isEqualTo(429);
+    }
+
     @Test
     void registerCountsEveryAttemptEvenWhenItWorks() throws Exception {
         chainStatus = 201;
@@ -174,6 +216,12 @@ class AuthRateLimitFilterTest {
             ((HttpServletResponse) res).setStatus(chainStatus);
         });
         return response;
+    }
+
+    private static MockHttpServletRequest changePassword(String remoteAddr) {
+        MockHttpServletRequest request = new MockHttpServletRequest("PUT", "/api/v1/users/me/password");
+        request.setRemoteAddr(remoteAddr);
+        return request;
     }
 
     private static MockHttpServletRequest post(String uri, String remoteAddr) {

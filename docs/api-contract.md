@@ -46,10 +46,11 @@ Checks that run **before** the rules above (the token checks only when a token i
 | Check | Result |
 |---|---|
 | Firewall: the URL contains `;`, `..` or an encoded `/` (e.g. `/api/v1/auth/ping;x=1`) | `400 REQUEST_REJECTED` (#118) |
-| Auth rate limit: too many failed (or too many in all) `POST /api/v1/auth/login` or too many `POST /api/v1/auth/register` from one client IP (`AuthRateLimitFilter`, limits in §3) | `429 RATE_LIMIT_EXCEEDED` with a `Retry-After` header (seconds); `GET /api/v1/auth/ping` and other paths are not limited |
+| Auth rate limit: too many failed (or too many in all) `POST /api/v1/auth/login` or `PUT /api/v1/users/me/password` (#PR), or too many `POST /api/v1/auth/register` from one client IP (`AuthRateLimitFilter`, limits in §3) | `429 RATE_LIMIT_EXCEEDED` with a `Retry-After` header (seconds); `GET /api/v1/auth/ping` and other paths are not limited |
 | Token signature wrong, token expired or not a JWT | `401 UNAUTHORIZED` |
 | Token `sub` missing or not a number | `401 UNAUTHORIZED` (#158; was a 500) |
 | Token valid, but the account is disabled or deleted | `401 UNAUTHORIZED` on the next request: the account is looked up on every request (`UserApi.findActiveRole`, #117) |
+| Token issued before the user's last password change (its `ver` claim is not the account's current `users.token_version`) | `401 UNAUTHORIZED` (#PR): checked in the same per-request lookup (`UserApi.findActiveRoleForTokenVersion`). A token without `ver` counts as version 0, so tokens from before this check work until the first change |
 | Role | read from the **database** on every request, not from the token's `roles` claim, so a role change counts at once (#117) |
 | Account disabled while a request is already running | the next request with the token gets `401 UNAUTHORIZED`. The request in flight can get `403 USER_DISABLED` from the booking paths that re-check the account (Calin's #310: bundle booking incl. Projects "Reserve all", confirm hold, accept transfer). `findActiveRole` reads the row fresh, so the re-check sees the change (#312) |
 
@@ -69,7 +70,7 @@ Checks that run **before** the rules above (the token checks only when a token i
 | `POST /api/v1/auth/register` | public | `{"email","password","fullName"}` | `201` + `UserResponse`. Always creates a **`STUDENT`**; admins can never self-register |
 | `POST /api/v1/auth/login` | public | `{"email","password"}` | `200` + `LoginResponse` |
 | `GET /api/v1/users/me` | logged in | – | `200` + `UserResponse` of the token's user (`401 UNAUTHORIZED` without a token, or if the account was disabled or deleted: the token check runs before the controller since #128) |
-| `PUT /api/v1/users/me/password` | logged in | `{"currentPassword","newPassword"}` | `204` No Content (+ audit row `USER_PASSWORD_CHANGED`, entity `USER`). Wrong current password → `400 INVALID_CURRENT_PASSWORD` (400, not 401: the frontend logs out on any 401); same password → `409 PASSWORD_UNCHANGED`; invalid new password (not 8–72 chars or > 72 UTF-8 bytes) → `400 VALIDATION_FAILED` |
+| `PUT /api/v1/users/me/password` | logged in | `{"currentPassword","newPassword"}` | `200` + `LoginResponse` with a **fresh token** (#PR; was `204` in #379) (+ audit row `USER_PASSWORD_CHANGED`, entity `USER`). Every token issued before the change (older `ver`), including the one that sent this request, now gets `401 UNAUTHORIZED`; a concurrent second change with the same current password gets `400 INVALID_CURRENT_PASSWORD`, an account disabled while the change runs gets `401 UNAUTHORIZED`, and more than 10 wrong current passwords (or 60 attempts) per minute from one IP get `429 RATE_LIMIT_EXCEEDED` + `Retry-After`; so **the frontend must store the returned `accessToken` the same way login does** (`tokenStorage.set(response.accessToken)` from `frontend/src/api/client.ts`, as `AuthProvider.login` does) or its next request is 401 and the user is sent back to the login page. Wrong current password → `400 INVALID_CURRENT_PASSWORD` (400, not 401: the frontend logs out on any 401); same password → `409 PASSWORD_UNCHANGED`; invalid new password (not 8–72 chars or > 72 UTF-8 bytes) → `400 VALIDATION_FAILED` |
 
 ```json
 // LoginResponse
@@ -94,7 +95,7 @@ Checks that run **before** the rules above (the token checks only when a token i
 | Token | HS256-signed JWT, lifetime **8 h**, no refresh token (known limitation, documented in the report) |
 | Expired/invalid token | `401 UNAUTHORIZED`: the frontend clears the token and redirects to the login page |
 | Account disabled or deleted after login | `401 UNAUTHORIZED` on the next request: every request checks the account (#117) |
-| Rate limit (per client IP, sliding window, in memory) | `POST /api/v1/auth/login`: max **10 failed attempts (401) in any 1 min** (a successful login stops counting here once it finishes; more than 10 being checked at the same instant still get 429 for a moment) and max **60 attempts in all in any 1 min** (also the successful ones, so BCrypt can't be kept busy); the wait returned is the longer of the two; `POST /api/v1/auth/register`: max **5 attempts in any 5 min**, every attempt counts; login and register are counted separately. Blocked attempts don't count. Excess requests get `429 RATE_LIMIT_EXCEEDED` (`ProblemDetail`, `detail` says how many seconds) with a `Retry-After` header (seconds). Client IP: on AWS the last entry of the last `X-Forwarded-For` line (written by CloudFront; earlier lines and entries can be faked), locally the connection's address; IPv6 counted per /64 network. At most 10,000 counts are remembered (a client uses up to three); when full, the one quiet the longest is forgotten (newcomers are never refused). Settings `app.auth.rate-limit.*`, off in tests |
+| Rate limit (per client IP, sliding window, in memory) | `POST /api/v1/auth/login`: max **10 failed attempts (401) in any 1 min** (a successful login stops counting here once it finishes; more than 10 being checked at the same instant still get 429 for a moment) and max **60 attempts in all in any 1 min** (also the successful ones, so BCrypt can't be kept busy); the wait returned is the longer of the two; `POST /api/v1/auth/register`: max **5 attempts in any 5 min**, every attempt counts; login and register are counted separately. `PUT /api/v1/users/me/password` (#PR): the same two limits as login (10 failed = `400` answers, 60 in all per 1 min), with its own counts. Blocked attempts don't count. Excess requests get `429 RATE_LIMIT_EXCEEDED` (`ProblemDetail`, `detail` says how many seconds) with a `Retry-After` header (seconds). Client IP: on AWS the last entry of the last `X-Forwarded-For` line (written by CloudFront; earlier lines and entries can be faked), locally the connection's address; IPv6 counted per /64 network. At most 10,000 counts are remembered (a client uses up to three); when full, the one quiet the longest is forgotten (newcomers are never refused). Settings `app.auth.rate-limit.*`, off in tests |
 
 ### Token claims
 
@@ -104,6 +105,7 @@ Checks that run **before** the rules above (the token checks only when a token i
 | `email` | `"student1@campus.test"` | display only |
 | `roles` | `["STUDENT"]` or `["ADMIN"]` | information only: since #117 the backend reads the role from the database on every request, so a role change counts at once |
 | `iat`, `exp` | epoch seconds | expiry check |
+| `ver` | `0` (integer) | token version (#PR): must equal `users.token_version`, which every password change raises by 1; missing = 0; anything but a whole number in `int` range → 401 |
 
 Don't rename claims after W3: `CurrentUser` and the frontend depend on them.
 
