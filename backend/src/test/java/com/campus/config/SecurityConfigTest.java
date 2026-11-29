@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.campus.user.api.Role;
 import com.campus.user.domain.User;
 import com.campus.user.repository.UserRepository;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -59,6 +61,10 @@ class SecurityConfigTest {
     @Autowired
     UserRepository userRepository;
 
+    // The app's shared Clock: the expired token's "exp" is set relative to it, not to a calendar date.
+    @Autowired
+    Clock clock;
+
     @Test
     void healthCheckIsPublic() throws Exception {
         mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
@@ -99,6 +105,25 @@ class SecurityConfigTest {
     void invalidTokenIsRejected() throws Exception {
         mockMvc.perform(get(PROBE).header("Authorization", "Bearer not-a-real-token"))
                 .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    // A correctly signed token of a real, enabled user whose "exp" is an hour in the past. Only the
+    // expiry can make it fail, so this proves the decoder checks "exp" (docs/report/security.md).
+    @Test
+    void expiredTokenIsRejectedWithProblemDetail() throws Exception {
+        Long id = userRepository.save(newUser(Role.STUDENT)).getId();
+        Instant now = Instant.now(clock);
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .subject(String.valueOf(id))
+                .claim("roles", List.of("STUDENT"))
+                .issuedAt(now.minusSeconds(7200))
+                .expiresAt(now.minusSeconds(3600))
+                .build();
+
+        mockMvc.perform(get(PROBE).header("Authorization", sign(claims)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 
