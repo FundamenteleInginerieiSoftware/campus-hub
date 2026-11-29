@@ -244,7 +244,7 @@ Rules (decisions.md, "User admin"): an admin can't disable or demote themselves;
 | `POST /api/v1/incidents` | logged in | `{"assetId","description","severity"}` | `201` + `IncidentResponse`. `HIGH`/`CRITICAL`: the asset becomes `UNDER_MAINTENANCE` and the reassignment engine moves its bookings. `LOW`/`MEDIUM`: the asset stays as it is until an admin starts the repair (#229) | 400 `VALIDATION_FAILED`, 401, 404 `ASSET_NOT_FOUND`, 409 `ASSET_RETIRED`, 409 `TOO_MANY_OPEN_INCIDENTS` (a student already has 3 `OPEN` reports; admins have no limit) |
 | `GET /api/v1/incidents/me?page=0&size=20` | logged in | – | `200` + `PageResponse<IncidentResponse>`: only the incidents I reported, newest first (ties by id). `page` ≥ 0, `size` 1–100 | 400 `INVALID_PARAMETER` (bad `page`/`size`, or `page × size` too big), 401 |
 | `GET /api/v1/incidents/{id}` | reporter or admin | – | `200` + `IncidentResponse` | 400 `INVALID_PARAMETER`, 401, 404 `INCIDENT_NOT_FOUND` (also when it is someone else's incident, so ids are not revealed) |
-| `POST /api/v1/incidents/{id}/photo` | reporter or admin | `multipart/form-data`, one part `file` (JPEG, PNG or WebP, max 5 MB) | `200` + `IncidentResponse` with the new `photoKey`. A second upload replaces the photo (the old file is deleted after the commit). Only while `OPEN` or `IN_REPAIR` | 400 `INVALID_PHOTO_TYPE` (other type, empty, or the first bytes are not that image), 400 `BAD_REQUEST` (no `file` part), 400 `INVALID_PARAMETER`, 401, 404 `INCIDENT_NOT_FOUND` (also someone else's), 409 `INVALID_INCIDENT_STATUS_TRANSITION` (`RESOLVED` or `REJECTED`), 413 `PHOTO_TOO_LARGE` |
+| `POST /api/v1/incidents/{id}/photo` | reporter or admin | `multipart/form-data`, one part `file` (JPEG, PNG or WebP, max 5 MB) | `200` + `IncidentResponse` with `hasPhoto: true`. A second upload replaces the photo (the old file is deleted after the commit). Only while `OPEN` or `IN_REPAIR` | 400 `INVALID_PHOTO_TYPE` (other type, empty, or the first bytes are not that image), 400 `BAD_REQUEST` (no `file` part), 400 `INVALID_PARAMETER`, 401, 404 `INCIDENT_NOT_FOUND` (also someone else's), 409 `INVALID_INCIDENT_STATUS_TRANSITION` (`RESOLVED` or `REJECTED`), 413 `PHOTO_TOO_LARGE` |
 | `GET /api/v1/incidents/{id}/photo` | reporter or admin | – | `200` + the image bytes, `Content-Type` `image/jpeg`, `image/png` or `image/webp`, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. A closed incident keeps its photo | 400 `INVALID_PARAMETER`, 401, 404 `INCIDENT_NOT_FOUND` (also someone else's), 404 `PHOTO_NOT_FOUND` (no photo yet) |
 | `GET /api/v1/admin/incidents?status=OPEN&page=0&size=20` | admin | – | `200` + `PageResponse<IncidentResponse>`, newest first (ties by id); `status` is optional. `page` ≥ 0, `size` 1–100 | 400 `INVALID_PARAMETER` (unknown `status`, bad `page`/`size`), 401, 403 |
 | `POST /api/v1/admin/incidents/{id}/resolve` | admin | optional `{"resolutionNotes"}` (max 2000 chars); no body is fine | `200` + `IncidentResponse`. Resolving twice returns it unchanged. The asset is `AVAILABLE` again once no other incident keeps it out of use (see below); a `RETIRED` asset stays `RETIRED` | 400 `INVALID_PARAMETER`, 400 `VALIDATION_FAILED`, 401, 403, 404 `INCIDENT_NOT_FOUND`, 409 `INVALID_INCIDENT_STATUS_TRANSITION` (from `REJECTED`) |
@@ -257,10 +257,12 @@ Rules (decisions.md, "User admin"): an admin can't disable or demote themselves;
 // IncidentResponse
 {
   "id": 100, "assetId": 12, "reservationId": null, "reportedById": 1,
-  "description": "Display cracked", "severity": "HIGH", "status": "OPEN", "photoKey": null,
+  "description": "Display cracked", "severity": "HIGH", "status": "OPEN", "hasPhoto": false,
   "createdAt": "2026-11-03T14:00:00", "resolvedAt": null, "resolvedById": null, "resolutionNotes": null
 }
 ```
+
+`hasPhoto` says whether a photo exists; the photo itself comes only from `GET /api/v1/incidents/{id}/photo` (owner check). The internal storage key is never returned (#269 point 5; it was `photoKey` before).
 
 After the report commits, `AssetDamagedEvent(incidentId, assetId, reportedById, occurredAt)` starts Calin's reassignment engine.
 

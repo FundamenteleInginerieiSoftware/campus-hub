@@ -52,7 +52,7 @@ class AdminIncidentControllerTest {
                 "Display cracked",
                 IncidentSeverity.HIGH,
                 status,
-                null,
+                false,
                 LocalDateTime.of(2026, 11, 3, 14, 0),
                 null,
                 null,
