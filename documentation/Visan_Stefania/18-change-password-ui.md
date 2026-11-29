@@ -54,7 +54,7 @@ The Register page had its own `passwordProblem` (8 characters at least, at most 
 
 ### 5. Error texts added
 
-`INVALID_CURRENT_PASSWORD`, `PASSWORD_UNCHANGED` and `RATE_LIMIT_EXCEEDED` (Matei's #388, login/register limit) in `errorMessages.ts`. The other missing codes listed in #393 come in a later PR.
+`INVALID_CURRENT_PASSWORD` and `PASSWORD_UNCHANGED` in `errorMessages.ts`, plus `RATE_LIMIT_EXCEEDED` (Matei's #388). That one never comes from this window: #388 limits only `POST /auth/login` and `/auth/register`, so the text is for the Login and Register pages, which use the same mapping. The other missing codes listed in #393 come in a later PR.
 
 ### 6. How to test
 
