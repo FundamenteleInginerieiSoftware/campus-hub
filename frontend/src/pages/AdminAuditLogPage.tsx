@@ -107,6 +107,7 @@ function actionBadgeColor(action: string): string {
     action.endsWith('_NO_SHOW') ||
     action.endsWith('_DISABLED') ||
     action.endsWith('_REJECTED') ||
+    action.endsWith('_REVOKED') ||
     action === 'HOLD_RELEASED' ||
     action === 'TRANSFER_REJECTED'
   ) {
@@ -163,7 +164,12 @@ export default function AdminAuditLogPage() {
 
   useEffect(() => {
     if (dateRangeInvalid) {
-      void Promise.resolve().then(() => setLoading(false))
+      // Clear stale rows/errors so old results don't sit underneath the red "To date" validation error (#375).
+      void Promise.resolve().then(() => {
+        setPageData(null)
+        setError(null)
+        setLoading(false)
+      })
       return
     }
 
