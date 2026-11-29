@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-11-29
-**Branch / PR:** `feat/auth-rate-limiting` (#TBD)
+**Branch / PR:** `feat/auth-rate-limiting` (#388)
 **See also:** `documentation/Necula_Matei/05-security-error-json.md`, `docs/report/security.md` §9, `docs/api-contract.md` §2, §3
 
 ---

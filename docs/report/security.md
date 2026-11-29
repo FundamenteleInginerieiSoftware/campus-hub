@@ -48,7 +48,7 @@ Everything below was checked against the code on `main`. Items marked **planned 
 | Elevation of privilege | Student calls an admin endpoint | `POST /api/v1/admin/assets` with a student token | `/api/v1/admin/**` needs `ROLE_ADMIN` | `SecurityPassIT.everyAdminEndpointIsClosedToStudentsAndAnonymousCallers` |
 | Elevation of privilege | A forgotten rule | A new path outside `/api/v1` | `denyAll()` for every path not listed | `SecurityConfigTest.otherApiPathsAreDeniedEvenWithAToken`, `writesOutsideTheApiAreDeniedEvenWithAToken` |
 
-Login and register are rate limited per client IP (#TBD); lockout and the other gaps are listed in section 9.
+Login and register are rate limited per client IP (#388); lockout and the other gaps are listed in section 9.
 
 ---
 
@@ -368,7 +368,7 @@ The security pass itself (#139) found no new bug. For #116, #117, #118, #158, #1
 | No refresh tokens, 8 h lifetime | The user logs in again after 8 h | Short access token + refresh token (decision in `docs/decisions.md` §5) |
 | No logout on the server | Logging out only deletes the token in the browser; a copied token works until it expires, unless the account is disabled (#117) | Token revocation list or short lifetimes |
 | Token in `localStorage` | Any XSS bug in the frontend could read it | `HttpOnly` cookie + CSRF protection, or a strict Content-Security-Policy |
-| Rate limit per IP only, no account lockout | Login is limited to 10 tries per minute and register to 5 per 5 minutes per client IP (`AuthRateLimitFilter`, in memory, one server, #TBD). An attacker with many IPs can still try one account slowly; users behind one NAT share a budget | Per-account lockout or CAPTCHA, a shared store (Redis) for several servers, CloudFront WAF |
+| Rate limit per IP only, no account lockout | Login is limited to 10 tries per minute and register to 5 per 5 minutes per client IP (`AuthRateLimitFilter`, in memory, one server, #388). An attacker with many IPs can still try one account slowly; users behind one NAT share a budget | Per-account lockout or CAPTCHA, a shared store (Redis) for several servers, CloudFront WAF |
 | Weak password rule | Only 8 characters minimum; no check against common passwords | Breached-password check |
 | Registration reveals existing emails | `409 EMAIL_TAKEN`; also an unknown email skips BCrypt on login, so it answers a bit faster | Same response for "taken" and "created" + e-mail verification |
 | No e-mail verification | Anyone can register any address as a student | Confirmation link before the account is enabled |
