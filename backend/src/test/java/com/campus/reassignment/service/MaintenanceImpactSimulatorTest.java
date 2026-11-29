@@ -59,7 +59,7 @@ class MaintenanceImpactSimulatorTest {
     }
 
     @Test
-    @DisplayName("simulate includes only upcoming bookings overlapping the maintenance window and makes no DB writes")
+    @DisplayName("simulate includes only upcoming bookings overlapping the maintenance window")
     void simulate_filtersOnlyBookingsOverlappingWindow() {
         ReservationSummary inside = new ReservationSummary(
                 11L, 501L, 1L, windowStart, windowStart.plusHours(2), ReservationStatus.CONFIRMED);
@@ -229,6 +229,20 @@ class MaintenanceImpactSimulatorTest {
                 .isInstanceOf(BusinessRuleException.class)
                 .extracting(ex -> ((BusinessRuleException) ex).getCode())
                 .isEqualTo("INVALID_TIME_RANGE");
+    }
+
+    @Test
+    @DisplayName("simulate accepts maintenance windows of exactly 90 days")
+    void simulate_acceptsExact90DayWindow() {
+        when(catalogApi.getAsset(1L)).thenReturn(target);
+        when(reservationApi.findUpcomingActiveByAsset(1L, now)).thenReturn(List.of());
+
+        MaintenanceImpactResponse response =
+                simulator.simulate(new SimulateMaintenanceRequest(1L, now.plusDays(1), now.plusDays(91)));
+
+        assertThat(response.bookings())
+                .as("exact 90-day maintenance window must be accepted; see MaintenanceImpactSimulator.simulate")
+                .isEmpty();
     }
 
     @Test

@@ -21,12 +21,14 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class CatalogServiceTest {
@@ -159,6 +161,19 @@ class CatalogServiceTest {
         assertTrue(catalogService.findAssetsByIds(null).isEmpty());
         assertTrue(catalogService.findAssetsByIds(List.of()).isEmpty());
         verifyNoInteractions(assetRepository);
+    }
+
+    @Test
+    void findAssetsByIdsReturnsMappedSummariesForExistingAssets() {
+        Asset asset = new Asset("Osciloscop #1", "DS1054Z", "OSC-101", "Descriere", category, labRoom, FIXED_NOW);
+        ReflectionTestUtils.setField(asset, "id", 7L);
+        when(assetRepository.findAllById(List.of(7L, 99L))).thenReturn(List.of(asset));
+
+        Map<Long, AssetSummary> result = catalogService.findAssetsByIds(List.of(7L, 99L));
+
+        assertEquals(1, result.size());
+        assertEquals("Osciloscop #1", result.get(7L).name());
+        assertEquals("DS1054Z", result.get(7L).model());
     }
 
     @Test
