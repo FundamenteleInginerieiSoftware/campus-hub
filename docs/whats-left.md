@@ -103,7 +103,7 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 | W7 | #346: ~~generated IDs in `IncidentQuotaConcurrencyIT`~~ (✅ no committed explicit ids left in the test suite) · ~~close #229~~ (✅ all its PRs merged) | – |
 | W8 | ~~**Reassignment log page** (#306)~~ ✅ · ~~**admin users page, mandatory** (#305; the only way to promote an admin or disable an account on AWS; endpoints on `main`, #206)~~ ✅ (both in my Users + Reassignment log PR, 20 Nov) · polish (loading/empty states, error messages by `code`) | – (`/admin/reassignments` on `main`, #96) |
 | W8 | #364 (frontend audit): ~~`IncidentDetailsPage` stale incident / hidden 404 on id change~~ · ~~`AdminUsersPage` stuck loading~~ · ~~`AdminReliabilityPage` old error on period change~~ · ~~`apiFetch` extra headers~~ (`createReservation` switches in Calin's #362) · ~~13 missing codes in `errorMessages.ts`~~ · ~~failed auto-login after register → login page~~ (✅ Refs #364) · left: section 3 (optional backend) | – |
-| W9 | ~~#392 query string lost on the login redirect~~ (✅ `RequireAuth` keeps `pathname + search`) | – |
+| W9 | ~~#392 query string lost on the login redirect~~ (✅ #421, `RequireAuth` keeps `pathname + search`) | – |
 | W9 | Full flow locally and on AWS · responsive layout · give Matei the prod build command and output folder | Matei's deploy |
 | W10–W12 | Coverage ≥ 70% (`incident.service`, user admin) · **manual E2E checklist** · final use case + incident state diagrams · **Observer doc** · **user manual** with screenshots · **demo script** + 2 rehearsals + video backup (you lead the demo) | – |
 

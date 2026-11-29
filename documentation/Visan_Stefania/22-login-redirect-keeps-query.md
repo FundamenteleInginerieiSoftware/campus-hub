@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-11-30
 **Files:** `frontend/src/auth/RequireAuth.tsx`, `frontend/src/pages/LoginPage.tsx` (comment), `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** (Closes #392)
+**PR:** #421 (Closes #392)
 
 ---
 

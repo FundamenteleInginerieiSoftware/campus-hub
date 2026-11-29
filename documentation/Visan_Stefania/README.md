@@ -37,7 +37,7 @@ Every document has two parts:
 | 15 | [`15-photo-cleanup-unknown-outcome.md`](./15-photo-cleanup-unknown-outcome.md) | Photo cleanup when the commit outcome is unknown | #368 (Refs #269 point 4) | `STATUS_UNKNOWN` keeps both files + warning, why not guess, parameterized test over the three outcomes |
 | 16 | [`16-frontend-audit-fixes.md`](./16-frontend-audit-fixes.md) | Frontend audit fixes | #369 (Refs #364) | incident details reset with a `key`, computed loading on Users, `apiFetch` extra headers with `Headers`, 13 error texts, failed auto-login → Login page |
 | 17 | [`17-has-photo-and-manual-maintenance.md`](./17-has-photo-and-manual-maintenance.md) | `hasPhoto` instead of `photoKey`, manual maintenance decision | #412 (Closes #269, points 3 and 5) | API change + `photoVersion` in the photo panel, why manual maintenance cannot happen today, new `docs/modules/incident.md` |
-| 22 | [`22-login-redirect-keeps-query.md`](./22-login-redirect-keeps-query.md) | Back to the same page after login | Closes #392 | `pathname + search` in router state, why it is not an open redirect |
+| 22 | [`22-login-redirect-keeps-query.md`](./22-login-redirect-keeps-query.md) | Back to the same page after login | #421 (Closes #392) | `pathname + search` in router state, why it is not an open redirect |
 
 ---
 
