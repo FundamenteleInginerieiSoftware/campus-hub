@@ -337,35 +337,8 @@ All three Terraform stages (`#249`, `#250`, `#304`), the RDS auto-start SNS aler
 
 | Test class | What it proves |
 |---|---|
-<<<<<<< ours
-| `SecurityConfigTest` (22 tests, real app + DB) | Health and Swagger are public; other API paths need a token (401 JSON); a broken token is 401; `/auth/**` ignores a broken token; students get 403 on admin paths, admins pass; other API versions and non-GET writes outside `/api` are denied even for admins; firewall rejection is ProblemDetail; disabled, deleted and demoted users; `sub` missing or non-numeric is 401; passwords are BCrypt hashes |
-| `SecurityPassIT` (8 tests, real logins) | IDOR read and cancel → 404; another student's incident, its photo and a photo upload → 404 `INCIDENT_NOT_FOUND`, not 403 (`otherStudentCannotSeeMyIncidentOrItsPhoto`); `/me` lists only own data; `userId` / `reportedById` in the body are ignored; **every** admin endpoint is 403 for students and 401 without a token; nine error bodies are clean; an SQL error doesn't leak |
-| `AuthFlowIT` | A token from login is accepted by the filter; self-registered users are students (403 on admin); `/users/me` returns the token's user without a hash; login works while an old token is still sent (#116); email is trimmed (#165); duplicate email → 409 |
-| `AuthServiceTest` | Real BCrypt hash stored; token claims and `exp` exact; wrong password, unknown email and disabled account all give `INVALID_CREDENTIALS`; duplicate insert → 409 |
-| `AuthRequestsTest` | Validation rules; the 72-byte limit; `UserResponse` has no hash |
-| `AuthControllerTest` | Public endpoints, 201 / 400 / 401 status codes |
-| `UserServiceTest` | `findActiveRole` empty for disabled or missing users; `me()` uses the token's id |
-| `AdminBootstrapTest` | Admin created with a hash only when missing; existing account untouched; too-short password stops startup |
-| `ErrorJsonTest` | MVC errors (validation, bad JSON, unknown path) keep their `code` |
-| `SpaFrontendTest` | React routes are served; unknown API paths stay a 401 JSON, not the web page |
-| `ProdProfileStartupTest` | The prod profile starts with the S3/SES adapters, and `notifyUser` runs through the `@Async` proxy |
-| `LocalStorageServiceTest`, `S3StorageServiceTest` (Liviu, Matei) | Type, magic-byte and path-traversal checks; missing key → 404 |
-||||||| base
-| `SecurityConfigTest` (18 tests, real app + DB) | Health and Swagger are public; other API paths need a token (401 JSON); a broken token is 401; `/auth/**` ignores a broken token; students get 403 on admin paths, admins pass; other API versions and non-GET writes outside `/api` are denied even for admins; firewall rejection is ProblemDetail; disabled, deleted and demoted users; `sub` missing or non-numeric is 401; passwords are BCrypt hashes |
-| `SecurityPassIT` (7 tests, real logins) | IDOR read and cancel → 404; `/me` lists only own data; `userId` / `reportedById` in the body are ignored; **every** admin endpoint is 403 for students and 401 without a token; nine error bodies are clean; an SQL error doesn't leak |
-| `AuthFlowIT` | A token from login is accepted by the filter; self-registered users are students (403 on admin); `/users/me` returns the token's user without a hash; login works while an old token is still sent (#116); email is trimmed (#165); duplicate email → 409 |
-| `AuthServiceTest` | Real BCrypt hash stored; token claims and `exp` exact; wrong password, unknown email and disabled account all give `INVALID_CREDENTIALS`; duplicate insert → 409 |
-| `AuthRequestsTest` | Validation rules; the 72-byte limit; `UserResponse` has no hash |
-| `AuthControllerTest` | Public endpoints, 201 / 400 / 401 status codes |
-| `UserServiceTest` | `findActiveRole` empty for disabled or missing users; `me()` uses the token's id |
-| `AdminBootstrapTest` | Admin created with a hash only when missing; existing account untouched; too-short password stops startup |
-| `ErrorJsonTest` | MVC errors (validation, bad JSON, unknown path) keep their `code` |
-| `SpaFrontendTest` | React routes are served; unknown API paths stay a 401 JSON, not the web page |
-| `ProdProfileStartupTest` | The prod profile starts with the S3/SES adapters, and `notifyUser` runs through the `@Async` proxy |
-| `LocalStorageServiceTest`, `S3StorageServiceTest` (Liviu, Matei) | Type, magic-byte and path-traversal checks; missing key → 404 |
-=======
-| `SecurityConfigTest` (**21 tests**, real app + DB) | Health and Swagger are public; protected API paths require a valid JWT (`401 UNAUTHORIZED`); `/auth/**` ignores invalid tokens; `GET /api/v1/calendar/*` is public and ignores stale tokens while `POST` returns 401 (`#295`); students get 403 on admin paths, admins pass; other `/api/**` and non-GET/HEAD writes outside `/api` are denied even for admins; firewall rejection is `400 REQUEST_REJECTED` JSON; disabled, deleted, and demoted users; missing/non-numeric `sub` → 401; BCrypt hashes |
-| `SecurityPassIT` (**7 tests**, real logins) | IDOR read and cancel → 404; `/me` lists only own data; `userId` / `reportedById` in body ignored; runtime reflection sweep over **every** `/api/v1/admin/**` route mapping (`403` student, `401` anonymous); nine error bodies + injected SQL error contain zero leak markers |
+| `SecurityConfigTest` (**22 tests**, real app + DB) | Expired but validly signed token → `401 UNAUTHORIZED` ProblemDetail (`expiredTokenIsRejectedWithProblemDetail`, #389); Health and Swagger are public; protected API paths require a valid JWT (`401 UNAUTHORIZED`); `/auth/**` ignores invalid tokens; `GET /api/v1/calendar/*` is public and ignores stale tokens while `POST` returns 401 (`#295`); students get 403 on admin paths, admins pass; other `/api/**` and non-GET/HEAD writes outside `/api` are denied even for admins; firewall rejection is `400 REQUEST_REJECTED` JSON; disabled, deleted, and demoted users; missing/non-numeric `sub` → 401; BCrypt hashes |
+| `SecurityPassIT` (**8 tests**, real logins) | IDOR read and cancel → 404; another student's incident, its photo and a photo upload → 404 `INCIDENT_NOT_FOUND`, not 403 (#389); `/me` lists only own data; `userId` / `reportedById` in body ignored; runtime reflection sweep over **every** `/api/v1/admin/**` route mapping (`403` student, `401` anonymous); nine error bodies + injected SQL error contain zero leak markers |
 | `AuthFlowIT` (**6 tests**) | Real login JWT accepted by filter; self-registered users are students (`403` on admin); `/users/me` returns profile without hash; login works while an old token is sent (`#116`); email trimmed (`#165`); duplicate email → `409` |
 | `FindActiveRoleFreshReadIT` (**1 test**, PostgreSQL) | Disabling a user in a concurrent `REQUIRES_NEW` transaction is seen immediately inside an already-open transaction via scalar `findActiveRoleById` (`#312`) |
 | `PickupCodesTest`, `PickupPassServiceTest`, `PickupPassControllerTest`, `AdminPickupPassControllerTest` | 6-digit stability, current/previous 30 s window, expired/wrong/disabled → `409 PICKUP_CODE_INVALID`, audit log entry, students get `403` on verify (`#283`) |
@@ -374,7 +347,6 @@ All three Terraform stages (`#249`, `#250`, `#304`), the RDS auto-start SNS aler
 | `LiveStreamIT` (Liviu, `#317`, `#340`, `#344`) | JWT-authenticated SSE stream, 5-stream cap, immediate disconnect on `UserDisabledEvent`, post-open active-role check |
 | `OpenApiDocsIT` (`#184`, `#366`) | Every non-public endpoint inherits `bearerAuth` + `401`; every `/api/v1/admin/**` lists `403`; `/api/v1/auth/**` and `GET /api/v1/calendar/*` have `security: []`; all 4xx/5xx reference `ProblemDetail` |
 | `ErrorJsonTest`, `SpaFrontendTest`, `SpaConfigTest`, `ProdProfileStartupTest`, `LocalStorageServiceTest`, `S3StorageServiceTest`, `SesNotificationServiceTest` | Uniform ProblemDetail `code`, SPA routing vs API 401, prod profile + isolated `campus-ses-` pool (`#366`), magic-byte/path-traversal upload guards |
->>>>>>> theirs
 
 ### Bugs found and fixed
 
@@ -401,40 +373,9 @@ All three Terraform stages (`#249`, `#250`, `#304`), the RDS auto-start SNS aler
 
 | Limitation (honest state on `main` `545e334`) | Effect | Planned follow-up / production mitigation |
 |---|---|---|
-<<<<<<< ours
-| No refresh tokens, 8 h lifetime | The user logs in again after 8 h | Short access token + refresh token (decision in `docs/decisions.md` §5) |
-| No logout on the server | Logging out only deletes the token in the browser; a copied token works until it expires, unless the account is disabled (#117) | Token revocation list or short lifetimes |
-| Token in `localStorage` | Any XSS bug in the frontend could read it | `HttpOnly` cookie + CSRF protection, or a strict Content-Security-Policy |
-| No rate limiting and no account lockout on login | Passwords can be guessed at full speed; BCrypt only slows each attempt | Rate limit per IP/account (e.g. at CloudFront/WAF), lockout or CAPTCHA after failures |
-| Weak password rule | Only 8 characters minimum; no check against common passwords | Breached-password check |
-| Registration reveals existing emails | `409 EMAIL_TAKEN`; also an unknown email skips BCrypt on login, so it answers a bit faster | Same response for "taken" and "created" + e-mail verification |
-| No e-mail verification | Anyone can register any address as a student | Confirmation link before the account is enabled |
-| Disabling and demoting users has no endpoint on `main` yet | The #117 check works, but today an account can only be disabled in the database (Stefania's user admin endpoints will add it) | – |
-| One shared HS256 secret | Anyone who gets `JWT_SECRET` can sign tokens for any existing user id, including the admin | RS256 with the private key only in the auth service; secret rotation |
-| No automatic secret rotation | ADR-003 accepted it for cost | Secrets Manager rotation |
-| Swagger UI public in prod | Anyone can read the API description (data still needs a token) | Disable springdoc in prod or put it behind the admin role |
-| CloudFront → EC2 is plain HTTP (planned setup) | Traffic between CloudFront and the server is unencrypted | Domain + certificate on the origin (ADR-002) |
-| One server, long-lived `terraform-admin` key | No high availability; a leaked key gives full access | ECS + ALB, Identity Center (ADR-002, ADR-005) |
-| ~~No test sends an expired but correctly signed token~~ (done: `SecurityConfigTest.expiredTokenIsRejectedWithProblemDetail`, real `JwtEncoder`, `exp` 1 h in the past → 401 `UNAUTHORIZED`) | Expiry is enforced by Spring's default JWT validator; the claim is checked in `AuthServiceTest` and now end to end | – |
-||||||| base
-| No refresh tokens, 8 h lifetime | The user logs in again after 8 h | Short access token + refresh token (decision in `docs/decisions.md` §5) |
-| No logout on the server | Logging out only deletes the token in the browser; a copied token works until it expires, unless the account is disabled (#117) | Token revocation list or short lifetimes |
-| Token in `localStorage` | Any XSS bug in the frontend could read it | `HttpOnly` cookie + CSRF protection, or a strict Content-Security-Policy |
-| No rate limiting and no account lockout on login | Passwords can be guessed at full speed; BCrypt only slows each attempt | Rate limit per IP/account (e.g. at CloudFront/WAF), lockout or CAPTCHA after failures |
-| Weak password rule | Only 8 characters minimum; no check against common passwords | Breached-password check |
-| Registration reveals existing emails | `409 EMAIL_TAKEN`; also an unknown email skips BCrypt on login, so it answers a bit faster | Same response for "taken" and "created" + e-mail verification |
-| No e-mail verification | Anyone can register any address as a student | Confirmation link before the account is enabled |
-| Disabling and demoting users has no endpoint on `main` yet | The #117 check works, but today an account can only be disabled in the database (Stefania's user admin endpoints will add it) | – |
-| One shared HS256 secret | Anyone who gets `JWT_SECRET` can sign tokens for any existing user id, including the admin | RS256 with the private key only in the auth service; secret rotation |
-| No automatic secret rotation | ADR-003 accepted it for cost | Secrets Manager rotation |
-| Swagger UI public in prod | Anyone can read the API description (data still needs a token) | Disable springdoc in prod or put it behind the admin role |
-| CloudFront → EC2 is plain HTTP (planned setup) | Traffic between CloudFront and the server is unencrypted | Domain + certificate on the origin (ADR-002) |
-| One server, long-lived `terraform-admin` key | No high availability; a leaked key gives full access | ECS + ALB, Identity Center (ADR-002, ADR-005) |
-| No test sends an expired but correctly signed token | Expiry is enforced by Spring's default JWT validator, and the claim is checked in `AuthServiceTest`, but no end-to-end test covers it | Add one with a fixed clock in the past |
-=======
 | No rate limiting or account lockout on `/api/v1/auth/login` and `/register` | Passwords can be guessed at BCrypt speed without IP throttling | **In-flight follow-up** (per-IP rate limiting on auth endpoints, not yet merged on `main`); in production, pair with AWS WAF |
 | ~~No self-service change-password endpoint~~ | Done in #379: `PUT /api/v1/users/me/password` (current password checked first, 400 `INVALID_CURRENT_PASSWORD`, audited). Tokens issued before a change stay valid until they expire (stateless JWT) | Screen in Stefania's #380 |
-| No end-to-end test sending an expired-but-validly-signed JWT on `main` yet | Expiry is enforced by Spring's default `JwtTimestampValidator` and verified on claim generation in `AuthServiceTest`, but not yet via MockMvc end-to-end | **Planned follow-up** in `SecurityConfigTest` with an `exp` in the past |
+| ~~No end-to-end test sending an expired-but-validly-signed JWT~~ | Done in #389: `SecurityConfigTest.expiredTokenIsRejectedWithProblemDetail` mints a token with the real `JwtEncoder`, `exp` 1 h in the past relative to the Clock → `401 UNAUTHORIZED` | – |
 | No refresh tokens, 8 h JWT lifetime, no server-side logout list | Logging out deletes the token in the browser; a copied token works until expiry unless the account is disabled (`#117`/`#312`) | Short-lived access token + rotating refresh token (`docs/decisions.md` §5) or token revocation list |
 | Token stored in `localStorage` | Any XSS bug in the frontend could read the JWT | `HttpOnly` cookie + CSRF protection, or a strict Content-Security-Policy |
 | Basic password policy & no email verification on registration | 8–72 char/byte rule without breached-password check; `409 EMAIL_TAKEN` reveals registered emails | Breached-password check + neutral signup response with confirmation link |
@@ -444,4 +385,3 @@ All three Terraform stages (`#249`, `#250`, `#304`), the RDS auto-start SNS aler
 | Single EC2 / single-AZ RDS / long-lived `terraform-admin` key | No HA; leaked laptop key has admin scope | ECS + ALB, Multi-AZ RDS, IAM Identity Center (ADR-002, ADR-005) |
 
 **Future work (post-defense template extraction):** After the `v1.0.0` defense, the domain-agnostic security stack (`SecurityConfig`, scalar active-role verification, `PickupCodes`, `StorageValidation`, and Terraform/OIDC cloud guardrails) is designed to extract cleanly into a reusable GitHub Template Repository—see [`docs/reusable-template-blueprint.md`](../reusable-template-blueprint.md).
->>>>>>> theirs

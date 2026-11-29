@@ -95,15 +95,11 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 67 | [67-sketch-color-semantics.md](67-sketch-color-semantics.md) | Semantic color alignment in `progress-beyond-crud.svg` (strict Red → Emerald polarity + color key) and `progress-lock-hierarchy.svg` (1-to-1 band-to-bug colors, `BAND` badges, and header legend) | #361 |
 | 68 | [68-audit-platform-fixes.md](68-audit-platform-fixes.md) | Audit fixes: dedicated `campus-ses-` pool, whole-second prod `LiveEvent.at`, public calendar feed in OpenAPI, `ProjectDetailsPage` DST horizon, `docker image prune -f` in `campus-deploy` | #366 |
 | 69 | [69-cloudwatch-alarms-graceful-stop.md](69-cloudwatch-alarms-graceful-stop.md) | 5 free-tier CloudWatch operational alarms (EC2 status/CPU, RDS storage/CPU, app ERROR logs) on `campus-hub-alerts`, plus `docker stop -t 15` graceful shutdown in `campus-deploy` | #376 |
-<<<<<<< ours
-| 73 | [73-demo-flow-security-jacoco.md](73-demo-flow-security-jacoco.md) | `DemoFlowIT` grows to 13 steps (photo, pickup pass, check-out/return), expired-JWT and incident IDOR tests, 70% line-coverage gate on every `service` package in `build` | #389 |
-||||||| base
-=======
 | 70 | [70-change-password-endpoint.md](70-change-password-endpoint.md) | Self-service password change `PUT /api/v1/users/me/password` (`ChangePasswordRequest`, `UserService.changePassword`, 72-byte BCrypt + oracle-safe check order, `USER_PASSWORD_CHANGED` audit row, `ChangePasswordIT`) | #379 |
 | 71 | [71-desk-scan-any-pass.md](71-desk-scan-any-pass.md) | Reservations desk: top-bar kiosk "Scan student pass" (any-student QR or ID + code), `userId` filter banner across table and tab counts, and cached student names via Stefania's `fetchAdminUser` | #377 |
+| 73 | [73-demo-flow-security-jacoco.md](73-demo-flow-security-jacoco.md) | `DemoFlowIT` grows to 13 steps (photo, pickup pass, check-out/return), expired-JWT and incident IDOR tests, 70% line-coverage gate on every `service` package in `build` | #389 |
 | 74 | [74-template-blueprint-report-runbook.md](74-template-blueprint-report-runbook.md) | Reusable template blueprint (`docs/reusable-template-blueprint.md`, linked in `PROGRESS.md` & `README.md`), AWS & CI/CD report chapter (`docs/report/aws-and-cicd.md`), operational runbook (`docs/runbook.md`), refreshed `docs/report/security.md` & UML component/AWS diagrams | #378 |
 | 75 | [75-graceful-shutdown-timeout.md](75-graceful-shutdown-timeout.md) | `docker stop -t 30` plus `timeout-per-shutdown-phase: 10s` so web phase and mail drain fit the deploy stop window | #387 |
->>>>>>> theirs
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
