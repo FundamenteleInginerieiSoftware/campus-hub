@@ -2,10 +2,13 @@ package com.campus.incident;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.jayway.jsonpath.JsonPath;
+import jakarta.persistence.EntityManager;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -37,6 +41,9 @@ class IncidentFlowIT {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    EntityManager entityManager;
 
     @Autowired
     PasswordEncoder passwordEncoder;
@@ -89,6 +96,27 @@ class IncidentFlowIT {
         assertThat(((Number) JsonPath.read(body(resolved), "$.resolvedById")).longValue())
                 .isEqualTo(userId(admin));
         assertThat(assetStatus()).isEqualTo("AVAILABLE");
+    }
+
+    // #159: every step lands in Liviu's audit log, with who did it; repeating a step adds nothing.
+    @Test
+    void everyStepIsAudited_once_withWhoDidIt() throws Exception {
+        long incidentId = report(studentA, "Screen cracked");
+        postAs(admin, "/api/v1/admin/incidents/" + incidentId + "/start-repair", null);
+        postAs(admin, "/api/v1/admin/incidents/" + incidentId + "/resolve", "{\"resolutionNotes\":\"New panel\"}");
+        postAs(admin, "/api/v1/admin/incidents/" + incidentId + "/resolve", null); // twice: no new entry
+
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT action, actor_id, details FROM audit_logs WHERE entity_type = 'INCIDENT' AND entity_id = ?"
+                        + " ORDER BY id",
+                incidentId);
+
+        assertThat(rows)
+                .extracting(row -> row.get("action"))
+                .containsExactly("INCIDENT_REPORTED", "INCIDENT_REPAIR_STARTED", "INCIDENT_RESOLVED");
+        assertThat(((Number) rows.get(0).get("actor_id")).longValue()).isEqualTo(userId(studentA));
+        assertThat(((Number) rows.get(2).get("actor_id")).longValue()).isEqualTo(userId(admin));
+        assertThat(rows.get(2).get("details")).isEqualTo("Asset " + assetId + ": New panel");
     }
 
     @Test
@@ -231,14 +259,197 @@ class IncidentFlowIT {
         assertThat(field(result, "$.code")).isEqualTo("INVALID_INCIDENT_STATUS_TRANSITION");
     }
 
+    // ---- photo (#171) ------------------------------------------------------------------------
+
+    // Real PNG and JPEG signatures: StorageService checks the first bytes, not just the Content-Type.
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D};
+    private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10, 'J', 'F'};
+
+    @Test
+    void theReporterAddsAPhoto_andOnlyTheReporterAndAdminsCanSeeIt() throws Exception {
+        long incidentId = report(studentA, "Screen cracked");
+        assertThat(hasPhoto(getAs(studentA, "/api/v1/incidents/" + incidentId))).isFalse();
+
+        MvcResult uploaded = uploadAs(studentA, incidentId, "image/png", PNG);
+        assertThat(uploaded.getResponse().getStatus()).as(body(uploaded)).isEqualTo(200);
+        // #269 point 5: the API says only that a photo exists; the storage key stays in the database.
+        assertThat(uploaded.getResponse().getContentAsString()).doesNotContain("photoKey");
+        assertThat(hasPhoto(getAs(studentA, "/api/v1/incidents/" + incidentId))).isTrue();
+        assertThat(storedPhotoKey(incidentId)).endsWith(".png");
+
+        MvcResult mine = getAs(studentA, "/api/v1/incidents/" + incidentId + "/photo");
+        assertThat(mine.getResponse().getStatus()).isEqualTo(200);
+        assertThat(mine.getResponse().getContentType()).isEqualTo("image/png");
+        assertThat(mine.getResponse().getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(mine.getResponse().getContentAsByteArray()).isEqualTo(PNG);
+
+        assertThat(getAs(admin, "/api/v1/incidents/" + incidentId + "/photo")
+                        .getResponse()
+                        .getStatus())
+                .isEqualTo(200);
+        MvcResult other = getAs(studentB, "/api/v1/incidents/" + incidentId + "/photo");
+        assertThat(other.getResponse().getStatus()).isEqualTo(404);
+        assertThat(field(other, "$.code")).isEqualTo("INCIDENT_NOT_FOUND");
+        MvcResult otherUpload = uploadAs(studentB, incidentId, "image/png", PNG);
+        assertThat(otherUpload.getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void anAdminReplacesThePhoto_andTheNewOneIsServed() throws Exception {
+        long incidentId = report(studentA, "Screen cracked");
+        uploadAs(studentA, incidentId, "image/png", PNG);
+        String firstKey = storedPhotoKey(incidentId);
+
+        MvcResult replaced = uploadAs(admin, incidentId, "image/jpeg", JPEG);
+
+        assertThat(replaced.getResponse().getStatus()).as(body(replaced)).isEqualTo(200);
+        assertThat(hasPhoto(replaced)).isTrue();
+        assertThat(storedPhotoKey(incidentId)).isNotEqualTo(firstKey).endsWith(".jpg");
+        MvcResult served = getAs(studentA, "/api/v1/incidents/" + incidentId + "/photo");
+        assertThat(served.getResponse().getContentType()).isEqualTo("image/jpeg");
+        assertThat(served.getResponse().getContentAsByteArray()).isEqualTo(JPEG);
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT action FROM audit_logs WHERE entity_type = 'INCIDENT' AND entity_id = ? ORDER BY id",
+                        String.class,
+                        incidentId))
+                .containsExactly("INCIDENT_REPORTED", "INCIDENT_PHOTO_ADDED", "INCIDENT_PHOTO_REPLACED");
+    }
+
+    // An HTML file renamed to .png with a PNG Content-Type: the first bytes give it away.
+    @Test
+    void aFileThatIsNotReallyAnImage_isA400_andNothingIsSaved() throws Exception {
+        long incidentId = report(studentA, "Screen cracked");
+
+        MvcResult result = uploadAs(studentA, incidentId, "image/png", "<html><script>".getBytes());
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        assertThat(field(result, "$.code")).isEqualTo("INVALID_PHOTO_TYPE");
+        MvcResult photo = getAs(studentA, "/api/v1/incidents/" + incidentId + "/photo");
+        assertThat(photo.getResponse().getStatus()).isEqualTo(404);
+        assertThat(field(photo, "$.code")).isEqualTo("PHOTO_NOT_FOUND");
+    }
+
+    @Test
+    void aClosedIncident_keepsItsPhoto_butItCanNoLongerChange() throws Exception {
+        long incidentId = report(studentA, "Screen cracked");
+        uploadAs(studentA, incidentId, "image/png", PNG);
+        postAs(admin, "/api/v1/admin/incidents/" + incidentId + "/resolve", null);
+
+        MvcResult result = uploadAs(studentA, incidentId, "image/jpeg", JPEG);
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(409);
+        assertThat(field(result, "$.code")).isEqualTo("INVALID_INCIDENT_STATUS_TRANSITION");
+        assertThat(getAs(studentA, "/api/v1/incidents/" + incidentId + "/photo")
+                        .getResponse()
+                        .getContentAsByteArray())
+                .isEqualTo(PNG);
+    }
+
+    // ---- severity and the per-student limit (#229) -------------------------------------------
+
+    @Test
+    void aLowReport_isATicketForTheAdmin_andTheAssetStaysAvailable() throws Exception {
+        long incidentId = report(studentA, "Scratch on the case", "LOW");
+
+        assertThat(incidentStatus(studentA, incidentId))
+                .as("a LOW report starts OPEN; see IncidentService.reportIncident")
+                .isEqualTo("OPEN");
+        assertThat(assetStatus())
+                .as("a LOW report must not take the asset out of use; see IncidentSeverity.takesAssetOutOfUseAtOnce")
+                .isEqualTo("AVAILABLE");
+
+        // The admin looks at it, finds it really broken and starts the repair: now it is out of use.
+        postAs(admin, "/api/v1/admin/incidents/" + incidentId + "/start-repair", null);
+        assertThat(assetStatus())
+                .as("start repair on a LOW report takes the asset out of use; see IncidentService.startRepair")
+                .isEqualTo("UNDER_MAINTENANCE");
+
+        postAs(admin, "/api/v1/admin/incidents/" + incidentId + "/resolve", null);
+        assertThat(assetStatus())
+                .as("resolving the started LOW report brings the asset back; see IncidentService.resolveIncident")
+                .isEqualTo("AVAILABLE");
+    }
+
+    @Test
+    void rejectingALowReport_leavesTheAssetAvailable() throws Exception {
+        long incidentId = report(studentA, "Looks dusty", "MEDIUM");
+
+        MvcResult rejected = postAs(admin, "/api/v1/admin/incidents/" + incidentId + "/reject", null);
+
+        assertThat(rejected.getResponse().getStatus())
+                .as("rejecting an OPEN MEDIUM report: " + body(rejected))
+                .isEqualTo(200);
+        assertThat(assetStatus())
+                .as("rejecting a MEDIUM report never touched the asset; see IncidentService.rejectIncident")
+                .isEqualTo("AVAILABLE");
+    }
+
+    // An OPEN LOW ticket must not keep the asset out of use after the HIGH one is closed.
+    @Test
+    void closingTheHighReport_bringsTheAssetBack_evenWithAnOpenLowTicket() throws Exception {
+        long high = report(studentA, "Does not turn on", "HIGH");
+        report(studentB, "Knob is loose", "LOW");
+        assertThat(assetStatus())
+                .as("the HIGH report takes the asset out of use")
+                .isEqualTo("UNDER_MAINTENANCE");
+
+        postAs(admin, "/api/v1/admin/incidents/" + high + "/resolve", null);
+
+        assertThat(assetStatus())
+                .as("an OPEN LOW ticket must not keep the asset out of use; see "
+                        + "IncidentReportRepository.existsIncidentKeepingAssetOutOfUse")
+                .isEqualTo("AVAILABLE");
+    }
+
+    @Test
+    void aStudentCanHaveAtMost3OpenReports_butAnAdminCanAlwaysReport() throws Exception {
+        for (int i = 1; i <= 3; i++) {
+            report(studentA, "Problem " + i, "LOW");
+        }
+
+        MvcResult fourth = postAs(studentA, "/api/v1/incidents", reportJson(assetId, "Problem 4", "LOW"));
+        assertThat(fourth.getResponse().getStatus())
+                .as("limit: a 4th OPEN report is refused; see IncidentService.MAX_OPEN_REPORTS_PER_STUDENT: "
+                        + body(fourth))
+                .isEqualTo(409);
+        assertThat(field(fourth, "$.code")).as("the 409 names the limit").isEqualTo("TOO_MANY_OPEN_INCIDENTS");
+
+        // Another student is not affected, and neither is an admin.
+        MvcResult other = postAs(studentB, "/api/v1/incidents", reportJson(assetId, "Mine", "LOW"));
+        assertThat(other.getResponse().getStatus())
+                .as("the limit is per student, another student can still report: " + body(other))
+                .isEqualTo(201);
+        MvcResult byAdmin = postAs(admin, "/api/v1/incidents", reportJson(assetId, "Admin", "LOW"));
+        assertThat(byAdmin.getResponse().getStatus())
+                .as("admins have no limit; see IncidentService.reportIncident: " + body(byAdmin))
+                .isEqualTo(201);
+    }
+
     // ---- helpers ---------------------------------------------------------------------------
 
+    private MvcResult uploadAs(String token, long incidentId, String contentType, byte[] bytes) throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "photo", contentType, bytes);
+        return mockMvc.perform(multipart("/api/v1/incidents/" + incidentId + "/photo")
+                        .file(file)
+                        .header("Authorization", token))
+                .andReturn();
+    }
+
     private long report(String token, String description) throws Exception {
-        return createdId(token, "/api/v1/incidents", reportJson(assetId, description));
+        return report(token, description, "HIGH");
+    }
+
+    private long report(String token, String description, String severity) throws Exception {
+        return createdId(token, "/api/v1/incidents", reportJson(assetId, description, severity));
     }
 
     private static String reportJson(long asset, String description) {
-        return "{\"assetId\": %d, \"description\": \"%s\", \"severity\": \"HIGH\"}".formatted(asset, description);
+        return reportJson(asset, description, "HIGH");
+    }
+
+    private static String reportJson(long asset, String description, String severity) {
+        return "{\"assetId\": %d, \"description\": \"%s\", \"severity\": \"%s\"}"
+                .formatted(asset, description, severity);
     }
 
     private String assetStatus() throws Exception {
@@ -255,6 +466,19 @@ class IncidentFlowIT {
 
     private static String field(MvcResult result, String path) throws Exception {
         return JsonPath.read(body(result), path);
+    }
+
+    private static boolean hasPhoto(MvcResult result) throws Exception {
+        Boolean value = JsonPath.read(body(result), "$.hasPhoto");
+        return value;
+    }
+
+    // The storage key is no longer in the API (#269 point 5), so the tests read it from the row.
+    // The test is @Transactional, so Hibernate has not written the new key yet: flush before reading the row.
+    private String storedPhotoKey(long incidentId) {
+        entityManager.flush();
+        return jdbcTemplate.queryForObject(
+                "SELECT photo_key FROM incident_reports WHERE id = ?", String.class, incidentId);
     }
 
     private MvcResult getAs(String token, String path) throws Exception {

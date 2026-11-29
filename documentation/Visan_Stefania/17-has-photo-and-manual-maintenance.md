@@ -2,7 +2,7 @@
 
 **Role:** Member 4 (incidents, frontend lead)
 **Date:** 2026-11-29
-**Files:** `backend/src/main/java/com/campus/incident/web/IncidentResponse.java`, `IncidentService.java`, `IncidentController.java`, incident tests (`IncidentControllerTest`, `AdminIncidentControllerTest`, `IncidentServiceTest`, `IncidentFlowIT`), `frontend/src/api/incidents.ts`, `IncidentDetailsPage.tsx`, `MyIncidentsPage.tsx`, `IncidentQueuePage.tsx`, `docs/api-contract.md`, `docs/modules/incident.md` (new), `docs/whats-left.md`, `AGENTS.md`, this folder's README
+**Files:** `backend/src/main/java/com/campus/incident/web/IncidentResponse.java`, `IncidentService.java`, `IncidentController.java`, incident tests (`IncidentControllerTest`, `AdminIncidentControllerTest`, `IncidentServiceTest`, `IncidentFlowIT`), `DemoFlowIT` step 11, `frontend/src/api/incidents.ts`, `IncidentDetailsPage.tsx`, `MyIncidentsPage.tsx`, `IncidentQueuePage.tsx`, `docs/api-contract.md`, `docs/modules/incident.md` (new), `docs/whats-left.md`, `AGENTS.md`, this folder's README
 **PR:** (Closes #269, points 3 and 5)
 
 ---
@@ -27,7 +27,8 @@
 ### Tests
 - `IncidentControllerTest`: the upload answer has `hasPhoto = true` and **no** `photoKey` (`doesNotExist`).
 - `IncidentServiceTest`: `hasPhoto` in the answer, the key checked on the entity.
-- `IncidentFlowIT`: `hasPhoto` false before the upload and true after; the stored key read from `incident_reports.photo_key` (replacement gives a new `.jpg` key).
+- `IncidentFlowIT`: `hasPhoto` false before the upload and true after; the stored key read from `incident_reports.photo_key` (replacement gives a new `.jpg` key). The test is `@Transactional`, so it calls `entityManager.flush()` first: otherwise Hibernate has not written the new key yet and the query still sees the old value.
+- `DemoFlowIT` step 11 (Matei's M2 flow, #389): asserts `hasPhoto = true` and reads the key it deletes afterwards from the row (that test commits, so no flush is needed).
 
 ### Point 3: why no code change
 `CatalogApi.markUnderMaintenance` is called only from `IncidentService` (report and start repair); `UpdateAssetRequest` has no status. So `releaseAssetIfNoOtherIncident` ("no incident keeps it out of use → `AVAILABLE`") is correct for every reachable state. The Javadoc and `docs/modules/incident.md` say what must change if manual maintenance is ever added: store the reason and keep a manually maintained asset as it is.
