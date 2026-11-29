@@ -59,7 +59,7 @@ class MaintenanceImpactSimulatorTest {
     }
 
     @Test
-    @DisplayName("simulate includes only upcoming bookings overlapping the maintenance window and makes no DB writes")
+    @DisplayName("simulate includes only upcoming bookings overlapping the maintenance window")
     void simulate_filtersOnlyBookingsOverlappingWindow() {
         ReservationSummary inside = new ReservationSummary(
                 11L, 501L, 1L, windowStart, windowStart.plusHours(2), ReservationStatus.CONFIRMED);

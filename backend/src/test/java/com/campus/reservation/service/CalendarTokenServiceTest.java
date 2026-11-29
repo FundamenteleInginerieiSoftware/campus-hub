@@ -103,12 +103,7 @@ class CalendarTokenServiceTest {
                     Long uid = inv.getArgument(0);
                     String hash = inv.getArgument(1);
                     LocalDateTime ts = inv.getArgument(2);
-                    CalendarFeed existing = stored.get();
-                    if (existing != null) {
-                        existing.replaceToken(hash, ts);
-                    } else {
-                        stored.set(new CalendarFeed(uid, hash, ts));
-                    }
+                    stored.set(new CalendarFeed(uid, hash, ts));
                     return null;
                 })
                 .when(calendarFeedRepository)
@@ -120,13 +115,13 @@ class CalendarTokenServiceTest {
         });
 
         String firstToken = extractToken(service.create());
-        CalendarFeed firstFeed = stored.get();
+        String firstHash = stored.get().getTokenHash();
         String secondToken = extractToken(service.create());
 
-        assertThat(stored.get())
-                .as(
-                        "second create() must upsert the existing CalendarFeed row in place; see CalendarTokenService.create")
-                .isSameAs(firstFeed);
+        assertThat(stored.get().getTokenHash())
+                .as("second create() must replace the stored tokenHash via upsert; see CalendarTokenService.create")
+                .isNotEqualTo(firstHash)
+                .isEqualTo(CalendarTokenService.hash(secondToken));
         assertThat(service.findActiveUserId(firstToken))
                 .as("first token must stop working once replaced by second create; see CalendarTokenService.create")
                 .isEmpty();
