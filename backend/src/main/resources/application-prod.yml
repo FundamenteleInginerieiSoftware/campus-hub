@@ -1,5 +1,11 @@
 # Every value comes from environment variables (set by Matei on AWS). No secrets in git.
 spring:
+  # Graceful shutdown waits at most this long for in-flight requests (default 30 s). Open SSE
+  # live streams never finish on their own, so without this the wait always ran the full 30 s and
+  # the deploy's `docker stop -t 30` (infra/user-data.sh.tftpl) killed the JVM before the
+  # `campus-ses-` e-mail pool (AsyncConfig) could drain.
+  lifecycle:
+    timeout-per-shutdown-phase: 10s
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
