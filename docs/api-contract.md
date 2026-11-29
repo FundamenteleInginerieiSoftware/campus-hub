@@ -262,7 +262,7 @@ Rules (decisions.md, "User admin"): an admin can't disable or demote themselves;
 }
 ```
 
-After a resolve or reject the reporter gets a notification (live toast; e-mail in prod), sent after the commit; no change to the responses (#395). `hasPhoto` says whether a photo exists; the photo itself comes only from `GET /api/v1/incidents/{id}/photo` (owner check). The internal storage key is never returned (#269 point 5; it was `photoKey` before).
+`reservationId`: the booking that had the item checked out (`CHECKED_OUT` or `OVERDUE`) when the problem was reported, filled when its own student reports it or when an admin does; `null` otherwise, also when a student reports an item someone else has checked out, so that booking is not revealed (#394). After a resolve or reject the reporter gets a notification (live toast; e-mail in prod), sent after the commit; no change to the responses (#395). `hasPhoto` says whether a photo exists; the photo itself comes only from `GET /api/v1/incidents/{id}/photo` (owner check). The internal storage key is never returned (#269 point 5; it was `photoKey` before).
 
 After the report commits, `AssetDamagedEvent(incidentId, assetId, reportedById, occurredAt)` starts Calin's reassignment engine.
 

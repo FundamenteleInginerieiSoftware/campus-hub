@@ -33,6 +33,9 @@ import com.campus.incident.repository.IncidentReportRepository;
 import com.campus.incident.web.CreateIncidentRequest;
 import com.campus.incident.web.IncidentResponse;
 import com.campus.notification.api.NotificationService;
+import com.campus.reservation.api.ReservationApi;
+import com.campus.reservation.api.ReservationStatus;
+import com.campus.reservation.api.ReservationSummary;
 import com.campus.storage.api.StorageService;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -74,6 +77,9 @@ class IncidentServiceTest {
     private CatalogApi catalogApi;
 
     @Mock
+    private ReservationApi reservationApi;
+
+    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     @Mock
@@ -97,6 +103,7 @@ class IncidentServiceTest {
         incidentService = new IncidentService(
                 incidentReportRepository,
                 catalogApi,
+                reservationApi,
                 eventPublisher,
                 auditService,
                 storageService,
@@ -602,6 +609,76 @@ class IncidentServiceTest {
     }
 
     // ---- audit log (#159) --------------------------------------------------------------------
+
+    // #394: a report is linked to the booking during which the problem was found, when that is safe to show.
+    @Nested
+    class LinkToTheCurrentCheckout {
+
+        private final CreateIncidentRequest lowReport =
+                new CreateIncidentRequest(ASSET_ID, "Loose knob", IncidentSeverity.LOW);
+
+        private void givenCheckoutBy(Long userId) {
+            when(reservationApi.findCurrentCheckout(ASSET_ID))
+                    .thenReturn(Optional.of(new ReservationSummary(
+                            500L,
+                            userId,
+                            ASSET_ID,
+                            nowInSeconds().minusHours(1),
+                            nowInSeconds().plusHours(1),
+                            ReservationStatus.CHECKED_OUT)));
+        }
+
+        @Test
+        void theStudentWhoHasTheItemGetsTheReportLinkedToTheirBooking() {
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset(AssetStatus.AVAILABLE));
+            givenSaveReturnsItsArgument();
+            givenCheckoutBy(reporterId);
+
+            IncidentResponse response = incidentService.reportIncident(lowReport, reporterId, false);
+
+            assertThat(response.reservationId())
+                    .as("own check-out is linked; see IncidentService.currentCheckoutToLink")
+                    .isEqualTo(500L);
+        }
+
+        @Test
+        void aStudentReportingSomeoneElsesCheckoutDoesNotSeeTheirBooking() {
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset(AssetStatus.AVAILABLE));
+            givenSaveReturnsItsArgument();
+            givenCheckoutBy(7L);
+
+            IncidentResponse response = incidentService.reportIncident(lowReport, reporterId, false);
+
+            assertThat(response.reservationId())
+                    .as("another student's booking id must not leak to the reporter; see currentCheckoutToLink")
+                    .isNull();
+        }
+
+        @Test
+        void anAdminReportGetsTheStudentsCheckoutLinked() {
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset(AssetStatus.AVAILABLE));
+            givenSaveReturnsItsArgument();
+            givenCheckoutBy(7L);
+
+            IncidentResponse response = incidentService.reportIncident(lowReport, adminId, true);
+
+            assertThat(response.reservationId())
+                    .as("desk report (#415): the admin links the student's check-out; see currentCheckoutToLink")
+                    .isEqualTo(500L);
+        }
+
+        @Test
+        void noCheckoutMeansNoLink() {
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset(AssetStatus.AVAILABLE));
+            givenSaveReturnsItsArgument();
+
+            IncidentResponse response = incidentService.reportIncident(lowReport, reporterId, false);
+
+            assertThat(response.reservationId())
+                    .as("nothing checked out on the asset")
+                    .isNull();
+        }
+    }
 
     // #395: the reporter hears how their report ended. LOW + OPEN on purpose: closing it touches no asset,
     // so these tests only need the incident itself.
