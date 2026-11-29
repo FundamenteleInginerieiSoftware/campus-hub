@@ -144,6 +144,6 @@ The trust policy on `campus-hub-github-deploy` checks `aud = "sts.amazonaws.com"
 |---|---|
 | Single EC2 instance (~30 s downtime per deploy) and single-AZ RDS | ECS Fargate (2+ tasks) behind an ALB + Multi-AZ RDS (documented in ADR-002). |
 | CloudFront → EC2 uses plain HTTP (and SG permits any CloudFront distribution) | Custom domain + ACM TLS certificate on the origin + secret `X-Origin-Verify` header. |
-| CloudWatch metric alarms (EC2 CPU/status, RDS storage/CPU) and graceful container drain are not merged on `main` yet | Planned / in-flight follow-up (`infra/` alarms & graceful Spring shutdown) building on the existing `campus-hub-alerts` SNS topic (`#309`). |
+| CloudWatch metric alarms (EC2 status/CPU, RDS storage/CPU, app ERROR log filter) and the graceful container stop are on `main` (#376, #387: `docker stop -t 30` + `timeout-per-shutdown-phase: 10s`), but not applied on AWS yet | One `terraform apply` (it replaces the EC2 instance, `user_data_replace_on_change`; the Elastic IP stays), then confirm an alarm email arrives on `campus-hub-alerts` (`#309`). |
 | SQS reassignment bridge (`app.messaging.sqs.enabled=true`) remains a stretch goal | Only if time permits after M2 (`ADR-004`); `AssetDamagedEvent` is already JSON-serializable. |
 | Hard-coded `campus-hub` names and `/campus/` SSM prefix in `infra/*.tf` | **Future Work:** parameterize `infra/variables.tf` (`project_name`, `ssm_prefix`, `github_repo`, `github_oidc_sub`) after the `v1.0.0` defense as detailed in the **[Reusable Template Blueprint](../reusable-template-blueprint.md)**. |

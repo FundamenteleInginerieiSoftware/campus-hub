@@ -217,7 +217,7 @@ aws ssm send-command --region eu-central-1 \
   --parameters '{"commands":["/usr/local/bin/campus-deploy"]}'
 ```
 
-> **Note on `ADMIN_PASSWORD`:** `AdminBootstrap` only creates the first admin when `admin_email` does not yet exist (`#88`); it never overwrites an existing user's password hash. Rotating `/campus/ADMIN_PASSWORD` in SSM updates the bootstrap parameter for fresh databases only. Until a self-service change-password endpoint lands on `main`, changing an already-created admin's password requires updating its `{bcrypt}` hash in `users` directly (or creating a second admin via `/admin/users` and disabling the old account).
+> **Note on `ADMIN_PASSWORD`:** `AdminBootstrap` only creates the first admin when `admin_email` does not yet exist (`#88`); it never overwrites an existing user's password hash. Rotating `/campus/ADMIN_PASSWORD` in SSM updates the bootstrap parameter for fresh databases only. To change an already-created admin's password, log in as that admin and call `PUT /api/v1/users/me/password` (Swagger, #379; the screen comes with #380).
 
 ---
 

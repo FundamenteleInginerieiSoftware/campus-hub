@@ -68,6 +68,7 @@ Checks that run **before** the rules above (the token checks only when a token i
 | `POST /api/v1/auth/register` | public | `{"email","password","fullName"}` | `201` + `UserResponse`. Always creates a **`STUDENT`**; admins can never self-register |
 | `POST /api/v1/auth/login` | public | `{"email","password"}` | `200` + `LoginResponse` |
 | `GET /api/v1/users/me` | logged in | – | `200` + `UserResponse` of the token's user (`401 UNAUTHORIZED` without a token, or if the account was disabled or deleted: the token check runs before the controller since #128) |
+| `PUT /api/v1/users/me/password` | logged in | `{"currentPassword","newPassword"}` | `204` No Content (+ audit row `USER_PASSWORD_CHANGED`, entity `USER`). Wrong current password → `400 INVALID_CURRENT_PASSWORD` (400, not 401: the frontend logs out on any 401); same password → `409 PASSWORD_UNCHANGED`; invalid new password (not 8–72 chars or > 72 UTF-8 bytes) → `400 VALIDATION_FAILED` |
 
 ```json
 // LoginResponse
@@ -177,6 +178,8 @@ The frontend shows a message per `code` (fall back to `detail`). Never put stack
 |---|---|---|
 | `EMAIL_TAKEN` | 409 | Matei |
 | `INVALID_CREDENTIALS` | 401 | Matei |
+| `INVALID_CURRENT_PASSWORD` | 400 | Matei |
+| `PASSWORD_UNCHANGED` | 409 | Matei |
 | `USER_NOT_FOUND` | 404 | Stefania |
 | `CANNOT_MODIFY_SELF` | 409 | Stefania |
 | `LAST_ADMIN_REQUIRED` | 409 | Stefania |
@@ -187,7 +190,7 @@ The frontend shows a message per `code` (fall back to `detail`). Never put stack
 
 ### Reservations (Calin)
 
-`USER_DISABLED` 403 · `RESERVATION_NOT_FOUND` 404 · `HOLD_NOT_FOUND` 404 · `TRANSFER_NOT_FOUND` 404 · `BUNDLE_NOT_FOUND` 404 · `RESERVATION_CONFLICT` 409 · `SLOT_HELD` 409 · `HOLD_EXPIRED` 409 · `ACTIVE_HOLD_LIMIT_REACHED` 409 · `HOLD_COOLDOWN_ACTIVE` 409 · `INVALID_HOLD_STATUS_TRANSITION` 409 · `ASSET_NOT_BOOKABLE` 409 · `RESERVATION_LIMIT_REACHED` 409 · `BOOKING_TOO_FAR_AHEAD` 409 · `BOOKING_IN_PAST` 409 · `INVALID_TIME_RANGE` 409 · `INVALID_DURATION` 409 · `OUTSIDE_OPENING_HOURS` 409 · `SLOT_NOT_ALIGNED` 409 · `CANCELLATION_NOT_ALLOWED` 409 · `CHECKOUT_WINDOW_CLOSED` 409 · `INVALID_RESERVATION_STATUS_TRANSITION` 409 · `CANNOT_TRANSFER_TO_SELF` 409 · `TRANSFER_ALREADY_PENDING` 409 · `TRANSFER_NOT_ALLOWED` 409 · `TRANSFER_LIMIT_REACHED` 409 · `INVALID_TRANSFER_STATUS_TRANSITION` 409 · `BUNDLE_TRANSFER_NOT_ALLOWED` 409 · `BUNDLE_EXTEND_NOT_ALLOWED` 409 · `DUPLICATE_ASSET_IN_BUNDLE` 409 · `MISSING_PARAMETER` 409 · `CONFLICTING_PARAMETERS` 409
+`USER_DISABLED` 403 · `RESERVATION_NOT_FOUND` 404 · `HOLD_NOT_FOUND` 404 · `TRANSFER_NOT_FOUND` 404 · `BUNDLE_NOT_FOUND` 404 · `WAITLIST_ENTRY_NOT_FOUND` 404 · `RESERVATION_CONFLICT` 409 · `SLOT_HELD` 409 · `HOLD_EXPIRED` 409 · `ACTIVE_HOLD_LIMIT_REACHED` 409 · `HOLD_COOLDOWN_ACTIVE` 409 · `INVALID_HOLD_STATUS_TRANSITION` 409 · `ASSET_NOT_BOOKABLE` 409 · `RESERVATION_LIMIT_REACHED` 409 · `BOOKING_TOO_FAR_AHEAD` 409 · `BOOKING_IN_PAST` 409 · `INVALID_TIME_RANGE` 409 · `INVALID_DURATION` 409 · `OUTSIDE_OPENING_HOURS` 409 · `SLOT_NOT_ALIGNED` 409 · `CANCELLATION_NOT_ALLOWED` 409 · `CHECKOUT_WINDOW_CLOSED` 409 · `INVALID_RESERVATION_STATUS_TRANSITION` 409 · `CANNOT_TRANSFER_TO_SELF` 409 · `TRANSFER_ALREADY_PENDING` 409 · `TRANSFER_NOT_ALLOWED` 409 · `TRANSFER_LIMIT_REACHED` 409 · `INVALID_TRANSFER_STATUS_TRANSITION` 409 · `BUNDLE_TRANSFER_NOT_ALLOWED` 409 · `BUNDLE_EXTEND_NOT_ALLOWED` 409 · `DUPLICATE_ASSET_IN_BUNDLE` 409 · `SLOT_ALREADY_FREE` 409 · `WAITLIST_ALREADY_JOINED` 409 · `WAITLIST_LIMIT_REACHED` 409 · `OWN_RESERVATION_CONFLICT` 409 · `INVALID_WAITLIST_STATUS_TRANSITION` 409 · `MISSING_PARAMETER` 409 · `CONFLICTING_PARAMETERS` 409
 
 ### Incidents (Stefania)
 
@@ -466,6 +469,12 @@ Next free slots recommender (`GET /api/v1/reservations/next-free-slots?assetId=1
   ]
 }
 ```
+
+Waitlist endpoints (`/api/v1/reservations/waitlist`, authenticated student/admin, `#59`):
+- `POST /api/v1/reservations/waitlist` → `201 Created` (`WaitlistEntryResponse`) for an occupied slot (`ASSET_NOT_FOUND` 404 for missing assets or `RETIRED` assets queried by students, `SLOT_ALREADY_FREE` 409 if free, `WAITLIST_ALREADY_JOINED` 409 if already `WAITING`, `WAITLIST_LIMIT_REACHED` 409 at 5 active entries, `OWN_RESERVATION_CONFLICT` 409 if caller already booked the slot, `MALFORMED_REQUEST` 400 on timezone offset).
+- `GET /api/v1/reservations/waitlist/me?page=0&size=20` → `200 OK` (`PageResponse<WaitlistEntryResponse>`, newest first).
+- `DELETE /api/v1/reservations/waitlist/{id}` → `204 No Content` (`WAITLIST_ENTRY_NOT_FOUND` 404 for non-owners, `INVALID_WAITLIST_STATUS_TRANSITION` 409 if not `WAITING`).
+- Automatic promotion: when an occupied slot opens up (cancel, bundle/disable cancel, desk return including overdue items, auto-no-show, hold release/expiry, or lifecycle sweep after an asset returns from `UNDER_MAINTENANCE` to `AVAILABLE`), `WAITING` entries on that asset are evaluated in strict FIFO order (`createdAt`, `id`): past-start or disabled-user entries become `EXPIRED`, students at the 2-active-booking limit become `SKIPPED_QUOTA_FULL`, and the first eligible waiter becomes `PROMOTED` with a new `CONFIRMED` reservation and an after-commit notification.
 
 ---
 

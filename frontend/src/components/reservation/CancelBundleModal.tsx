@@ -8,7 +8,7 @@ type Props = {
   bundleId: string
   reservation: Reservation
   onClose: () => void
-  onCancelled: (bundleId: string, cancelledCount: number) => void
+  onCancelled: () => void
 }
 
 export default function CancelBundleModal({ bundleId, reservation, onClose, onCancelled }: Props) {
@@ -19,9 +19,8 @@ export default function CancelBundleModal({ bundleId, reservation, onClose, onCa
     setSubmitting(true)
     setError(null)
     try {
-      const updated = await cancelBundle(bundleId)
-      const cancelledCount = updated.filter((item) => item.status === 'CANCELLED').length
-      onCancelled(bundleId, cancelledCount)
+      await cancelBundle(bundleId)
+      onCancelled()
     } catch (err) {
       setError(err)
     } finally {
@@ -33,6 +32,9 @@ export default function CancelBundleModal({ bundleId, reservation, onClose, onCa
     <Modal
       opened
       onClose={() => !submitting && onClose()}
+      closeOnClickOutside={!submitting}
+      closeOnEscape={!submitting}
+      withCloseButton={!submitting}
       title={<Text fw={600}>Cancel Entire Bundle</Text>}
       centered
     >

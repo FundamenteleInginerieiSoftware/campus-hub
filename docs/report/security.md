@@ -374,7 +374,7 @@ All three Terraform stages (`#249`, `#250`, `#304`), the RDS auto-start SNS aler
 | Limitation (honest state on `main` `545e334`) | Effect | Planned follow-up / production mitigation |
 |---|---|---|
 | No rate limiting or account lockout on `/api/v1/auth/login` and `/register` | Passwords can be guessed at BCrypt speed without IP throttling | **In-flight follow-up** (per-IP rate limiting on auth endpoints, not yet merged on `main`); in production, pair with AWS WAF |
-| No self-service change-password endpoint on `main` yet | Users cannot rotate their own password through the UI/API yet | **In-flight follow-up** (`POST /api/v1/users/me/change-password`, not yet merged on `main`) |
+| ~~No self-service change-password endpoint~~ | Done in #379: `PUT /api/v1/users/me/password` (current password checked first, 400 `INVALID_CURRENT_PASSWORD`, audited). Tokens issued before a change stay valid until they expire (stateless JWT) | Screen in Stefania's #380 |
 | No end-to-end test sending an expired-but-validly-signed JWT on `main` yet | Expiry is enforced by Spring's default `JwtTimestampValidator` and verified on claim generation in `AuthServiceTest`, but not yet via MockMvc end-to-end | **Planned follow-up** in `SecurityConfigTest` with an `exp` in the past |
 | No refresh tokens, 8 h JWT lifetime, no server-side logout list | Logging out deletes the token in the browser; a copied token works until expiry unless the account is disabled (`#117`/`#312`) | Short-lived access token + rotating refresh token (`docs/decisions.md` §5) or token revocation list |
 | Token stored in `localStorage` | Any XSS bug in the frontend could read the JWT | `HttpOnly` cookie + CSRF protection, or a strict Content-Security-Policy |

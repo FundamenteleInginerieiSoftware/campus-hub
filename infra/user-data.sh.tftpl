@@ -40,8 +40,17 @@ for v in DB_URL DB_USERNAME DB_PASSWORD JWT_SECRET AWS_REGION PHOTO_BUCKET MAIL_
 done
 
 # Replace the running container. A few seconds of downtime; fine for a course project.
+# Bug fixed: `docker rm -f` sends SIGKILL immediately, cutting off in-flight requests and
+# defeating both Spring Boot's graceful shutdown and the 10-second shutdown wait on the
+# `campus-ses-` email pool (AsyncConfig.java, #366). `docker stop -t 30` sends SIGTERM first
+# and waits up to 30 s before `docker rm -f` cleans up the container.
+# Bug fixed (#376 review): 15 s was too short. Spring first waits for in-flight requests
+# (open live-notification SSE tabs count as in-flight, so it can wait the whole
+# `timeout-per-shutdown-phase`, 10 s in application-prod.yml), and only then does the e-mail pool
+# get its own 10 s. 10 + 10 s plus JVM exit fits in 30 s; with 15 s the e-mails were still killed.
 # --memory: the JVM sizes its heap from this limit (Dockerfile MaxRAMPercentage=75, ~1.1 GB),
 # leaving the rest of the 2 GB for the OS, Docker and the SSM agent.
+docker stop -t 30 campus-hub 2>/dev/null || true
 docker rm -f campus-hub 2>/dev/null || true
 docker run -d --name campus-hub --restart unless-stopped \
   --env-file /etc/campus.env -p 8080:8080 --memory 1536m \
