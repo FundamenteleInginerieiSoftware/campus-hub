@@ -28,9 +28,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import {
   acceptTransfer,
+  cancelWaitlistEntry,
   fetchAssetSummary,
   fetchMyReservations,
   fetchMyReservationSummary,
+  fetchMyWaitlist,
   fetchPendingTransfers,
   nowInBucharest,
   parseCampusLocalDateTime,
@@ -40,17 +42,33 @@ import {
   type ReservationStatus,
   type ReservationSummary,
   type ReservationTransferResponse,
+  type WaitlistEntry,
+  type WaitlistStatus,
 } from '../api/reservations.ts'
 import type { PageResponse } from '../api/types.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import PagedTable, { type Column } from '../components/PagedTable.tsx'
-import { MAX_ACTIVE_RESERVATIONS } from '../components/reservation/bookingRules.ts'
+import {
+  CLOSE_MINUTES,
+  MAX_ACTIVE_RESERVATIONS,
+  MAX_DURATION_MINUTES,
+  SLOT_STEP_MINUTES,
+} from '../components/reservation/bookingRules.ts'
+import CancelBundleModal from '../components/reservation/CancelBundleModal.tsx'
 import CancelReservationModal from '../components/reservation/CancelReservationModal.tsx'
 import ExtendReservationModal from '../components/reservation/ExtendReservationModal.tsx'
 import { formatSlotDate, formatSlotTime } from '../components/reservation/reservationFormatters.ts'
 import TransferReservationModal from '../components/reservation/TransferReservationModal.tsx'
+
+const WAITLIST_BADGE_COLOR: Record<WaitlistStatus, string> = {
+  WAITING: 'blue',
+  PROMOTED: 'green',
+  CANCELLED: 'gray',
+  EXPIRED: 'gray',
+  SKIPPED_QUOTA_FULL: 'orange',
+}
 
 function statusColor(status: ReservationStatus): string {
   switch (status) {
@@ -142,6 +160,7 @@ export default function MyReservationsPage() {
 
   // Modal targets (each modal owns its own form/submission state while mounted).
   const [cancellingReservation, setCancellingReservation] = useState<Reservation | null>(null)
+  const [cancellingBundle, setCancellingBundle] = useState<{ bundleId: string; reservation: Reservation } | null>(null)
   const [extendingReservation, setExtendingReservation] = useState<Reservation | null>(null)
   const [transferringReservation, setTransferringReservation] = useState<Reservation | null>(null)
 
@@ -149,11 +168,17 @@ export default function MyReservationsPage() {
   const [pendingTransfers, setPendingTransfers] = useState<ReservationTransferResponse[]>([])
   const [transferRespondingId, setTransferRespondingId] = useState<number | null>(null)
   const [transferActionError, setTransferActionError] = useState<unknown>(null)
-  // A later success elsewhere on the page hides an old transfer error.
+
+  // Waitlist entries (#59)
+  const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntry[]>([])
+  const [waitlistCancellingId, setWaitlistCancellingId] = useState<number | null>(null)
+  const [waitlistActionError, setWaitlistActionError] = useState<unknown>(null)
+  // A later success elsewhere on the page hides old transfer/waitlist errors.
   function setActionNotice(notice: string | null) {
     setActionNoticeState(notice)
     if (notice) {
       setTransferActionError(null)
+      setWaitlistActionError(null)
     }
   }
 
@@ -180,6 +205,30 @@ export default function MyReservationsPage() {
       })
       .catch(() => {
         // Non-blocking fallback if transfer queue is temporarily unreachable
+      })
+
+    fetchMyWaitlist()
+      .then(async (page) => {
+        if (ignore) return
+        const entries = page.content
+        setWaitlistEntries(entries)
+        const missingIds = [...new Set(entries.map((e) => e.assetId).filter((id) => !assetCacheRef.current[id]))]
+        if (missingIds.length > 0) {
+          const fetched = await Promise.all(missingIds.map((id) => fetchAssetSummary(id).catch(() => null)))
+          if (!ignore) {
+            const added: Record<number, AssetSummary> = {}
+            for (const item of fetched) {
+              if (item) added[item.id] = item
+            }
+            if (Object.keys(added).length > 0) {
+              assetCacheRef.current = { ...assetCacheRef.current, ...added }
+              setAssetCache((prev) => ({ ...prev, ...added }))
+            }
+          }
+        }
+      })
+      .catch(() => {
+        // Non-blocking fallback if waitlist is unavailable
       })
 
     return () => {
@@ -288,6 +337,21 @@ export default function MyReservationsPage() {
     }
   }
 
+  // Show "Cancel bundle" only on the first cancellable row of each bundle on the current page
+  // so multi-item bundles don't repeat the same bundle-level button on every row (#372 review nit).
+  const firstCancellableBundleRowId = new Map<string, number>()
+  const nowForBundleCheck = nowInBucharest()
+  for (const row of pageData?.content ?? []) {
+    if (
+      row.bundleId &&
+      row.status === 'CONFIRMED' &&
+      nowForBundleCheck < parseCampusLocalDateTime(row.startTime) &&
+      !firstCancellableBundleRowId.has(row.bundleId)
+    ) {
+      firstCancellableBundleRowId.set(row.bundleId, row.id)
+    }
+  }
+
   const columns: Column<Reservation>[] = [
     {
       header: 'Date & Time',
@@ -377,7 +441,19 @@ export default function MyReservationsPage() {
       render: (r) => {
         const now = nowInBucharest()
         const start = parseCampusLocalDateTime(r.startTime)
+        const end = parseCampusLocalDateTime(r.endTime)
+        const isBundleItem = Boolean(r.bundleId)
         const hasStartedInBucharest = now >= start
+        const hasEndedInBucharest = now >= end
+        // Match backend ReservationService.extendReservation: CONFIRMED cannot extend past start+30m,
+        // bundle items cannot be extended or transferred individually, and max duration/closing hour caps apply (#362).
+        const checkOutWindowClosed =
+          r.status === 'CONFIRMED' && now.getTime() > start.getTime() + 30 * 60 * 1000
+        const startMins = start.getHours() * 60 + start.getMinutes()
+        const endMins = end.getHours() * 60 + end.getMinutes()
+        const maxExtendableEndMins = Math.min(startMins + MAX_DURATION_MINUTES, CLOSE_MINUTES)
+        const hasExtensionRoom = endMins + SLOT_STEP_MINUTES <= maxExtendableEndMins
+
         // Desk check-out only opens near the slot (start - 15 min .. start + 30 min in
         // ReservationService.checkOutReservation), so only show the pickup pass on today's CONFIRMED rows.
         const startsTodayInBucharest =
@@ -386,8 +462,15 @@ export default function MyReservationsPage() {
           start.getDate() === now.getDate()
         const canShowPickupPass = r.status === 'CONFIRMED' && startsTodayInBucharest
         const canCancel = r.status === 'CONFIRMED' && !hasStartedInBucharest
-        const canExtend = r.status === 'CONFIRMED' || r.status === 'CHECKED_OUT'
-        const canTransfer = r.status === 'CONFIRMED' && !hasStartedInBucharest
+        const canCancelBundle =
+          Boolean(r.bundleId) && canCancel && firstCancellableBundleRowId.get(r.bundleId!) === r.id
+        const canExtend =
+          (r.status === 'CONFIRMED' || r.status === 'CHECKED_OUT') &&
+          !isBundleItem &&
+          !hasEndedInBucharest &&
+          !checkOutWindowClosed &&
+          hasExtensionRoom
+        const canTransfer = r.status === 'CONFIRMED' && !hasStartedInBucharest && !isBundleItem
 
         return (
           <Group gap="xs" wrap="wrap">
@@ -443,6 +526,20 @@ export default function MyReservationsPage() {
               >
                 Cancel
               </Button>
+            )}
+
+            {canCancelBundle && r.bundleId && (
+              <Tooltip label="Cancel all remaining confirmed items in this bundle">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  color="red"
+                  leftSection={<IconPackage size={14} />}
+                  onClick={() => setCancellingBundle({ bundleId: r.bundleId!, reservation: r })}
+                >
+                  Cancel bundle
+                </Button>
+              </Tooltip>
             )}
 
             <Tooltip label="Report an issue or damage on this equipment">
@@ -572,6 +669,65 @@ export default function MyReservationsPage() {
         </Alert>
       ))}
 
+      {/* FIFO Waitlist Entries (#59) */}
+      <ErrorAlert error={waitlistActionError} />
+      {waitlistEntries.length > 0 && (
+        <Card withBorder padding="sm" radius="md" bg="var(--app-surface)" mb="md">
+          <Group justify="space-between" mb="xs">
+            <Text size="sm" fw={700}>
+              My Waitlist ({waitlistEntries.filter((w) => w.status === 'WAITING').length} waiting)
+            </Text>
+          </Group>
+          {waitlistEntries.map((w) => {
+            const assetName = assetCache[w.assetId]?.name ?? `Asset #${w.assetId}`
+            return (
+              <Group key={w.id} justify="space-between" wrap="wrap" py={4}>
+                <Group gap="xs" wrap="wrap">
+                  <Badge size="xs" color={WAITLIST_BADGE_COLOR[w.status]}>
+                    {w.status}
+                  </Badge>
+                  <Text size="xs" fw={600}>
+                    {assetName}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {formatSlotDate(w.startTime)} • {formatSlotTime(w.startTime, w.endTime)}
+                  </Text>
+                  {w.promotedReservationId && (
+                    <Text size="xs" c="teal">
+                      → Reservation #{w.promotedReservationId}
+                    </Text>
+                  )}
+                </Group>
+                {w.status === 'WAITING' && (
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    color="red"
+                    loading={waitlistCancellingId === w.id}
+                    disabled={waitlistCancellingId !== null && waitlistCancellingId !== w.id}
+                    onClick={async () => {
+                      setWaitlistCancellingId(w.id)
+                      setWaitlistActionError(null)
+                      try {
+                        await cancelWaitlistEntry(w.id)
+                        setActionNotice(`Waitlist entry #${w.id} cancelled.`)
+                        reloadReservations()
+                      } catch (err) {
+                        setWaitlistActionError(err)
+                      } finally {
+                        setWaitlistCancellingId(null)
+                      }
+                    }}
+                  >
+                    Leave waitlist
+                  </Button>
+                )}
+              </Group>
+            )
+          })}
+        </Card>
+      )}
+
       <ErrorAlert error={error} />
 
       {/* Overview Cards */}
@@ -690,6 +846,19 @@ export default function MyReservationsPage() {
           onCancelled={(cancelledId) => {
             setCancellingReservation(null)
             setActionNotice(`Reservation #${cancelledId} was successfully cancelled.`)
+            reloadReservations()
+          }}
+        />
+      )}
+
+      {cancellingBundle && (
+        <CancelBundleModal
+          bundleId={cancellingBundle.bundleId}
+          reservation={cancellingBundle.reservation}
+          onClose={() => setCancellingBundle(null)}
+          onCancelled={() => {
+            setCancellingBundle(null)
+            setActionNotice('Bundle booking cancelled — remaining confirmed items released.')
             reloadReservations()
           }}
         />

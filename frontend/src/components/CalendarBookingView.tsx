@@ -26,15 +26,19 @@ import {
 } from '@tabler/icons-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { ApiError } from '../api/client.ts'
 import {
   checkAvailability,
   confirmHold,
   createReservation,
   fetchAssetSummary,
+  fetchNextFreeSlots,
+  joinWaitlist,
   nowInBucharest,
   parseCampusLocalDateTime,
   type AssetSummary,
   type AvailabilityResponse,
+  type FreeSlotOption,
   type Reservation,
 } from '../api/reservations.ts'
 import ErrorAlert from './ErrorAlert.tsx'
@@ -53,7 +57,7 @@ import {
   SLOT_STEP_MINUTES,
   TIME_STEPS,
 } from './reservation/bookingRules.ts'
-import { formatSlotDate, MONTH_NAMES } from './reservation/reservationFormatters.ts'
+import { formatSlotDate, formatSlotTime, MONTH_NAMES } from './reservation/reservationFormatters.ts'
 import { useSlotHold } from './reservation/useSlotHold.ts'
 
 type Props = {
@@ -93,7 +97,7 @@ function addMinutesToTimeString(timeStr: string, minutes: number): string {
   return `${String(newH).padStart(2, '0')}:${String(newM).padStart(2, '0')}`
 }
 
-function findFirstValidSlotForDay(targetDay: Date, today: Date): string {
+function findFirstValidSlotForDay(targetDay: Date, today: Date): string | null {
   const isToday = formatDateKey(targetDay) === formatDateKey(today)
   if (!isToday) {
     return DEFAULT_START_TIME
@@ -106,7 +110,9 @@ function findFirstValidSlotForDay(targetDay: Date, today: Date): string {
       return step
     }
   }
-  return DEFAULT_START_TIME
+  // Bug fixed (#362 §3): after 19:30 Bucharest no future slot remains today; return null
+  // instead of falling back to 09:00 in the past.
+  return null
 }
 
 function getInitialSchedule(today: Date): { day: string; time: string; monday: Date } {
@@ -146,7 +152,7 @@ function getInitialSchedule(today: Date): { day: string; time: string; monday: D
 
   return {
     day: formatDateKey(today),
-    time: findFirstValidSlotForDay(today, today),
+    time: findFirstValidSlotForDay(today, today) ?? DEFAULT_START_TIME,
     monday: getMonday(today),
   }
 }
@@ -169,6 +175,10 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
   const [substituteState, setSubstituteState] = useState<{
     key: string
     items: AssetSummary[]
+  }>({ key: '', items: [] })
+  const [nextSlotsState, setNextSlotsState] = useState<{
+    key: string
+    items: FreeSlotOption[]
   }>({ key: '', items: [] })
   const [today, setToday] = useState(() => nowInBucharest())
   const initialSchedule = useMemo(() => getInitialSchedule(today), [today])
@@ -198,9 +208,13 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
     data: AvailabilityResponse | null
     error: unknown
   }>({ checking: true, data: null, error: null })
+  const [availabilityTick, setAvailabilityTick] = useState(0)
 
   const [bookingLoading, setBookingLoading] = useState(false)
   const [bookingError, setBookingError] = useState<unknown>(null)
+  const [waitlistLoading, setWaitlistLoading] = useState(false)
+  const [waitlistError, setWaitlistError] = useState<unknown>(null)
+  const [waitlistJoined, setWaitlistJoined] = useState<{ key: string; entryId: number } | null>(null)
 
   // Compute the 5 weekdays for the active week view.
   const weekDays = useMemo(() => {
@@ -267,23 +281,28 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
     return () => {
       cancelled = true
     }
-  }, [asset.id, startIso, endIso])
+  }, [asset.id, startIso, endIso, availabilityTick])
 
   function selectSlot(day: string, time: string) {
-    if (holdLoading || bookingLoading) return
+    if (holdLoading || bookingLoading || waitlistLoading) return
     discardActiveHold()
     setSelectedDay(day)
     setSelectedStartTime(time)
     setBookingError(null)
+    setWaitlistError(null)
     setAvailability((prev) => ({ ...prev, checking: true, error: null }))
+    setAvailabilityTick((t) => t + 1)
   }
 
   function handleDurationChange(val: number) {
-    if (holdLoading || bookingLoading) return
+    if (holdLoading || bookingLoading || waitlistLoading || val === durationMinutes) return
     discardActiveHold()
     setDurationMinutes(val)
     setBookingError(null)
+    setWaitlistError(null)
     setAvailability((prev) => ({ ...prev, checking: true, error: null }))
+    // Increment availabilityTick so changing duration when endIso stays capped at 20:00 still finishes re-checking.
+    setAvailabilityTick((t) => t + 1)
   }
 
   const isPrevWeekDisabled = currentMonday.getTime() <= initialSchedule.monday.getTime()
@@ -298,7 +317,7 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
     ) > maxBookingDate
 
   function handlePrevWeek() {
-    if (holdLoading || bookingLoading) return
+    if (holdLoading || bookingLoading || waitlistLoading) return
     if (isPrevWeekDisabled) return
     const prevMon = new Date(currentMonday)
     prevMon.setDate(prevMon.getDate() - 7)
@@ -311,20 +330,26 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
 
     const firstValidDay = parseCampusLocalDateTime(initialSchedule.day)
     const targetDay = prevSel >= firstValidDay ? prevSel : firstValidDay
-    const targetKey = formatDateKey(targetDay)
+    let targetKey = formatDateKey(targetDay)
     let targetTime = selectedStartTime
     if (targetKey === formatDateKey(today)) {
       const currentTotalMins = today.getHours() * 60 + today.getMinutes()
       const [selH, selM] = selectedStartTime.split(':').map(Number)
       if (selH * 60 + selM <= currentTotalMins) {
-        targetTime = findFirstValidSlotForDay(today, today)
+        const firstTodaySlot = findFirstValidSlotForDay(today, today)
+        if (firstTodaySlot !== null) {
+          targetTime = firstTodaySlot
+        } else {
+          targetKey = initialSchedule.day
+          targetTime = initialSchedule.time
+        }
       }
     }
     selectSlot(targetKey, targetTime)
   }
 
   function handleNextWeek() {
-    if (holdLoading || bookingLoading) return
+    if (holdLoading || bookingLoading || waitlistLoading) return
     if (isNextWeekDisabled) return
     const nextMon = new Date(currentMonday)
     nextMon.setDate(nextMon.getDate() + 7)
@@ -343,7 +368,7 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
 
   // Recompute from a fresh Bucharest 'now' so weekends and late evenings jump to the next valid weekday slot.
   function handleToday() {
-    if (holdLoading || bookingLoading) return
+    if (holdLoading || bookingLoading || waitlistLoading) return
     const freshToday = nowInBucharest()
     const schedule = getInitialSchedule(freshToday)
     setToday(freshToday)
@@ -380,6 +405,38 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
   }
 
   const isSlotAvailable = availability.data?.available === true
+  const currentSlotKey = `${asset.id}:${startIso}:${endIso}`
+  const hasJoinedWaitlistForSlot = waitlistJoined?.key === currentSlotKey
+  const conflictErrorCode =
+    bookingError instanceof ApiError
+      ? bookingError.code
+      : holdError instanceof ApiError
+        ? holdError.code
+        : null
+  const hasSlotConflict =
+    (!availability.checking &&
+      !isSlotAvailable &&
+      availability.data?.conflictReason === 'RESERVATION_CONFLICT') ||
+    conflictErrorCode === 'RESERVATION_CONFLICT' ||
+    conflictErrorCode === 'SLOT_HELD'
+  const showWaitlistPanel = hasSlotConflict
+
+  async function handleJoinWaitlist() {
+    setWaitlistLoading(true)
+    setWaitlistError(null)
+    try {
+      const entry = await joinWaitlist({
+        assetId: asset.id,
+        startTime: startIso,
+        endTime: endIso,
+      })
+      setWaitlistJoined({ key: currentSlotKey, entryId: entry.id })
+    } catch (err) {
+      setWaitlistError(err)
+    } finally {
+      setWaitlistLoading(false)
+    }
+  }
 
   const substituteKey =
     !availability.checking && availability.data && !availability.data.available
@@ -417,10 +474,46 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
     substituteAssets.length,
   )
 
+  const nextSlotsKey = hasSlotConflict ? `${asset.id}:${startIso}:${effectiveDuration}:${availabilityTick}` : ''
+
+  useEffect(() => {
+    if (!nextSlotsKey) return
+    let cancelled = false
+    fetchNextFreeSlots(asset.id, startIso, effectiveDuration, 4)
+      .then((res) => {
+        if (!cancelled) {
+          setNextSlotsState({ key: nextSlotsKey, items: res.bookable ? res.slots : [] })
+        }
+      })
+      .catch(() => {
+        // Non-blocking recommendation helper; clear any stale items for this key on failure.
+        if (!cancelled) {
+          setNextSlotsState({ key: nextSlotsKey, items: [] })
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [nextSlotsKey, asset.id, startIso, effectiveDuration])
+
+  const nextFreeSlots = nextSlotsKey && nextSlotsState.key === nextSlotsKey ? nextSlotsState.items : []
+
+  function handleSelectRecommendedSlot(slot: FreeSlotOption) {
+    if (holdLoading || bookingLoading || waitlistLoading) return
+    const parsedStart = parseCampusLocalDateTime(slot.startTime)
+    const parsedEnd = parseCampusLocalDateTime(slot.endTime)
+    const hhmm = `${String(parsedStart.getHours()).padStart(2, '0')}:${String(parsedStart.getMinutes()).padStart(2, '0')}`
+    const slotDuration = Math.round((parsedEnd.getTime() - parsedStart.getTime()) / 60000)
+    setCurrentMonday(getMonday(parsedStart))
+    setDurationMinutes(slotDuration)
+    selectSlot(formatDateKey(parsedStart), hhmm)
+  }
+
   function handleSwitchToSubstitute(sub: AssetSummary) {
-    if (holdLoading || bookingLoading) return
+    if (holdLoading || bookingLoading || waitlistLoading) return
     discardActiveHold()
     setBookingError(null)
+    setWaitlistError(null)
     setAvailability((prev) => ({ ...prev, checking: true, error: null }))
     setSwitchedAsset(sub.id === initialAsset.id ? null : { baseAssetId: initialAsset.id, selected: sub })
   }
@@ -481,7 +574,7 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                   variant="default"
                   size="lg"
                   onClick={handlePrevWeek}
-                  disabled={isPrevWeekDisabled || holdLoading || bookingLoading}
+                  disabled={isPrevWeekDisabled || holdLoading || bookingLoading || waitlistLoading}
                   aria-label="Previous week"
                 >
                   <IconChevronLeft size={18} />
@@ -490,7 +583,7 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                   variant="default"
                   size="xs"
                   onClick={handleToday}
-                  disabled={holdLoading || bookingLoading}
+                  disabled={holdLoading || bookingLoading || waitlistLoading}
                 >
                   Today
                 </Button>
@@ -498,7 +591,7 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                   variant="default"
                   size="lg"
                   onClick={handleNextWeek}
-                  disabled={isNextWeekDisabled || holdLoading || bookingLoading}
+                  disabled={isNextWeekDisabled || holdLoading || bookingLoading || waitlistLoading}
                   aria-label="Next week"
                 >
                   <IconChevronRight size={18} />
@@ -520,7 +613,7 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                 </Text>
                 <Group gap={4}>
                   {BOOKING_DURATIONS.map((dur) => {
-                    const isDisabled = dur.value > maxAvailableMins || holdLoading || bookingLoading
+                    const isDisabled = dur.value > maxAvailableMins || holdLoading || bookingLoading || waitlistLoading
                     const isSelected = effectiveDuration === dur.value
                     return (
                       <Tooltip
@@ -578,6 +671,8 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                 // Check the day's first slot (08:00) for the header; each 30-min cell checks its exact timestamp.
                 const isOutOfHorizon = toSlotDate(d, OPENING_TIME) > maxBookingDate
                 const isToday = formatDateKey(d) === formatDateKey(today)
+                const firstTodaySlot = isToday ? findFirstValidSlotForDay(d, today) : DEFAULT_START_TIME
+                const isHeaderDisabled = isPast || isOutOfHorizon || firstTodaySlot === null
 
                 return (
                   <Box
@@ -592,17 +687,18 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                         : isToday
                           ? 'var(--mantine-color-blue-light-hover)'
                           : 'var(--mantine-color-body)',
-                      cursor: isPast || isOutOfHorizon ? 'not-allowed' : 'pointer',
-                      opacity: isPast || isOutOfHorizon ? 0.5 : 1,
+                      cursor: isHeaderDisabled ? 'not-allowed' : 'pointer',
+                      opacity: isHeaderDisabled ? 0.5 : 1,
                     }}
                     onClick={() => {
-                      if (!isPast && !isOutOfHorizon) {
+                      if (!isHeaderDisabled) {
                         let newTime = selectedStartTime
-                        if (dayKey === formatDateKey(today)) {
+                        if (isToday) {
                           const currentTotalMins = today.getHours() * 60 + today.getMinutes()
                           const [selH, selM] = selectedStartTime.split(':').map(Number)
                           if (selH * 60 + selM <= currentTotalMins) {
-                            newTime = findFirstValidSlotForDay(d, today)
+                            if (firstTodaySlot === null) return
+                            newTime = firstTodaySlot
                           }
                         }
                         if (toSlotDate(d, newTime) > maxBookingDate) {
@@ -765,7 +861,7 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                     <Button
                       size="xs"
                       variant="subtle"
-                      disabled={holdLoading || bookingLoading}
+                      disabled={holdLoading || bookingLoading || waitlistLoading}
                       onClick={() => handleSwitchToSubstitute(initialAsset)}
                     >
                       Back to {initialAsset.name}
@@ -875,7 +971,7 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                           size="xs"
                           variant="light"
                           color="teal"
-                          disabled={holdLoading || bookingLoading}
+                          disabled={holdLoading || bookingLoading || waitlistLoading}
                           onClick={() => handleSwitchToSubstitute(sub)}
                         >
                           Switch unit
@@ -886,6 +982,66 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                       <Text size="xs" c="dimmed">
                         Showing the first {substituteAssets.length} of {totalAvailableSubstitutes} free units.
                       </Text>
+                    )}
+                  </Stack>
+                </Paper>
+              )}
+
+              {!availability.checking && hasSlotConflict && nextFreeSlots.length > 0 && (
+                <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-blue-light)">
+                  <Stack gap={6}>
+                    <Text size="xs" fw={700} c="blue">
+                      Next free slots on this unit:
+                    </Text>
+                    {nextFreeSlots.map((slot) => (
+                      <Button
+                        key={slot.startTime}
+                        size="xs"
+                        variant="light"
+                        color="blue"
+                        justify="space-between"
+                        fullWidth
+                        disabled={holdLoading || bookingLoading || waitlistLoading}
+                        onClick={() => handleSelectRecommendedSlot(slot)}
+                      >
+                        {formatSlotDate(slot.startTime)} • {formatSlotTime(slot.startTime, slot.endTime)}
+                      </Button>
+                    ))}
+                  </Stack>
+                </Paper>
+              )}
+
+              {showWaitlistPanel && (
+                <Paper withBorder p="xs" radius="sm">
+                  <Stack gap={6}>
+                    <Text size="xs" fw={600}>
+                      Need this exact slot?
+                    </Text>
+                    <ErrorAlert error={waitlistError} />
+                    {hasJoinedWaitlistForSlot ? (
+                      <Alert color="blue" variant="light" p="xs">
+                        <Group justify="space-between" gap="xs" wrap="wrap">
+                          <Text size="xs">
+                            Added to FIFO waitlist (#{waitlistJoined?.entryId}). You will be promoted automatically if
+                            the slot opens up.
+                          </Text>
+                          <Button size="xs" variant="subtle" onClick={() => navigate('/reservations')}>
+                            View in My reservations
+                          </Button>
+                        </Group>
+                      </Alert>
+                    ) : (
+                      <Button
+                        size="xs"
+                        variant="light"
+                        color="blue"
+                        fullWidth
+                        loading={waitlistLoading}
+                        disabled={holdLoading || bookingLoading}
+                        onClick={() => void handleJoinWaitlist()}
+                      >
+                        Waitlist
+                      </Button>
                     )}
                   </Stack>
                 </Paper>
@@ -937,7 +1093,7 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                       leftSection={<IconCheck size={14} />}
                       onClick={handleConfirmBooking}
                       loading={bookingLoading}
-                      disabled={holdLoading}
+                      disabled={holdLoading || waitlistLoading}
                     >
                       Confirm reservation
                     </Button>
@@ -946,7 +1102,7 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                       variant="default"
                       leftSection={<IconLockOpen size={14} />}
                       onClick={handleReleaseHold}
-                      disabled={bookingLoading || holdLoading}
+                      disabled={bookingLoading || holdLoading || waitlistLoading}
                     >
                       Release hold
                     </Button>
@@ -965,7 +1121,9 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                       void handleAcquireHold()
                     }}
                     loading={holdLoading}
-                    disabled={!isSlotAvailable || availability.checking || asset.status !== 'AVAILABLE' || bookingLoading}
+                    disabled={
+                      !isSlotAvailable || availability.checking || asset.status !== 'AVAILABLE' || bookingLoading || waitlistLoading
+                    }
                   >
                     Lock slot (1-min hold)
                   </Button>
@@ -975,7 +1133,9 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
                     fullWidth
                     onClick={handleConfirmBooking}
                     loading={bookingLoading}
-                    disabled={!isSlotAvailable || availability.checking || asset.status !== 'AVAILABLE' || holdLoading}
+                    disabled={
+                      !isSlotAvailable || availability.checking || asset.status !== 'AVAILABLE' || holdLoading || waitlistLoading
+                    }
                   >
                     Confirm booking
                   </Button>

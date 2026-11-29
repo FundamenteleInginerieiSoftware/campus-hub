@@ -134,6 +134,15 @@ export function cancelReservation(id: number) {
   return apiFetch<Reservation>(`/api/v1/reservations/${id}/cancel`, { method: 'POST' })
 }
 
+/**
+ * Cancels all remaining confirmed reservations in a multi-asset bundle (POST /api/v1/reservations/bundle/{bundleId}/cancel).
+ */
+export function cancelBundle(bundleId: string) {
+  return apiFetch<Reservation[]>(`/api/v1/reservations/bundle/${encodeURIComponent(bundleId)}/cancel`, {
+    method: 'POST',
+  })
+}
+
 // Remembers the Idempotency-Key of the latest unfinished booking attempt for a given
 // (assetId, startTime, endTime) slot so a retry or double-click reuses the exact same key,
 // while selecting a different slot or starting a new booking after success generates a fresh key.
@@ -303,6 +312,77 @@ export function acceptTransfer(transferId: number) {
 export function rejectTransfer(transferId: number) {
   return apiFetch<ReservationTransferResponse>(`/api/v1/reservations/transfers/${transferId}/reject`, {
     method: 'POST',
+  })
+}
+
+export type FreeSlotOption = {
+  startTime: string
+  endTime: string
+}
+
+export type NextFreeSlotsResponse = {
+  assetId: number
+  durationMinutes: number
+  bookable: boolean
+  slots: FreeSlotOption[]
+}
+
+/**
+ * Recommends the earliest upcoming free slots for an asset (GET /api/v1/reservations/next-free-slots, #61).
+ */
+export function fetchNextFreeSlots(
+  assetId: number,
+  from: string,
+  durationMinutes: number,
+  limit = 4,
+) {
+  const params = new URLSearchParams({
+    assetId: String(assetId),
+    from,
+    durationMinutes: String(durationMinutes),
+    limit: String(limit),
+  })
+  return apiFetch<NextFreeSlotsResponse>(`/api/v1/reservations/next-free-slots?${params.toString()}`)
+}
+
+export type WaitlistStatus = 'WAITING' | 'PROMOTED' | 'CANCELLED' | 'EXPIRED' | 'SKIPPED_QUOTA_FULL'
+
+export type WaitlistEntry = {
+  id: number
+  assetId: number
+  userId: number
+  startTime: string
+  endTime: string
+  status: WaitlistStatus
+  promotedReservationId: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * Queues the current user onto the FIFO waitlist for an occupied slot (POST /api/v1/reservations/waitlist).
+ */
+export function joinWaitlist(request: CreateReservationRequest) {
+  return apiFetch<WaitlistEntry>('/api/v1/reservations/waitlist', {
+    method: 'POST',
+    body: request,
+  })
+}
+
+/**
+ * Lists the authenticated user's waitlist entries, newest first (GET /api/v1/reservations/waitlist/me).
+ */
+export function fetchMyWaitlist(page = 0, size = 20) {
+  const params = new URLSearchParams({ page: String(page), size: String(size) })
+  return apiFetch<PageResponse<WaitlistEntry>>(`/api/v1/reservations/waitlist/me?${params.toString()}`)
+}
+
+/**
+ * Cancels a WAITING waitlist entry (DELETE /api/v1/reservations/waitlist/{id}).
+ */
+export function cancelWaitlistEntry(id: number) {
+  return apiFetch<void>(`/api/v1/reservations/waitlist/${id}`, {
+    method: 'DELETE',
   })
 }
 

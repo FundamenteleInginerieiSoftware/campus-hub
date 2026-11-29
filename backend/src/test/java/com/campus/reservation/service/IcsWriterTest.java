@@ -186,6 +186,17 @@ class IcsWriterTest {
     }
 
     @Test
+    void doesNotFoldLineOfExactly75Bytes() {
+        String exact75 = "A".repeat(75);
+
+        List<String> physicalLines = IcsWriter.fold(exact75);
+
+        assertThat(physicalLines)
+                .as("a 75-byte line is at the RFC 5545 limit and must not be folded; see IcsWriter.fold")
+                .containsExactly(exact75);
+    }
+
+    @Test
     void foldsLinesLongerThan75Bytes() {
         String original = "SUMMARY:" + "A".repeat(200);
 
