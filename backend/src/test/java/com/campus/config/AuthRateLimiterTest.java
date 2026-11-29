@@ -103,31 +103,47 @@ class AuthRateLimiterTest {
     }
 
     @Test
-    void whenFullItForgetsIdleClientsToMakeRoom() {
-        limits.setMaxTrackedClients(2);
-        limiter.tryLogin("198.51.100.1");
-        limiter.tryLogin("198.51.100.2");
-
-        clock.advance(Duration.ofSeconds(301)); // past the longest window (register, 300 s)
-        assertThat(limiter.tryLogin("198.51.100.3"))
-                .as("the two idle clients are forgotten, so a new client fits under the cap of 2; see"
-                        + " AuthRateLimiter.forgetIdleClients")
-                .isZero();
+    void aLoginThatWorkedGivesItsSlotBack() {
+        for (int i = 0; i < 5; i++) {
+            assertThat(limiter.tryLogin(IP))
+                    .as(
+                            "login %d: the earlier ones worked and gave their slot back; see"
+                                    + " AuthRateLimiter.loginSucceeded",
+                            i + 1)
+                    .isZero();
+            limiter.loginSucceeded(IP);
+        }
     }
 
     @Test
-    void whenFullOfActiveClientsNewClientsAreRefusedButKnownOnesKeepTheirCount() {
+    void parallelLoginsAreCountedWhileStillRunning() {
+        for (int i = 0; i < 3; i++) {
+            limiter.tryLogin(IP); // three guesses in flight, none answered yet
+        }
+
+        assertThat(limiter.tryLogin(IP))
+                .as("a 4th parallel guess must wait even before the first three fail, or a burst of 100"
+                        + " would all pass; see AuthRateLimiter.tryLogin")
+                .isEqualTo(60);
+    }
+
+    @Test
+    void whenFullTheQuietestClientIsForgottenAndTheNewcomerIsAllowed() {
         limits.setMaxTrackedClients(2);
-        limiter.tryLogin("198.51.100.1");
+        for (int i = 0; i < 3; i++) {
+            limiter.tryLogin("198.51.100.1"); // now blocked
+        }
         limiter.tryLogin("198.51.100.2");
+        limiter.tryLogin("198.51.100.1"); // still blocked, and now the most recently seen
 
         assertThat(limiter.tryLogin("198.51.100.3"))
-                .as("map full of active clients: a newcomer waits one window instead of evicting anyone, so"
-                        + " memory stays bounded; see AuthRateLimiter.tryAcquire")
-                .isEqualTo(60);
-        assertThat(limiter.tryLogin("198.51.100.1"))
-                .as("a client already tracked keeps working while the map is full; see AuthRateLimiter.tryAcquire")
+                .as("map full: a newcomer must get in (refusing it was a cheap global lockout); the client"
+                        + " quiet the longest (.2) is dropped instead; see AuthRateLimiter.attempts")
                 .isZero();
+        assertThat(limiter.tryLogin("198.51.100.1"))
+                .as("the active, blocked client was not the one dropped, so it keeps its count; see"
+                        + " AuthRateLimiter.attempts (access-ordered LinkedHashMap)")
+                .isPositive();
     }
 
     // A clock the test can move forward, to check the window without waiting.

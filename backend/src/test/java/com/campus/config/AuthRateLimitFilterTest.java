@@ -2,6 +2,7 @@ package com.campus.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -17,6 +18,9 @@ class AuthRateLimitFilterTest {
 
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final AtomicInteger passedThrough = new AtomicInteger();
+    // What the rest of the chain (AuthController) answers. 401 = wrong password, the only login
+    // answer that counts.
+    private int chainStatus = 401;
     private AuthRateLimitProperties limits;
     private AuthRateLimitFilter filter;
 
@@ -42,13 +46,43 @@ class AuthRateLimitFilterTest {
                 .as("see SecurityErrorHandler.writeTooManyRequests")
                 .isEqualTo(429);
         assertThat(blocked.getHeader("Retry-After"))
-                .as("max 1 login per 60 s: wait the full minute; see AuthRateLimiter.tryAcquire")
+                .as("max 1 failed login per 60 s: wait the full minute; see AuthRateLimiter.tryAcquire")
                 .isEqualTo("60");
         JsonNode body = jsonMapper.readTree(blocked.getContentAsString());
         assertThat(body.get("code").asString())
                 .as("same ProblemDetail shape as 401/403, with code; see SecurityErrorHandler.writeTooManyRequests")
                 .isEqualTo("RATE_LIMIT_EXCEEDED");
         assertThat(body.get("instance").asString()).isEqualTo("/api/v1/auth/login");
+    }
+
+    @Test
+    void successfulLoginsNeverCount() throws Exception {
+        chainStatus = 200;
+        for (int i = 0; i < 5; i++) {
+            assertThat(send(post("/api/v1/auth/login", "198.51.100.4")).getStatus())
+                    .as(
+                            "login %d worked (200): a class behind one NAT must not be blocked by its own"
+                                    + " successful logins; see AuthRateLimitFilter.doFilterInternal",
+                            i + 1)
+                    .isEqualTo(200);
+        }
+
+        chainStatus = 401;
+        send(post("/api/v1/auth/login", "198.51.100.4"));
+        assertThat(send(post("/api/v1/auth/login", "198.51.100.4")).getStatus())
+                .as("max 1 failed login: the 2nd wrong password is blocked; see AuthRateLimitFilter.doFilterInternal")
+                .isEqualTo(429);
+    }
+
+    @Test
+    void registerCountsEveryAttemptEvenWhenItWorks() throws Exception {
+        chainStatus = 201;
+        send(post("/api/v1/auth/register", "198.51.100.5"));
+
+        assertThat(send(post("/api/v1/auth/register", "198.51.100.5")).getStatus())
+                .as("max 1 registration: accounts must not be created in bulk, so a 201 still counts; see"
+                        + " AuthRateLimitFilter.doFilterInternal")
+                .isEqualTo(429);
     }
 
     @Test
@@ -108,6 +142,19 @@ class AuthRateLimitFilterTest {
     }
 
     @Test
+    void behindCloudFrontASecondForwardedForLineIsNotADisguise() {
+        limits.setTrustForwardedFor(true);
+        MockHttpServletRequest request = post("/api/v1/auth/login", "130.176.0.3");
+        request.addHeader("X-Forwarded-For", "10.9.9.9");
+        request.addHeader("X-Forwarded-For", "10.0.0.1, 203.0.113.5");
+
+        assertThat(filter.clientOf(request))
+                .as("the client can send its own first X-Forwarded-For line; only the last entry of the LAST"
+                        + " line comes from CloudFront; see AuthRateLimitFilter.clientOf")
+                .isEqualTo("203.0.113.5");
+    }
+
+    @Test
     void ipv6AddressesOfOneNetworkShareACount() {
         assertThat(AuthRateLimitFilter.networkOf("2001:db8:1:2::1"))
                 .as("a client could pick a new address in its /64 for every attempt; see"
@@ -122,7 +169,10 @@ class AuthRateLimitFilterTest {
 
     private MockHttpServletResponse send(MockHttpServletRequest request) throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
-        filter.doFilter(request, response, (req, res) -> passedThrough.incrementAndGet());
+        filter.doFilter(request, response, (req, res) -> {
+            passedThrough.incrementAndGet();
+            ((HttpServletResponse) res).setStatus(chainStatus);
+        });
         return response;
     }
 

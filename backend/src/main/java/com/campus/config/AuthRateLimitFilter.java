@@ -7,7 +7,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.Inet6Address;
 import java.net.InetAddress;
+import java.util.Collections;
 import java.util.HexFormat;
+import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -15,7 +17,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Answers 429 to a client that calls {@code POST /api/v1/auth/login} or {@code /register} too
+ * Answers 429 to a client that fails {@code POST /api/v1/auth/login} or calls {@code /register} too
  * often, so passwords can't be guessed at full speed and accounts can't be created in bulk. Every
  * other request passes through untouched. SecurityConfig adds it to its filter chain.
  *
@@ -52,24 +54,38 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
         String client = clientOf(request);
         long waitSeconds = login ? limiter.tryLogin(client) : limiter.tryRegister(client);
         if (waitSeconds > 0) {
-            log.warn("Auth rate limit hit on {}, retry after {} s", request.getRequestURI(), waitSeconds);
+            // DEBUG, not WARN: an attacker hammering us would otherwise fill the log with one line
+            // per blocked request.
+            log.debug("Auth rate limit hit on {}, retry after {} s", request.getRequestURI(), waitSeconds);
             errors.writeTooManyRequests(request, response, waitSeconds);
             return;
         }
         chain.doFilter(request, response);
+        // Bug fixed: every login counted, so a class behind one campus NAT logging in at the start
+        // of a lab hit the limit together. Fix: only a wrong password (401) keeps its count. By the
+        // time doFilter returns, AuthController (or GlobalExceptionHandler) has set the status.
+        if (login && response.getStatus() != HttpServletResponse.SC_UNAUTHORIZED) {
+            limiter.loginSucceeded(client);
+        }
     }
 
-    // Who is calling. On AWS every request reaches Spring from CloudFront (infra/security_groups.tf
-    // lets only CloudFront in on port 8080), so getRemoteAddr() is a CloudFront server shared by
-    // many students. CloudFront adds the real client IP as the LAST entry of X-Forwarded-For; the
-    // entries before it are whatever the client sent and can be faked, so only the last one counts.
+    // Who is calling. On AWS every request reaches Spring through CloudFront: infra/security_groups.tf
+    // opens port 8080 only to CloudFront's global origin-facing prefix list, i.e. to any CloudFront
+    // distribution, not only ours (a secret origin header that proves "our" distribution is a
+    // planned follow-up in infra). So getRemoteAddr() is a CloudFront server shared by many
+    // students. CloudFront adds the real client IP as the LAST entry of X-Forwarded-For; the entries
+    // before it are whatever the client sent and can be faked, so only the last one counts.
     // Not server.forward-headers-strategy: Tomcat trusts that header only from private IPs, and
     // CloudFront's are public, so it would change nothing.
     String clientOf(HttpServletRequest request) {
         String ip = request.getRemoteAddr();
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (properties.isTrustForwardedFor() && forwardedFor != null) {
-            ip = forwardedFor.substring(forwardedFor.lastIndexOf(',') + 1).trim();
+        // Bug fixed: getHeader() returns only the FIRST X-Forwarded-For line, so a client that sent
+        // its own extra line could pick any IP and dodge the limit. Fix: take the last line, the one
+        // closest to us, and in it the last comma entry.
+        List<String> forwardedFor = Collections.list(request.getHeaders("X-Forwarded-For"));
+        if (properties.isTrustForwardedFor() && !forwardedFor.isEmpty()) {
+            String lastLine = forwardedFor.getLast();
+            ip = lastLine.substring(lastLine.lastIndexOf(',') + 1).trim();
         }
         return networkOf(ip);
     }
