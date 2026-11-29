@@ -232,6 +232,20 @@ class MaintenanceImpactSimulatorTest {
     }
 
     @Test
+    @DisplayName("simulate accepts maintenance windows of exactly 90 days")
+    void simulate_acceptsExact90DayWindow() {
+        when(catalogApi.getAsset(1L)).thenReturn(target);
+        when(reservationApi.findUpcomingActiveByAsset(1L, now)).thenReturn(List.of());
+
+        MaintenanceImpactResponse response =
+                simulator.simulate(new SimulateMaintenanceRequest(1L, now.plusDays(1), now.plusDays(91)));
+
+        assertThat(response.bookings())
+                .as("exact 90-day maintenance window must be accepted; see MaintenanceImpactSimulator.simulate")
+                .isEmpty();
+    }
+
+    @Test
     @DisplayName("simulate rejects maintenance windows exceeding 90 days")
     void simulate_rejectsWindowExceeding90Days() {
         assertThatThrownBy(

@@ -276,7 +276,8 @@ class ReassignmentBookingProcessorTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Unexpected internal failure");
 
-        // Crucial (#270 review 3): forceCancel must NEVER be called when an unexpected exception occurs
+        // Crucial (#270 review 3): forceCancel must NEVER be called and non-transient errors must NOT be retried
+        verify(reservationApi, times(1)).moveToAsset(50L, 10L, 20L, "Incident #100");
         verify(reservationApi, never()).forceCancel(any(), any(), any());
         verify(reassignmentLogRepository, never()).save(any());
     }
