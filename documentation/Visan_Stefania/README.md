@@ -36,6 +36,7 @@ Every document has two parts:
 | 14 | [`14-live-toasts-mount.md`](./14-live-toasts-mount.md) | Live notifications on every page | #345 (Refs #290) | `<LiveToasts />` mounted once in `AppLayout`, stream opens after login and closes on logout, StrictMode double mount, why not in `App.tsx` |
 | 15 | [`15-photo-cleanup-unknown-outcome.md`](./15-photo-cleanup-unknown-outcome.md) | Photo cleanup when the commit outcome is unknown | #368 (Refs #269 point 4) | `STATUS_UNKNOWN` keeps both files + warning, why not guess, parameterized test over the three outcomes |
 | 16 | [`16-frontend-audit-fixes.md`](./16-frontend-audit-fixes.md) | Frontend audit fixes | #369 (Refs #364) | incident details reset with a `key`, computed loading on Users, `apiFetch` extra headers with `Headers`, 13 error texts, failed auto-login → Login page |
+| 18 | [`18-change-password-ui.md`](./18-change-password-ui.md) | Change password window | Closes #380 | key button in the side menu, `ChangePasswordModal`, why a wrong current password must be 400 and not 401, shared `passwordProblem`, 3 new error texts |
 
 ---
 
