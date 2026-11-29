@@ -113,13 +113,14 @@ class ReassignmentFullFlowIT {
                 substituteAssetId,
                 primaryAssetId,
                 substituteAssetId);
-        jdbcTemplate.update("DELETE FROM waitlist_entries WHERE asset_id IN (?, ?)", primaryAssetId, substituteAssetId);
-        jdbcTemplate.update("DELETE FROM incident_reports WHERE asset_id IN (?, ?)", primaryAssetId, substituteAssetId);
+        // Delete audit_logs before waitlist_entries and reservations so subqueries match exact IDs (no LIKE prefix
+        // ambiguity).
         jdbcTemplate.update(
                 "DELETE FROM audit_logs WHERE actor_id IN (?, ?, ?) "
                         + "OR (entity_type = 'Reservation' AND entity_id IN "
                         + "(SELECT id FROM reservations WHERE asset_id IN (?, ?) OR original_asset_id IN (?, ?))) "
-                        + "OR (entity_type = 'WaitlistEntry' AND actor_id IS NULL AND details LIKE ?)",
+                        + "OR (entity_type = 'WaitlistEntry' AND entity_id IN "
+                        + "(SELECT id FROM waitlist_entries WHERE asset_id IN (?, ?)))",
                 student1Id,
                 student2Id,
                 adminId,
@@ -127,7 +128,10 @@ class ReassignmentFullFlowIT {
                 substituteAssetId,
                 primaryAssetId,
                 substituteAssetId,
-                "%asset " + substituteAssetId + "%");
+                primaryAssetId,
+                substituteAssetId);
+        jdbcTemplate.update("DELETE FROM waitlist_entries WHERE asset_id IN (?, ?)", primaryAssetId, substituteAssetId);
+        jdbcTemplate.update("DELETE FROM incident_reports WHERE asset_id IN (?, ?)", primaryAssetId, substituteAssetId);
         jdbcTemplate.update(
                 "DELETE FROM reservations WHERE asset_id IN (?, ?) OR original_asset_id IN (?, ?)",
                 primaryAssetId,
