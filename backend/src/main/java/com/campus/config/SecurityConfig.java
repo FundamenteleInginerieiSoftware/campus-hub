@@ -29,6 +29,7 @@ import org.springframework.security.oauth2.server.resource.InvalidBearerTokenExc
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -46,9 +47,14 @@ import tools.jackson.databind.json.JsonMapper;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain apiChain(HttpSecurity http, JsonMapper jsonMapper, ObjectProvider<UserApi> users)
+    SecurityFilterChain apiChain(
+            HttpSecurity http,
+            JsonMapper jsonMapper,
+            ObjectProvider<UserApi> users,
+            ObjectProvider<AuthRateLimiter> rateLimiter,
+            ObjectProvider<AuthRateLimitProperties> rateLimitProperties)
             throws Exception {
-        // Turns 401 and 403 into ProblemDetail JSON instead of an empty body.
+        // Turns 401, 403, firewall 400 and rate-limit 429 into ProblemDetail JSON instead of an empty body.
         SecurityErrorHandler errors = new SecurityErrorHandler(jsonMapper);
 
         // The API keeps no session and uses no cookies: every request carries its own token.
@@ -100,6 +106,17 @@ public class SecurityConfig {
                 // No token at all (401), or a role that isn't enough (403).
                 .exceptionHandling(
                         handling -> handling.authenticationEntryPoint(errors).accessDeniedHandler(errors));
+        // Too many logins or registrations from one client: 429 before the token check, and before
+        // AuthService spends ~100 ms of BCrypt on the attempt. Every login counts towards
+        // max-login-requests (60 a minute), so one client can cause at most ~1 BCrypt check a second.
+        // ObjectProvider: teammates' @WebMvcTest slices import this class without the limiter and its
+        // Clock, so there the filter is simply left out. The full app and every IT have both.
+        AuthRateLimiter limiter = rateLimiter.getIfAvailable();
+        AuthRateLimitProperties limits = rateLimitProperties.getIfAvailable();
+        if (limiter != null && limits != null) {
+            http.addFilterBefore(
+                    new AuthRateLimitFilter(limiter, limits, errors), BearerTokenAuthenticationFilter.class);
+        }
         return http.build();
     }
 

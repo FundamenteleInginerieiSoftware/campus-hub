@@ -15,6 +15,13 @@ app:
   aws-region: ${AWS_REGION}
   jwt:
     secret: ${JWT_SECRET}
+  auth:
+    rate-limit:
+      # Port 8080 is open only to CloudFront's origin-facing IPs (infra/security_groups.tf), i.e. any
+      # CloudFront distribution, not only ours; a secret origin header is a planned infra follow-up.
+      # CloudFront writes the real client IP as the last X-Forwarded-For entry. Without this every
+      # student would share CloudFront's IP.
+      trust-forwarded-for: true
   storage:
     photo-bucket: ${PHOTO_BUCKET}
   messaging:

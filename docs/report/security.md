@@ -51,7 +51,7 @@ Everything below was checked directly against the code and Terraform on `main` (
 | Elevation of privilege | Student calls an admin endpoint | `POST /api/v1/admin/assets` or `POST /api/v1/admin/pickup-pass/verify` with a student token | `/api/v1/admin/**` requires `ROLE_ADMIN` | `SecurityPassIT.everyAdminEndpointIsClosedToStudentsAndAnonymousCallers` |
 | Elevation of privilege | A forgotten rule | A new path outside `/api/v1` | `denyAll()` for every path not explicitly listed | `SecurityConfigTest.otherApiPathsAreDeniedEvenWithAToken`, `writesOutsideTheApiAreDeniedEvenWithAToken` |
 
-Rate limiting, change-password, and the other known gaps are listed honestly in section 9.
+Login and register are rate limited per client IP (#388); account lockout and the other known gaps are listed honestly in section 9.
 
 ---
 
@@ -373,7 +373,7 @@ All three Terraform stages (`#249`, `#250`, `#304`), the RDS auto-start SNS aler
 
 | Limitation (honest state on `main` `545e334`) | Effect | Planned follow-up / production mitigation |
 |---|---|---|
-| No rate limiting or account lockout on `/api/v1/auth/login` and `/register` | Passwords can be guessed at BCrypt speed without IP throttling | **In-flight follow-up** (per-IP rate limiting on auth endpoints, not yet merged on `main`); in production, pair with AWS WAF |
+| Rate limit per IP only, no account lockout | Login is limited to 10 failed tries and 60 tries in all per minute and register to 5 per 5 minutes per client IP (`AuthRateLimitFilter`, in memory, one server, #388). An attacker with many IPs can still try one account slowly; users behind one NAT share a budget | Per-account lockout or CAPTCHA, a shared store (Redis) for several servers, CloudFront WAF |
 | ~~No self-service change-password endpoint~~ | Done in #379: `PUT /api/v1/users/me/password` (current password checked first, 400 `INVALID_CURRENT_PASSWORD`, audited). Tokens issued before a change stay valid until they expire (stateless JWT) | Screen in Stefania's #380 |
 | ~~No end-to-end test sending an expired-but-validly-signed JWT~~ | Done in #389: `SecurityConfigTest.expiredTokenIsRejectedWithProblemDetail` mints a token with the real `JwtEncoder`, `exp` 1 h in the past relative to the Clock → `401 UNAUTHORIZED` | – |
 | No refresh tokens, 8 h JWT lifetime, no server-side logout list | Logging out deletes the token in the browser; a copied token works until expiry unless the account is disabled (`#117`/`#312`) | Short-lived access token + rotating refresh token (`docs/decisions.md` §5) or token revocation list |
