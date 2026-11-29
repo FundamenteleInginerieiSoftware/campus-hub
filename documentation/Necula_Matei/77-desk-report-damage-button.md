@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-11-29
-**Branch / PR:** `feat/frontend-desk-report-damage` (#PR)
+**Branch / PR:** `feat/frontend-desk-report-damage` (#415)
 **See also:** `documentation/Necula_Matei/26-reservations-desk-page.md`, `docs/api-contract.md` (incidents), `docs/whats-left.md` section 4
 
 ---
