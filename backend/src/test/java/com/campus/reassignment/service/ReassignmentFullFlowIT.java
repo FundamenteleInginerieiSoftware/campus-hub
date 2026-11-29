@@ -60,6 +60,7 @@ class ReassignmentFullFlowIT {
 
     @BeforeEach
     void setUp() {
+        // Keep raw-SQL column lists in sync with User, Category, LabRoom, and Asset entities.
         String tag = UUID.randomUUID().toString().substring(0, 8);
         String model = "FULLFLOW-DS1054Z-" + tag;
 
@@ -148,6 +149,8 @@ class ReassignmentFullFlowIT {
     @DisplayName(
             "full M2 flow: booking -> next-free-slots -> simulator dry-run -> incident reassignment -> cancel -> waitlist auto-promotion")
     void fullFlow_bookingRecommenderSimulatorIncidentReassignmentAndWaitlistPromotion() throws Exception {
+        // Use the injected app Clock (like DemoFlowIT.pickBookingDay) instead of a @TestConfiguration fixed clock
+        // so Spring reuses the cached @SpringBootTest context and avoids opening an extra HikariCP pool.
         LocalDateTime nextWeekday =
                 LocalDateTime.now(clock).plusDays(1).withMinute(0).withSecond(0).withNano(0);
         while (nextWeekday.getDayOfWeek() == DayOfWeek.SATURDAY || nextWeekday.getDayOfWeek() == DayOfWeek.SUNDAY) {
@@ -158,7 +161,7 @@ class ReassignmentFullFlowIT {
         LocalDateTime windowStart = nextWeekday.withHour(8);
         LocalDateTime windowEnd = nextWeekday.withHour(18);
 
-        // 1. Student 1 books primaryAsset [10:00, 12:00]
+        // Step 1 (Calin, ReservationService.createReservation): Student 1 books primaryAsset [10:00, 12:00]
         MvcResult bookResult = mockMvc.perform(post("/api/v1/reservations")
                         .with(studentJwt(student1Id))
                         .contentType(APPLICATION_JSON)
@@ -172,20 +175,29 @@ class ReassignmentFullFlowIT {
                 .get("id")
                 .asLong();
 
-        // 2. Student 2 asks for next-free-slots from 10:00 (2h) -> skips 10:00-12:00 and recommends 12:00-14:00
-        mockMvc.perform(get("/api/v1/reservations/next-free-slots")
+        // Step 2 (Calin, NextFreeSlotsService.getNextFreeSlots): recommender skips 10:00-12:00 and returns 12:00-14:00
+        MvcResult nextSlotsResult = mockMvc.perform(get("/api/v1/reservations/next-free-slots")
                         .with(studentJwt(student2Id))
                         .param("assetId", String.valueOf(primaryAssetId))
                         .param("durationMinutes", "120")
                         .param("from", ISO_LOCAL.format(slotStart))
                         .param("limit", "2"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.bookable").value(true))
-                .andExpect(jsonPath("$.slots[0].startTime").value(ISO_LOCAL.format(slotEnd)))
-                .andExpect(jsonPath("$.slots[0].endTime").value(ISO_LOCAL.format(slotEnd.plusHours(2))));
+                .andReturn();
+        JsonNode nextSlotsJson =
+                objectMapper.readTree(nextSlotsResult.getResponse().getContentAsString());
+        assertThat(nextSlotsJson.get("bookable").asBoolean())
+                .as("AVAILABLE asset must report bookable=true; see NextFreeSlotsService.getNextFreeSlots")
+                .isTrue();
+        assertThat(nextSlotsJson.get("slots").get(0).get("startTime").asText())
+                .as("first free 2h slot must start at 12:00 right after Student 1's 10:00-12:00 booking; "
+                        + "see NextFreeSlotsService.getNextFreeSlots")
+                .isEqualTo(ISO_LOCAL.format(slotEnd));
+        assertThat(nextSlotsJson.get("slots").get(0).get("endTime").asText())
+                .as("first free 2h slot must end at 14:00; see NextFreeSlotsService.getNextFreeSlots")
+                .isEqualTo(ISO_LOCAL.format(slotEnd.plusHours(2)));
 
-        // 3. Admin runs dry-run maintenance impact simulator on primaryAsset -> predicts 1 REASSIGNED to
-        // substituteAsset
+        // Step 3 (Calin, MaintenanceImpactSimulator.simulate): dry run predicts 1 REASSIGNED to substituteAsset
         MvcResult simResult = mockMvc.perform(post("/api/v1/admin/reassignments/simulate")
                         .with(adminJwt(adminId))
                         .contentType(APPLICATION_JSON)
@@ -194,18 +206,35 @@ class ReassignmentFullFlowIT {
                                 """.formatted(
                                         primaryAssetId, ISO_LOCAL.format(windowStart), ISO_LOCAL.format(windowEnd))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reassignedCount").value(1))
-                .andExpect(jsonPath("$.forceCancelledCount").value(0))
-                .andExpect(jsonPath("$.disruptionScore").value(1))
-                .andExpect(jsonPath("$.bookings[0].reservationId").value(reservationId))
-                .andExpect(jsonPath("$.bookings[0].outcome").value("REASSIGNED"))
-                .andExpect(jsonPath("$.bookings[0].substituteAssetId").value(substituteAssetId))
-                .andExpect(jsonPath("$.bookings[0].strategy").value("SameModelStrategy"))
                 .andReturn();
 
         JsonNode simJson = objectMapper.readTree(simResult.getResponse().getContentAsString());
-        long predictedSubstituteId =
-                simJson.get("bookings").get(0).get("substituteAssetId").asLong();
+        JsonNode simBooking = simJson.get("bookings").get(0);
+        assertThat(simJson.get("reassignedCount").asInt())
+                .as("simulator must predict 1 reassigned booking; see MaintenanceImpactSimulator.simulate")
+                .isEqualTo(1);
+        assertThat(simJson.get("forceCancelledCount").asInt())
+                .as("simulator must predict 0 force-cancelled bookings when a same-model substitute is free; "
+                        + "see MaintenanceImpactSimulator.simulate")
+                .isZero();
+        assertThat(simJson.get("disruptionScore").asInt())
+                .as("weighted disruptionScore must be 1 (1*reassigned + 3*forceCancelled); "
+                        + "see MaintenanceImpactSimulator.simulate")
+                .isEqualTo(1);
+        assertThat(simBooking.get("reservationId").asLong())
+                .as("simulated booking must match Student 1's reservation id; see MaintenanceImpactSimulator.simulate")
+                .isEqualTo(reservationId);
+        assertThat(simBooking.get("outcome").asText())
+                .as("simulated outcome must be REASSIGNED; see MaintenanceImpactSimulator.simulateSingleBooking")
+                .isEqualTo("REASSIGNED");
+        long predictedSubstituteId = simBooking.get("substituteAssetId").asLong();
+        assertThat(predictedSubstituteId)
+                .as("simulator must pick the free same-model substituteAsset; see SameModelStrategy.findCandidates")
+                .isEqualTo(substituteAssetId);
+        assertThat(simBooking.get("strategy").asText())
+                .as(
+                        "same-model substitute must be chosen by SameModelStrategy; see MaintenanceImpactSimulator.simulateSingleBooking")
+                .isEqualTo("SameModelStrategy");
 
         Integer logsBeforeIncident = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM reassignment_log WHERE reservation_id = ?", Integer.class, reservationId);
@@ -213,8 +242,8 @@ class ReassignmentFullFlowIT {
                 .as("simulator dry-run must write zero reassignment_log rows; see MaintenanceImpactSimulator.simulate")
                 .isZero();
 
-        // 4. Student 1 reports HIGH-severity incident on primaryAsset -> AFTER_COMMIT reassignment moves booking to
-        // substituteAsset
+        // Step 4 (Stefania IncidentService.reportIncident -> Calin ReassignmentService.handle): HIGH incident triggers
+        // AFTER_COMMIT reassignment
         MvcResult incidentResult = mockMvc.perform(post("/api/v1/incidents")
                         .with(studentJwt(student1Id))
                         .contentType(APPLICATION_JSON)
