@@ -29,8 +29,8 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Full-flow HTTP + PostgreSQL 18 integration test covering the end-to-end M2 reservation,
- * next-free-slots recommender (#61), maintenance impact simulator (#58), incident-triggered
- * automatic reassignment (#37/#40), and FIFO waitlist auto-promotion (#59) flows together.
+ * next-free-slots recommender (#353), maintenance impact simulator (#351), incident-triggered
+ * automatic reassignment (#37/#40), and FIFO waitlist auto-promotion (#349/#350) flows together.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
