@@ -19,7 +19,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  // The page the user tried to open before being sent here (set by RequireAuth), or the start page.
+  // The page the user tried to open before being sent here (set by RequireAuth, path + query string), or the start page.
   const from = (location.state as { from?: string } | null)?.from ?? '/'
 
   if (user) {
