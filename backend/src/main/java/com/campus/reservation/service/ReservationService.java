@@ -285,7 +285,6 @@ public class ReservationService implements ReservationApi {
 
         List<ReservationResponse> results = new ArrayList<>();
         Set<Long> ownerIds = new HashSet<>();
-        int cancelledCount = 0;
         Set<Long> cancelledAssetIds = new LinkedHashSet<>();
         for (Reservation r : items) {
             if (r.getStatus() == ReservationStatus.CONFIRMED) {
@@ -305,7 +304,6 @@ public class ReservationService implements ReservationApi {
                                 + " was cancelled because the bundle was cancelled.");
                 auditService.record(userId, "CANCEL_RESERVATION", "Reservation", r.getId(), "Bundle " + bundleId);
                 ownerIds.add(r.getUserId());
-                cancelledCount++;
                 cancelledAssetIds.add(r.getAssetId());
             }
             results.add(ReservationResponse.from(r));
@@ -313,7 +311,7 @@ public class ReservationService implements ReservationApi {
 
         // Bug fixed (#362 §4): do not return 200 OK when 0 items were CONFIRMED (e.g. already cancelled or checked
         // out).
-        if (cancelledCount == 0) {
+        if (cancelledAssetIds.isEmpty()) {
             throw new ConflictException(
                     "CANCELLATION_NOT_ALLOWED", "No CONFIRMED reservations remain in this bundle to cancel");
         }

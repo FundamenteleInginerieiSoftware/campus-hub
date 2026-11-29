@@ -339,6 +339,35 @@ class ReservationHoldServiceTest {
     }
 
     @Test
+    @DisplayName("sweepExpiredHolds: does not publish SlotFreedEvent when expireOldHolds updates 0 rows")
+    void sweepExpiredHolds_zeroExpiredDoesNotPublishEvent() {
+        when(reservationHoldRepository.findExpiredActiveHoldAssetIds(NOW)).thenReturn(List.of(ASSET_ID));
+        when(reservationHoldRepository.expireOldHolds(NOW)).thenReturn(0);
+
+        int count = holdService.sweepExpiredHolds(NOW);
+
+        assertThat(count)
+                .as("sweep with 0 expired holds must return 0; see HoldService.sweepExpiredHolds")
+                .isZero();
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    @DisplayName(
+            "confirmHold: throws 404 HOLD_NOT_FOUND if hold disappears between unlocked lookup and FOR UPDATE lock")
+    void confirmHold_missingAfterLockThrowsNotFound() {
+        when(currentUser.id()).thenReturn(USER_ID);
+        stubHoldTarget(1L, ASSET_ID, USER_ID);
+        when(reservationHoldRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> holdService.confirmHold(1L))
+                .as("hold deleted before FOR UPDATE lock must throw 404 HOLD_NOT_FOUND; see HoldService.confirmHold")
+                .isInstanceOf(NotFoundException.class)
+                .extracting(ex -> ((NotFoundException) ex).getCode())
+                .isEqualTo("HOLD_NOT_FOUND");
+    }
+
+    @Test
     @DisplayName("createHold: quota boundary - activeReservations == 1 allows hold creation")
     void createHold_boundaryQuota_oneActiveAllowsHold() {
         when(currentUser.id()).thenReturn(USER_ID);

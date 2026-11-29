@@ -724,6 +724,7 @@ class ReservationServiceTest {
         verify(auditService)
                 .record(eq(USER_ID), eq("CANCEL_RESERVATION"), eq("Reservation"), any(), eq("Cancelled by user"));
         verify(notificationService, never()).notifyUser(anyLong(), any(), any());
+        verify(eventPublisher).publishEvent(new SlotFreedEvent(ASSET_ID));
     }
 
     @Test

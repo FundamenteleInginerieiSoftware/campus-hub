@@ -16,9 +16,12 @@ import com.campus.catalog.api.AssetStatus;
 import com.campus.catalog.api.AssetSummary;
 import com.campus.catalog.api.CatalogApi;
 import com.campus.common.audit.AuditService;
+import com.campus.common.error.BusinessRuleException;
 import com.campus.common.error.ConflictException;
+import com.campus.common.error.InvalidParameterException;
 import com.campus.common.error.InvalidStateTransitionException;
 import com.campus.common.error.NotFoundException;
+import com.campus.common.paging.PageResponse;
 import com.campus.common.security.CurrentUser;
 import com.campus.notification.api.NotificationService;
 import com.campus.reservation.api.ReservationStatus;
@@ -44,11 +47,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 
 @ExtendWith(MockitoExtension.class)
@@ -291,6 +298,13 @@ class WaitlistServiceTest {
         order.verify(reservationRepository).lockUserQuota(USER_1_ID);
         order.verify(userApi).findActiveRole(USER_1_ID);
         order.verify(waitlistEntryRepository).findByUserIdAndStatusForUpdate(USER_1_ID, WaitlistStatus.WAITING);
+        verify(auditService)
+                .record(
+                        eq(USER_1_ID),
+                        eq("CANCEL_WAITLIST"),
+                        eq("WaitlistEntry"),
+                        eq(72L),
+                        eq("Cancelled due to account disable"));
     }
 
     @Test
@@ -402,6 +416,7 @@ class WaitlistServiceTest {
         dagOrder.verify(reservationRepository).lockUserQuota(USER_1_ID);
         dagOrder.verify(catalogApi).lockForBooking(ASSET_ID);
         dagOrder.verify(waitlistEntryRepository).findByAssetIdAndStatusForUpdate(ASSET_ID, WaitlistStatus.WAITING);
+        verify(auditService).record(isNull(), eq("SKIP_WAITLIST_QUOTA_FULL"), eq("WaitlistEntry"), eq(1L), any());
         verify(auditService).record(isNull(), eq("PROMOTE_WAITLIST"), eq("Reservation"), eq(900L), any());
         verify(notificationService).notifyUser(eq(USER_2_ID), eq("Waitlist Spot Confirmed"), any());
     }
@@ -567,6 +582,7 @@ class WaitlistServiceTest {
                 .as("WAITING entries on a permanently RETIRED asset must transition to EXPIRED; "
                         + "see WaitlistService.processPromotionsForAsset")
                 .isEqualTo(WaitlistStatus.EXPIRED);
+        verify(catalogApi).lockForBooking(ASSET_ID);
     }
 
     @Test
@@ -582,5 +598,409 @@ class WaitlistServiceTest {
                         + "see WaitlistService.processPromotionsForAsset")
                 .isZero();
         verify(waitlistEntryRepository, never()).findByAssetIdAndStatusForUpdate(any(), any());
+    }
+
+    @Test
+    @DisplayName("joinWaitlist rejects slots violating booking rules before taking locks")
+    void joinWaitlist_rejectsInvalidSlotRules() {
+        LocalDateTime pastStart = LocalDateTime.now(clock).minusHours(1);
+        LocalDateTime pastEnd = pastStart.plusHours(1);
+
+        assertThatThrownBy(() -> waitlistService.joinWaitlist(new JoinWaitlistRequest(ASSET_ID, pastStart, pastEnd)))
+                .as("past slot must be rejected by ReservationSlotValidator; see WaitlistService.joinWaitlist")
+                .isInstanceOf(BusinessRuleException.class);
+        verify(reservationRepository, never()).lockUserQuota(any());
+    }
+
+    @Test
+    @DisplayName("getMyWaitlist returns paginated entries and rejects invalid pagination offsets")
+    void getMyWaitlist_returnsPageAndValidatesPagination() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        WaitlistEntry entry = new WaitlistEntry(ASSET_ID, USER_1_ID, slotStart, slotEnd, now.minusMinutes(5));
+        ReflectionTestUtils.setField(entry, "id", 99L);
+        when(waitlistEntryRepository.findByUserIdOrderByCreatedAtDescIdDesc(USER_1_ID, PageRequest.of(0, 10)))
+                .thenReturn(new PageImpl<>(List.of(entry), PageRequest.of(0, 10), 1));
+
+        PageResponse<WaitlistEntryResponse> page = waitlistService.getMyWaitlist(0, 10);
+
+        assertThat(page.content())
+                .as("getMyWaitlist must return mapped waitlist entries; see WaitlistService.getMyWaitlist")
+                .hasSize(1);
+        assertThat(page.content().get(0).id())
+                .as("mapped response must preserve entry id; see WaitlistService.getMyWaitlist")
+                .isEqualTo(99L);
+
+        assertThatThrownBy(() -> waitlistService.getMyWaitlist(Integer.MAX_VALUE, 2))
+                .as("oversized page offset must be rejected by validatePagination; see WaitlistService.getMyWaitlist")
+                .isInstanceOf(InvalidParameterException.class);
+    }
+
+    @Test
+    @DisplayName("cancelWaitlistEntry cancels owner's WAITING entry and records audit")
+    void cancelWaitlistEntry_cancelsOwnEntryAndAudits() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        WaitlistEntry own = new WaitlistEntry(ASSET_ID, USER_1_ID, slotStart, slotEnd, now.minusMinutes(5));
+        ReflectionTestUtils.setField(own, "id", 75L);
+        when(waitlistEntryRepository.findByIdForUpdate(75L)).thenReturn(Optional.of(own));
+
+        waitlistService.cancelWaitlistEntry(75L);
+
+        assertThat(own.getStatus())
+                .as("owner's entry must transition to CANCELLED; see WaitlistService.cancelWaitlistEntry")
+                .isEqualTo(WaitlistStatus.CANCELLED);
+        verify(auditService)
+                .record(
+                        eq(USER_1_ID),
+                        eq("CANCEL_WAITLIST"),
+                        eq("WaitlistEntry"),
+                        eq(75L),
+                        eq("Cancelled waitlist entry"));
+    }
+
+    @Test
+    @DisplayName("cancelWaitlistEntry throws 404 WAITLIST_ENTRY_NOT_FOUND when entry does not exist")
+    void cancelWaitlistEntry_missingEntryThrowsNotFound() {
+        when(waitlistEntryRepository.findByIdForUpdate(404L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> waitlistService.cancelWaitlistEntry(404L))
+                .as(
+                        "missing waitlist entry must throw 404 WAITLIST_ENTRY_NOT_FOUND; see WaitlistService.cancelWaitlistEntry")
+                .isInstanceOf(NotFoundException.class)
+                .extracting(ex -> ((NotFoundException) ex).getCode())
+                .isEqualTo("WAITLIST_ENTRY_NOT_FOUND");
+    }
+
+    @Test
+    @DisplayName("WaitlistEntry rejects markPromoted, markExpired and markSkippedQuotaFull once not WAITING")
+    void waitlistEntry_rejectsStateTransitionsFromNonWaitingStatus() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        WaitlistEntry cancelled = new WaitlistEntry(ASSET_ID, USER_1_ID, slotStart, slotEnd, now.minusMinutes(10));
+        cancelled.cancel(now);
+
+        assertThatThrownBy(() -> cancelled.markPromoted(100L, now))
+                .as("markPromoted on non-WAITING entry must fail; see WaitlistEntry.markPromoted")
+                .isInstanceOf(InvalidStateTransitionException.class);
+        assertThatThrownBy(() -> cancelled.markExpired(now))
+                .as("markExpired on non-WAITING entry must fail; see WaitlistEntry.markExpired")
+                .isInstanceOf(InvalidStateTransitionException.class);
+        assertThatThrownBy(() -> cancelled.markSkippedQuotaFull(now))
+                .as("markSkippedQuotaFull on non-WAITING entry must fail; see WaitlistEntry.markSkippedQuotaFull")
+                .isInstanceOf(InvalidStateTransitionException.class);
+    }
+
+    @Test
+    @DisplayName("processPromotionsForAsset uses REQUIRES_NEW read-only peek and REQUIRES_NEW write transactions")
+    void processPromotionsForAsset_configuresRequiresNewAndReadOnlyTransactions() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        WaitlistEntry entry = new WaitlistEntry(ASSET_ID, USER_1_ID, slotStart, slotEnd, now.minusMinutes(5));
+        ReflectionTestUtils.setField(entry, "id", 10L);
+        List<WaitlistEntry> queue = List.of(entry);
+
+        when(waitlistEntryRepository.findByAssetIdAndStatusOrderByCreatedAtAscIdAsc(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queue);
+        when(waitlistEntryRepository.findByAssetIdAndStatusForUpdate(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queue);
+        when(reservationRepository.existsOverlap(ASSET_ID, slotStart, slotEnd, ReservationService.NO_RESERVATION_ID))
+                .thenReturn(false);
+        when(reservationHoldRepository.existsActiveOverlap(
+                        eq(ASSET_ID), eq(slotStart), eq(slotEnd), any(), eq(null), any()))
+                .thenReturn(false);
+        when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
+                        USER_1_ID, ReservationStatus.ACTIVE_STATUSES))
+                .thenReturn(0L);
+        when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> {
+            Reservation r = inv.getArgument(0);
+            ReflectionTestUtils.setField(r, "id", 901L);
+            return r;
+        });
+
+        waitlistService.processPromotionsForAsset(ASSET_ID);
+
+        ArgumentCaptor<TransactionDefinition> defCaptor = ArgumentCaptor.forClass(TransactionDefinition.class);
+        verify(transactionManager, org.mockito.Mockito.atLeast(2)).getTransaction(defCaptor.capture());
+        List<TransactionDefinition> defs = defCaptor.getAllValues();
+        assertThat(defs.get(0).getPropagationBehavior())
+                .as("peek transaction must use PROPAGATION_REQUIRES_NEW; see WaitlistService.<init>")
+                .isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        assertThat(defs.get(0).isReadOnly())
+                .as("peek transaction must be read-only; see WaitlistService.<init>")
+                .isTrue();
+        assertThat(defs.get(1).getPropagationBehavior())
+                .as("promotion write step must use PROPAGATION_REQUIRES_NEW; see WaitlistService.<init>")
+                .isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        assertThat(defs.get(1).isReadOnly())
+                .as("promotion write step must not be read-only; see WaitlistService.<init>")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName(
+            "processPromotionsForAsset expires past WAITING entries under asset lock when no future candidate exists")
+    void processPromotionsForAsset_expiresPastOnlyEntriesUnderAssetLock() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        WaitlistEntry pastWaiting =
+                new WaitlistEntry(ASSET_ID, USER_1_ID, now.minusHours(2), now.minusHours(1), now.minusDays(1));
+        ReflectionTestUtils.setField(pastWaiting, "id", 11L);
+        WaitlistEntry futureOccupied = new WaitlistEntry(ASSET_ID, USER_2_ID, slotStart, slotEnd, now.minusMinutes(10));
+        ReflectionTestUtils.setField(futureOccupied, "id", 12L);
+        WaitlistEntry alreadyCancelledPast =
+                new WaitlistEntry(ASSET_ID, USER_3_ID, now.minusHours(3), now.minusHours(2), now.minusDays(1));
+        alreadyCancelledPast.cancel(now.minusHours(4));
+
+        when(waitlistEntryRepository.findByAssetIdAndStatusOrderByCreatedAtAscIdAsc(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(List.of(pastWaiting, futureOccupied));
+        when(reservationRepository.existsOverlap(ASSET_ID, slotStart, slotEnd, ReservationService.NO_RESERVATION_ID))
+                .thenReturn(true);
+        when(waitlistEntryRepository.findByAssetIdAndStatusForUpdate(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(List.of(pastWaiting, futureOccupied, alreadyCancelledPast));
+
+        int promoted = waitlistService.processPromotionsForAsset(ASSET_ID);
+
+        assertThat(promoted)
+                .as("EXPIRE_ONLY path must return 0 promoted; see WaitlistService.processPromotionsForAsset")
+                .isZero();
+        assertThat(pastWaiting.getStatus())
+                .as("past WAITING entry must transition to EXPIRED; see WaitlistService.expirePastEntriesForAsset")
+                .isEqualTo(WaitlistStatus.EXPIRED);
+        assertThat(futureOccupied.getStatus())
+                .as("future WAITING entry must stay WAITING; see WaitlistService.expirePastEntriesForAsset")
+                .isEqualTo(WaitlistStatus.WAITING);
+        verify(catalogApi).lockForBooking(ASSET_ID);
+    }
+
+    @Test
+    @DisplayName(
+            "processPromotionsForAsset preserves promoted count when asset retires or becomes unavailable on next loop")
+    void processPromotionsForAsset_preservesPromotedCountWhenAssetRetiresOrStops() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        WaitlistEntry entry1 = new WaitlistEntry(ASSET_ID, USER_1_ID, slotStart, slotEnd, now.minusMinutes(10));
+        ReflectionTestUtils.setField(entry1, "id", 21L);
+        WaitlistEntry entry2 =
+                new WaitlistEntry(ASSET_ID, USER_2_ID, slotEnd, slotEnd.plusHours(2), now.minusMinutes(5));
+        ReflectionTestUtils.setField(entry2, "id", 22L);
+        List<WaitlistEntry> queue = List.of(entry1, entry2);
+
+        AssetSummary available = new AssetSummary(ASSET_ID, "Scope", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE);
+        AssetSummary retired = new AssetSummary(ASSET_ID, "Scope", "DS1054Z", 1L, 1L, AssetStatus.RETIRED);
+        // Peek 1 (AVAILABLE) -> write step 1 (AVAILABLE, promotes entry1) -> Peek 2 (RETIRED) -> expireRetired
+        // (RETIRED)
+        when(catalogApi.getAsset(ASSET_ID)).thenReturn(available, available, retired, retired);
+        when(waitlistEntryRepository.findByAssetIdAndStatusOrderByCreatedAtAscIdAsc(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queue);
+        when(waitlistEntryRepository.findByAssetIdAndStatusForUpdate(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queue);
+        when(reservationRepository.existsOverlap(eq(ASSET_ID), any(), any(), eq(ReservationService.NO_RESERVATION_ID)))
+                .thenReturn(false);
+        when(reservationHoldRepository.existsActiveOverlap(eq(ASSET_ID), any(), any(), any(), eq(null), any()))
+                .thenReturn(false);
+        when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
+                        USER_1_ID, ReservationStatus.ACTIVE_STATUSES))
+                .thenReturn(0L);
+        when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> {
+            Reservation r = inv.getArgument(0);
+            ReflectionTestUtils.setField(r, "id", 902L);
+            return r;
+        });
+
+        int promoted = waitlistService.processPromotionsForAsset(ASSET_ID);
+
+        assertThat(promoted)
+                .as("promoted count must be returned even when asset retires on next peek; "
+                        + "see WaitlistService.processPromotionsForAsset")
+                .isEqualTo(1);
+        assertThat(entry2.getStatus())
+                .as("remaining entry must be expired when asset retires; see WaitlistService.expireRetiredAssetEntries")
+                .isEqualTo(WaitlistStatus.EXPIRED);
+    }
+
+    @Test
+    @DisplayName("processPromotionsForAsset handles asset retiring or going under maintenance between peek and lock")
+    void processPromotionsForAsset_handlesAssetStatusChangeBetweenPeekAndLock() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        WaitlistEntry entry = new WaitlistEntry(ASSET_ID, USER_1_ID, slotStart, slotEnd, now.minusMinutes(10));
+        ReflectionTestUtils.setField(entry, "id", 31L);
+        List<WaitlistEntry> queue = List.of(entry);
+
+        AssetSummary available = new AssetSummary(ASSET_ID, "Scope", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE);
+        AssetSummary retired = new AssetSummary(ASSET_ID, "Scope", "DS1054Z", 1L, 1L, AssetStatus.RETIRED);
+        when(catalogApi.getAsset(ASSET_ID)).thenReturn(available, retired);
+        when(waitlistEntryRepository.findByAssetIdAndStatusOrderByCreatedAtAscIdAsc(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queue);
+        when(waitlistEntryRepository.findByAssetIdAndStatusForUpdate(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queue);
+        when(reservationRepository.existsOverlap(ASSET_ID, slotStart, slotEnd, ReservationService.NO_RESERVATION_ID))
+                .thenReturn(false);
+        when(reservationHoldRepository.existsActiveOverlap(
+                        eq(ASSET_ID), eq(slotStart), eq(slotEnd), any(), eq(null), any()))
+                .thenReturn(false);
+
+        int promotedRetired = waitlistService.processPromotionsForAsset(ASSET_ID);
+
+        assertThat(promotedRetired)
+                .as("asset retiring between peek and lock must promote 0; see WaitlistService.processNextPromotionStep")
+                .isZero();
+        assertThat(entry.getStatus())
+                .as("waiting entry must be expired when asset becomes RETIRED under lock; "
+                        + "see WaitlistService.processNextPromotionStep")
+                .isEqualTo(WaitlistStatus.EXPIRED);
+
+        // Now verify AVAILABLE -> UNDER_MAINTENANCE between peek and lock leaves entry WAITING and stops
+        WaitlistEntry maintEntry = new WaitlistEntry(ASSET_ID, USER_1_ID, slotStart, slotEnd, now.minusMinutes(10));
+        ReflectionTestUtils.setField(maintEntry, "id", 32L);
+        AssetSummary maint = new AssetSummary(ASSET_ID, "Scope", "DS1054Z", 1L, 1L, AssetStatus.UNDER_MAINTENANCE);
+        when(catalogApi.getAsset(ASSET_ID)).thenReturn(available, maint);
+        when(waitlistEntryRepository.findByAssetIdAndStatusOrderByCreatedAtAscIdAsc(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(List.of(maintEntry));
+
+        int promotedMaint = waitlistService.processPromotionsForAsset(ASSET_ID);
+
+        assertThat(promotedMaint)
+                .as(
+                        "asset entering maintenance between peek and lock must stop; see WaitlistService.processNextPromotionStep")
+                .isZero();
+        assertThat(maintEntry.getStatus())
+                .as("waiting entry must stay WAITING during maintenance; see WaitlistService.processNextPromotionStep")
+                .isEqualTo(WaitlistStatus.WAITING);
+    }
+
+    @Test
+    @DisplayName("processNextPromotionStep expires past entry encountered under lock and returns DONE when slot taken")
+    void processPromotionsForAsset_expiresPastEntryUnderLockAndStopsWhenSlotTakenBetweenPeekAndLock() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        WaitlistEntry pastEntry =
+                new WaitlistEntry(ASSET_ID, USER_2_ID, now.minusHours(1), now.plusHours(1), now.minusDays(1));
+        ReflectionTestUtils.setField(pastEntry, "id", 41L);
+        WaitlistEntry futureEntry = new WaitlistEntry(ASSET_ID, USER_1_ID, slotStart, slotEnd, now.minusMinutes(5));
+        ReflectionTestUtils.setField(futureEntry, "id", 42L);
+        List<WaitlistEntry> queue = List.of(pastEntry, futureEntry);
+
+        when(waitlistEntryRepository.findByAssetIdAndStatusOrderByCreatedAtAscIdAsc(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queue);
+        when(waitlistEntryRepository.findByAssetIdAndStatusForUpdate(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queue);
+        // Peek sees futureEntry free (false), then locked write step sees it occupied (true) -> returns DONE
+        when(reservationRepository.existsOverlap(ASSET_ID, slotStart, slotEnd, ReservationService.NO_RESERVATION_ID))
+                .thenReturn(false, true);
+        when(reservationHoldRepository.existsActiveOverlap(
+                        eq(ASSET_ID), eq(slotStart), eq(slotEnd), any(), eq(null), any()))
+                .thenReturn(false);
+
+        int promoted = waitlistService.processPromotionsForAsset(ASSET_ID);
+
+        assertThat(promoted)
+                .as(
+                        "slot taken between peek and lock must stop with 0 promoted; see WaitlistService.processNextPromotionStep")
+                .isZero();
+        assertThat(pastEntry.getStatus())
+                .as("past entry encountered during locked scan must be marked EXPIRED; "
+                        + "see WaitlistService.processNextPromotionStep")
+                .isEqualTo(WaitlistStatus.EXPIRED);
+        assertThat(futureEntry.getStatus())
+                .as("occupied future entry must remain WAITING; see WaitlistService.processNextPromotionStep")
+                .isEqualTo(WaitlistStatus.WAITING);
+    }
+
+    @Test
+    @DisplayName("processPromotionsForAsset stops after MAX_HEAD_CHANGE_RETRIES and preserves prior promotions")
+    void processPromotionsForAsset_enforcesHeadChangeRetryLimitBoundary() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime s1Start = slotStart;
+        LocalDateTime s1End = slotEnd;
+        LocalDateTime s2Start = slotEnd;
+        LocalDateTime s2End = slotEnd.plusHours(2);
+
+        WaitlistEntry e1 = new WaitlistEntry(ASSET_ID, USER_1_ID, s1Start, s1End, now.minusMinutes(15));
+        ReflectionTestUtils.setField(e1, "id", 51L);
+        WaitlistEntry e2 = new WaitlistEntry(ASSET_ID, USER_2_ID, s2Start, s2End, now.minusMinutes(10));
+        ReflectionTestUtils.setField(e2, "id", 52L);
+        List<WaitlistEntry> queue = List.of(e1, e2);
+
+        when(waitlistEntryRepository.findByAssetIdAndStatusOrderByCreatedAtAscIdAsc(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queue);
+        when(waitlistEntryRepository.findByAssetIdAndStatusForUpdate(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queue);
+        when(reservationHoldRepository.existsActiveOverlap(eq(ASSET_ID), any(), any(), any(), eq(null), any()))
+                .thenReturn(false);
+        when(userApi.findActiveRole(USER_1_ID)).thenReturn(Optional.of(Role.STUDENT));
+        when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
+                        any(), eq(ReservationStatus.ACTIVE_STATUSES)))
+                .thenReturn(0L);
+        when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> {
+            Reservation r = inv.getArgument(0);
+            ReflectionTestUtils.setField(r, "id", 905L);
+            return r;
+        });
+
+        // Case A: exactly 10 head-change retries, then 11th iteration succeeds and promotes e1 (tests <= 10 boundary).
+        int[] s1Call = {0};
+        when(reservationRepository.existsOverlap(ASSET_ID, s1Start, s1End, ReservationService.NO_RESERVATION_ID))
+                .thenAnswer(inv -> {
+                    int call = ++s1Call[0];
+                    // Calls 1..20 alternate: odd=peek (occupied -> picks e2), even=lock (free ->
+                    // RETRY_FOR_EARLIER_HEAD)
+                    if (call <= 20) {
+                        return (call % 2 == 1);
+                    }
+                    // Call 21 (peek): free -> picks e1; Call 22 (lock): free -> promotes e1!
+                    return false;
+                });
+        when(reservationRepository.existsOverlap(ASSET_ID, s2Start, s2End, ReservationService.NO_RESERVATION_ID))
+                .thenReturn(false, false, false, false, false, false, false, false, false, false, true);
+
+        int promotedAtBoundary = waitlistService.processPromotionsForAsset(ASSET_ID);
+        assertThat(promotedAtBoundary)
+                .as("10 consecutive head-change retries must still allow the 11th attempt to promote; "
+                        + "see WaitlistService.processPromotionsForAsset")
+                .isEqualTo(1);
+
+        // Case B: promote e0 first, then trigger >10 consecutive head-change retries -> stops and returns 1 (not 0).
+        WaitlistEntry e0 = new WaitlistEntry(ASSET_ID, USER_3_ID, s1Start, s1End, now.minusMinutes(20));
+        ReflectionTestUtils.setField(e0, "id", 50L);
+        WaitlistEntry e1b = new WaitlistEntry(ASSET_ID, USER_1_ID, s1Start, s1End, now.minusMinutes(15));
+        ReflectionTestUtils.setField(e1b, "id", 53L);
+        WaitlistEntry e2b = new WaitlistEntry(ASSET_ID, USER_2_ID, s2Start, s2End, now.minusMinutes(10));
+        ReflectionTestUtils.setField(e2b, "id", 54L);
+        List<WaitlistEntry> queueB = List.of(e0, e1b, e2b);
+        when(waitlistEntryRepository.findByAssetIdAndStatusOrderByCreatedAtAscIdAsc(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queueB);
+        when(waitlistEntryRepository.findByAssetIdAndStatusForUpdate(ASSET_ID, WaitlistStatus.WAITING))
+                .thenReturn(queueB);
+        when(userApi.findActiveRole(USER_3_ID)).thenReturn(Optional.of(Role.STUDENT));
+
+        int[] s1CallB = {0};
+        when(reservationRepository.existsOverlap(ASSET_ID, s1Start, s1End, ReservationService.NO_RESERVATION_ID))
+                .thenAnswer(inv -> {
+                    int call = ++s1CallB[0];
+                    // First 2 calls promote e0; afterwards alternate peek=occupied / lock=free forever -> exceeds 10
+                    if (call <= 2) {
+                        return false;
+                    }
+                    return (call % 2 == 1);
+                });
+        when(reservationRepository.existsOverlap(ASSET_ID, s2Start, s2End, ReservationService.NO_RESERVATION_ID))
+                .thenReturn(false);
+
+        int promotedBeforeCap = waitlistService.processPromotionsForAsset(ASSET_ID);
+        assertThat(promotedBeforeCap)
+                .as("exceeding MAX_HEAD_CHANGE_RETRIES must stop the loop and return prior promotedCount; "
+                        + "see WaitlistService.processPromotionsForAsset")
+                .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("findAssetIdsWithWaitingEntries and expireStaleEntries delegate to WaitlistEntryRepository")
+    void helperQueries_delegateToRepository() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        when(waitlistEntryRepository.findDistinctAssetIdsByStatus(WaitlistStatus.WAITING))
+                .thenReturn(List.of(10L, 20L));
+        when(waitlistEntryRepository.expireOldEntries(now)).thenReturn(3);
+
+        assertThat(waitlistService.findAssetIdsWithWaitingEntries())
+                .as("findAssetIdsWithWaitingEntries must return distinct WAITING asset IDs; "
+                        + "see WaitlistService.findAssetIdsWithWaitingEntries")
+                .containsExactly(10L, 20L);
+        assertThat(waitlistService.expireStaleEntries())
+                .as("expireStaleEntries must return expired row count; see WaitlistService.expireStaleEntries")
+                .isEqualTo(3);
     }
 }
