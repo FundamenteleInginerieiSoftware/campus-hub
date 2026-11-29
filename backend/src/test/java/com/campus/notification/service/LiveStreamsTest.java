@@ -17,6 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -202,9 +203,106 @@ class LiveStreamsTest {
                 .containsExactly("enter", "exit", "enter", "exit");
     }
 
+    @Test
+    void openReturnsNonNullEmitterAndRegistersStream() {
+        SseEmitter emitter = liveStreams.open(7L);
+
+        assertThat(emitter)
+                .as("open() must return the registered SseEmitter; see LiveStreams.open")
+                .isNotNull();
+        assertThat(liveStreams.openCount(7L))
+                .as("open() must register the new stream for the user; see LiveStreams.open")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void registerReturnsSameEmitter() {
+        RecordingEmitter emitter = new RecordingEmitter();
+
+        SseEmitter returned = liveStreams.register(1L, emitter);
+
+        assertThat(returned)
+                .as("register() must return the registered emitter; see LiveStreams.register")
+                .isSameAs(emitter);
+    }
+
+    @Test
+    void closeRemovesAndCompletesOnlyTheTargetEmitter() {
+        RecordingEmitter tab1 = new RecordingEmitter();
+        RecordingEmitter tab2 = new RecordingEmitter();
+        liveStreams.register(1L, tab1);
+        liveStreams.register(1L, tab2);
+
+        liveStreams.close(1L, tab1);
+
+        assertThat(tab1.completed)
+                .as("close() must complete the target emitter; see LiveStreams.close")
+                .isTrue();
+        assertThat(tab2.completed)
+                .as("close() must not disturb the user's other healthy tabs; see LiveStreams.close")
+                .isFalse();
+        assertThat(liveStreams.openCount(1L))
+                .as("close() must remove only the target emitter from the registry; see LiveStreams.close")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void completeAllCompletesEveryStreamAndIsNoOpWhenEmpty() {
+        assertThatCode(() -> liveStreams.completeAll(99L))
+                .as("completeAll() on a user with no open streams must be a no-op; see LiveStreams.completeAll")
+                .doesNotThrowAnyException();
+
+        RecordingEmitter tab1 = new RecordingEmitter();
+        RecordingEmitter tab2 = new RecordingEmitter();
+        liveStreams.register(1L, tab1);
+        liveStreams.register(1L, tab2);
+
+        liveStreams.completeAll(1L);
+
+        assertThat(tab1.completed)
+                .as("completeAll() must complete tab 1; see LiveStreams.completeAll")
+                .isTrue();
+        assertThat(tab2.completed)
+                .as("completeAll() must complete tab 2; see LiveStreams.completeAll")
+                .isTrue();
+        assertThat(liveStreams.openCount(1L))
+                .as("completeAll() must remove all streams for the user; see LiveStreams.completeAll")
+                .isZero();
+    }
+
+    @Test
+    void timeoutCallbackRemovesAndCompletesEmitter() {
+        RecordingEmitter emitter = new RecordingEmitter();
+        liveStreams.register(1L, emitter);
+
+        emitter.triggerTimeout();
+
+        assertThat(liveStreams.openCount(1L))
+                .as("onTimeout must remove the timed-out emitter; see LiveStreams.register")
+                .isZero();
+        assertThat(emitter.completed)
+                .as("onTimeout must explicitly complete the emitter; see LiveStreams.register")
+                .isTrue();
+    }
+
+    @Test
+    void errorCallbackRemovesEmitter() {
+        RecordingEmitter emitter = new RecordingEmitter();
+        liveStreams.register(1L, emitter);
+
+        emitter.triggerError(new IOException("connection reset"));
+
+        assertThat(liveStreams.openCount(1L))
+                .as("onError must remove the failed emitter; see LiveStreams.register")
+                .isZero();
+    }
+
     private static class RecordingEmitter extends SseEmitter {
         final List<SseEventBuilder> sentEvents = new CopyOnWriteArrayList<>();
+        volatile boolean completed;
         private Runnable completionCallback;
+        private Runnable timeoutCallback;
+        private Consumer<Throwable> errorCallback;
 
         RecordingEmitter() {
             super(60_000L);
@@ -216,14 +314,44 @@ class LiveStreamsTest {
         }
 
         @Override
+        public synchronized void complete() {
+            this.completed = true;
+            super.complete();
+        }
+
+        @Override
         public synchronized void onCompletion(Runnable callback) {
             this.completionCallback = callback;
             super.onCompletion(callback);
         }
 
+        @Override
+        public synchronized void onTimeout(Runnable callback) {
+            this.timeoutCallback = callback;
+            super.onTimeout(callback);
+        }
+
+        @Override
+        public synchronized void onError(Consumer<Throwable> callback) {
+            this.errorCallback = callback;
+            super.onError(callback);
+        }
+
         void triggerCompletion() {
             if (completionCallback != null) {
                 completionCallback.run();
+            }
+        }
+
+        void triggerTimeout() {
+            if (timeoutCallback != null) {
+                timeoutCallback.run();
+            }
+        }
+
+        void triggerError(Throwable ex) {
+            if (errorCallback != null) {
+                errorCallback.accept(ex);
             }
         }
     }
