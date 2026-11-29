@@ -101,6 +101,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 73 | [73-demo-flow-security-jacoco.md](73-demo-flow-security-jacoco.md) | `DemoFlowIT` grows to 13 steps (photo, pickup pass, check-out/return), expired-JWT and incident IDOR tests, 70% line-coverage gate on every `service` package in `build` | #389 |
 | 74 | [74-template-blueprint-report-runbook.md](74-template-blueprint-report-runbook.md) | Reusable template blueprint (`docs/reusable-template-blueprint.md`, linked in `PROGRESS.md` & `README.md`), AWS & CI/CD report chapter (`docs/report/aws-and-cicd.md`), operational runbook (`docs/runbook.md`), refreshed `docs/report/security.md` & UML component/AWS diagrams | #378 |
 | 75 | [75-graceful-shutdown-timeout.md](75-graceful-shutdown-timeout.md) | `docker stop -t 30` plus `timeout-per-shutdown-phase: 10s` so web phase and mail drain fit the deploy stop window | #387 |
+| 80 | [80-origin-verify-header.md](80-origin-verify-header.md) | Secret `X-Origin-Verify` header from our CloudFront distribution (`random_password` → SSM `/campus/ORIGIN_VERIFY_SECRET` → `cdn.tf` `custom_header` → `ORIGIN_VERIFY_SECRET`); `AuthRateLimitFilter` trusts `X-Forwarded-For` only when it matches (constant-time) | #PR |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
