@@ -48,6 +48,7 @@ import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -76,6 +77,7 @@ public class ReservationService implements ReservationApi {
     private final TransferService transferService;
     private final UserApi userApi;
     private final ReservationHoldRepository reservationHoldRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Creates a new reservation adhering to the global lock DAG ({@code Quota -> Asset -> Hold})
@@ -109,7 +111,7 @@ public class ReservationService implements ReservationApi {
         if (activeRole != Role.ADMIN
                 && reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                                 userId, ReservationStatus.ACTIVE_STATUSES)
-                        >= 2) {
+                        >= ReservationServiceSupport.MAX_ACTIVE_RESERVATIONS) {
             throw new ConflictException(
                     "RESERVATION_LIMIT_REACHED", "Student cannot have more than 2 active reservations");
         }
@@ -201,7 +203,7 @@ public class ReservationService implements ReservationApi {
         if (role != Role.ADMIN) {
             long activeCount = reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                     userId, ReservationStatus.ACTIVE_STATUSES);
-            if (activeCount + 1 > 2) {
+            if (activeCount + 1 > ReservationServiceSupport.MAX_ACTIVE_RESERVATIONS) {
                 throw new ConflictException(
                         "RESERVATION_LIMIT_REACHED", "Student cannot have more than 2 active reservations");
             }
@@ -283,7 +285,7 @@ public class ReservationService implements ReservationApi {
 
         List<ReservationResponse> results = new ArrayList<>();
         Set<Long> ownerIds = new HashSet<>();
-        int cancelledCount = 0;
+        Set<Long> cancelledAssetIds = new LinkedHashSet<>();
         for (Reservation r : items) {
             if (r.getStatus() == ReservationStatus.CONFIRMED) {
                 if (currentUser.isAdmin()) {
@@ -302,14 +304,14 @@ public class ReservationService implements ReservationApi {
                                 + " was cancelled because the bundle was cancelled.");
                 auditService.record(userId, "CANCEL_RESERVATION", "Reservation", r.getId(), "Bundle " + bundleId);
                 ownerIds.add(r.getUserId());
-                cancelledCount++;
+                cancelledAssetIds.add(r.getAssetId());
             }
             results.add(ReservationResponse.from(r));
         }
 
         // Bug fixed (#362 §4): do not return 200 OK when 0 items were CONFIRMED (e.g. already cancelled or checked
         // out).
-        if (cancelledCount == 0) {
+        if (cancelledAssetIds.isEmpty()) {
             throw new ConflictException(
                     "CANCELLATION_NOT_ALLOWED", "No CONFIRMED reservations remain in this bundle to cancel");
         }
@@ -322,6 +324,7 @@ public class ReservationService implements ReservationApi {
                     "Reservation Bundle Cancelled",
                     "Your reservation bundle #" + bundleId + " was cancelled.");
         }
+        cancelledAssetIds.forEach(assetId -> eventPublisher.publishEvent(new SlotFreedEvent(assetId)));
 
         return results;
     }
@@ -441,6 +444,7 @@ public class ReservationService implements ReservationApi {
                     "Reservation Cancelled by Administrator",
                     "Your reservation #" + r.getId() + " has been cancelled by an administrator.");
         }
+        eventPublisher.publishEvent(new SlotFreedEvent(r.getAssetId()));
         return ReservationResponse.from(r);
     }
 
@@ -836,6 +840,10 @@ public class ReservationService implements ReservationApi {
         }
 
         reservationRepository.saveAll(upcoming);
+        upcoming.stream()
+                .map(Reservation::getAssetId)
+                .distinct()
+                .forEach(assetId -> eventPublisher.publishEvent(new SlotFreedEvent(assetId)));
         log.info(
                 "Cancelled {} upcoming reservation(s) for user {} (actorId: {}): {}",
                 upcoming.size(),
@@ -969,6 +977,8 @@ public class ReservationService implements ReservationApi {
         reservation.returnItem(now);
         auditService.record(
                 currentUser.id(), "RETURN_RESERVATION", "Reservation", reservation.getId(), "Returned at " + now);
+        // Publish unconditionally: returning an OVERDUE booking happens after endTime and still frees future slots.
+        eventPublisher.publishEvent(new SlotFreedEvent(reservation.getAssetId()));
         return ReservationResponse.from(reservation);
     }
 
@@ -1049,6 +1059,7 @@ public class ReservationService implements ReservationApi {
                 "Auto-cancelled due to no-show",
                 "The transfer offer for reservation #" + reservationId + " was cancelled due to no-show.");
         auditService.record(null, "AUTO_NO_SHOW", "Reservation", r.getId(), "Unclaimed 30m after startTime");
+        eventPublisher.publishEvent(new SlotFreedEvent(r.getAssetId()));
         return Optional.of(r.getUserId());
     }
 
