@@ -1,16 +1,17 @@
 stateDiagram-v2
-    [*] --> CONFIRMED: Student books slot (POST /api/v1/reservations)
+    [*] --> CONFIRMED: Student books slot / confirms hold / promoted from FIFO waitlist (SlotFreedEvent)
 
-    CONFIRMED --> CHECKED_OUT: Admin checks out equipment (POST /admin/reservations/{id}/check-out)
-    CONFIRMED --> CANCELLED: Student or Admin cancels (POST /reservations/{id}/cancel)
-    CONFIRMED --> NO_SHOW: Scheduled job marks no-show (30m past start without checkout)
-    CONFIRMED --> CONFIRMED: Engine reassigns to substitute asset (AssetDamagedEvent)
+    CONFIRMED --> CHECKED_OUT: Admin checks out equipment (-15m to +30m window, POST /admin/reservations/{id}/check-out)
+    CONFIRMED --> CANCELLED: Student/Admin cancels, bundle cancel, or UserDisabledEvent
+    CONFIRMED --> NO_SHOW: Scheduled sweep marks no-show (30m past start without checkout; publishes SlotFreedEvent)
+    CONFIRMED --> CONFIRMED: Engine reassigns on AssetDamagedEvent / AssetRetiredEvent, student extends, or peer accepts transfer
     CONFIRMED --> FORCE_CANCELLED: Engine force-cancels (no substitute available)
 
-    CHECKED_OUT --> RETURNED: Admin returns equipment on time (POST /admin/reservations/{id}/return)
-    CHECKED_OUT --> OVERDUE: Scheduled job marks overdue (end time passed without return)
+    CHECKED_OUT --> CHECKED_OUT: Student extends active slot (up to 4h / 20:00 cap)
+    CHECKED_OUT --> RETURNED: Admin returns equipment on time (POST /admin/reservations/{id}/return; publishes SlotFreedEvent)
+    CHECKED_OUT --> OVERDUE: Scheduled sweep marks overdue (end time passed without return)
 
-    OVERDUE --> RETURNED: Admin returns equipment late (POST /admin/reservations/{id}/return)
+    OVERDUE --> RETURNED: Admin returns equipment late (POST /admin/reservations/{id}/return; publishes SlotFreedEvent)
 
     RETURNED --> [*]
     CANCELLED --> [*]
