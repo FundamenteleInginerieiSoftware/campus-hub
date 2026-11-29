@@ -79,6 +79,28 @@ tasks.named('jacocoTestReport') {
     }
 }
 
+// Coverage gate (AGENTS §5, W10): every com.campus.<module>.service package needs at least 70% of its
+// lines covered, each package on its own. "build" (via "check") fails below that. Coverage is not the
+// goal, it is the floor: to find which tests are missing, use "./gradlew pitest".
+tasks.named('jacocoTestCoverageVerification') {
+    dependsOn tasks.named('test')
+    violationRules {
+        rule {
+            element = 'PACKAGE'
+            includes = ['com.campus.*.service']
+            limit {
+                counter = 'LINE'
+                value = 'COVEREDRATIO'
+                minimum = 0.70
+            }
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('jacocoTestCoverageVerification')
+}
+
 // Mutation testing (PIT), on demand only: ./gradlew pitest (about 3 min; PostgreSQL must run, like for build).
 // Not part of "build" or CI: it reruns the tests once for every small change it makes.
 // PIT changes our compiled code one small thing at a time (a "mutant": < becomes <=, a return value

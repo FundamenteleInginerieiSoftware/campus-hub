@@ -2,6 +2,7 @@ package com.campus.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -27,6 +28,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -150,6 +152,27 @@ class SecurityPassIT {
         assertCleanProblem(result, 404, "RESERVATION_NOT_FOUND");
         mockMvc.perform(get("/api/v1/reservations/{id}", reservationOfA).header("Authorization", studentA))
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
+    }
+
+    // Same rule for incidents (Stefania's module): 404, never 403, for the details, the photo and a
+    // photo upload of someone else's report. The reporter still gets 200 on the details.
+    @Test
+    void otherStudentCannotSeeMyIncidentOrItsPhoto() throws Exception {
+        long incidentOfA = createdId(studentA, "/api/v1/incidents", """
+                {"assetId": %d, "description": "Lens cracked", "severity": "LOW"}
+                """.formatted(assetId));
+        mockMvc.perform(get("/api/v1/incidents/{id}", incidentOfA).header("Authorization", studentA))
+                .andExpect(status().isOk());
+
+        assertCleanProblem(getAs(studentB, "/api/v1/incidents/" + incidentOfA), 404, "INCIDENT_NOT_FOUND");
+        assertCleanProblem(getAs(studentB, "/api/v1/incidents/" + incidentOfA + "/photo"), 404, "INCIDENT_NOT_FOUND");
+        MvcResult upload = mockMvc.perform(multipart("/api/v1/incidents/{id}/photo", incidentOfA)
+                        .file(new MockMultipartFile("file", "x.png", "image/png", new byte[] {1}))
+                        .header("Authorization", studentB))
+                .andReturn();
+        assertCleanProblem(upload, 404, "INCIDENT_NOT_FOUND");
+        // Same answer as for an id that doesn't exist, so B can't learn which ids are taken.
+        assertCleanProblem(getAs(studentB, "/api/v1/incidents/" + MISSING_ID), 404, "INCIDENT_NOT_FOUND");
     }
 
     @Test
