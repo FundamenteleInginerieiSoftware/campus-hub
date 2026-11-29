@@ -84,6 +84,7 @@ Each document is structured in two parts:
 | 65 | [`65-review-nits-cleanup.md`](./65-review-nits-cleanup.md) | Review Nits & Non-Blocking Follow-ups (#349, #351, #371, #372) | Single "Cancel bundle" button per bundle, simplified `CancelBundleModal` callback + modal lock, removed unused `CalendarFeed.replaceToken`, trimmed `MaintenanceImpactSimulatorTest` DisplayName, fixed doc 55 IT count |
 | 66 | [`66-pitest-survivors-hardening.md`](./66-pitest-survivors-hardening.md) | PITest Mutation Hardening Across Reservations & Reassignment | Killed 36 survived/uncovered PIT mutants across `WaitlistService`, `WaitlistEntry`, `HoldService`, `ReservationService`, `IcsWriter`, `MaintenanceImpactSimulator`, and `ReassignmentBookingProcessor` (98.4% killed, 0 `NO_COVERAGE`) |
 | 67 | [`67-reassignment-full-flow-it.md`](./67-reassignment-full-flow-it.md) | Full-Flow End-to-End Integration Test (`ReassignmentFullFlowIT`) | Real HTTP + PostgreSQL 18 end-to-end IT linking booking, next-free-slots (#353), maintenance simulator dry-run (#351) vs real incident reassignment, and cancel → waitlist auto-promotion (#349, #350) |
+| 68 | [`68-test-plan-diagrams-and-report-sync.md`](./68-test-plan-diagrams-and-report-sync.md) | Test Plan, Diagrams & Report Chapter Sync (W10–W12 Test Lead) | Updated `docs/testing/test-plan.md` (1,462 tests, 97.7% JaCoCo, 96%/98.4% PITest), `reservation-lifecycle.mmd`, `database-er.mmd`, and `docs/report/reservations-and-reassignment.md` |
 
 
 
