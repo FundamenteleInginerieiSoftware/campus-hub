@@ -17,9 +17,10 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Answers 429 to a client that fails {@code POST /api/v1/auth/login} or calls {@code /register} too
- * often, so passwords can't be guessed at full speed and accounts can't be created in bulk. Every
- * other request passes through untouched. SecurityConfig adds it to its filter chain.
+ * Answers 429 to a client that fails {@code POST /api/v1/auth/login}, logs in or calls
+ * {@code /register} too often, so passwords can't be guessed at full speed, BCrypt can't be kept
+ * busy and accounts can't be created in bulk. Every other request passes through untouched.
+ * SecurityConfig adds it to its filter chain.
  *
  * <p>Not a {@code @Component} on purpose: Spring Boot would also register a Filter bean as a
  * second, global servlet filter, and teammates' {@code @WebMvcTest} slices would try to build it
@@ -52,7 +53,8 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
             return;
         }
         String client = clientOf(request);
-        long waitSeconds = login ? limiter.tryLogin(client) : limiter.tryRegister(client);
+        AuthRateLimiter.Attempt attempt = login ? limiter.tryLogin(client) : limiter.tryRegister(client);
+        long waitSeconds = attempt.waitSeconds();
         if (waitSeconds > 0) {
             // DEBUG, not WARN: an attacker hammering us would otherwise fill the log with one line
             // per blocked request.
@@ -62,10 +64,11 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
         }
         chain.doFilter(request, response);
         // Bug fixed: every login counted, so a class behind one campus NAT logging in at the start
-        // of a lab hit the limit together. Fix: only a wrong password (401) keeps its count. By the
-        // time doFilter returns, AuthController (or GlobalExceptionHandler) has set the status.
+        // of a lab hit the limit together. Fix: only a wrong password (401) keeps its failed-login
+        // count (the looser all-logins count always stays). By the time doFilter returns,
+        // AuthController (or GlobalExceptionHandler) has set the status.
         if (login && response.getStatus() != HttpServletResponse.SC_UNAUTHORIZED) {
-            limiter.loginSucceeded(client);
+            limiter.loginSucceeded(client, attempt.time());
         }
     }
 

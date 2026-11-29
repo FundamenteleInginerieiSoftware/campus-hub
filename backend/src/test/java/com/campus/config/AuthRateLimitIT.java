@@ -21,7 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The rate limit through the real filter chain (SecurityConfig adds AuthRateLimitFilter), with the
- * real limits of application.yml: 10 failed logins per minute, 5 registrations per 5 minutes.
+ * real limits of application.yml: 10 failed logins and 60 logins in all per minute, 5 registrations
+ * per 5 minutes.
  *
  * <p>Bug fixed: a {@code @TestPropertySource} here made Spring build a second application context
  * with its own database pool, and CI's PostgreSQL ran out of connections (ReservationConcurrencyIT
@@ -83,21 +84,25 @@ class AuthRateLimitIT {
     }
 
     @Test
-    void successfulLoginsNeverCount() throws Exception {
+    void successfulLoginsSkipTheFailedLimitButStopAtSixtyAMinute() throws Exception {
         String ip = "198.51.100.50";
         register("198.51.100.51", "ratelimit-ok@campus.test");
         String goodLogin = """
                 {"email": "ratelimit-ok@campus.test", "password": "strong-password-123"}
                 """;
 
-        for (int attempt = 1; attempt <= 12; attempt++) {
+        for (int attempt = 1; attempt <= 60; attempt++) {
             MockHttpServletResponse response = login(ip, goodLogin);
             assertThat(response.getStatus())
                     .as(
-                            "successful login %d (over the limit of 10) must still get 200: only wrong passwords count, so a class behind one NAT can log in together; see AuthRateLimitFilter.doFilterInternal; body: %s",
+                            "successful login %d of 60 (past the failed-login limit of 10) must still get 200: only wrong passwords count towards the 10; see AuthRateLimitFilter.doFilterInternal; body: %s",
                             attempt, response.getContentAsString())
                     .isEqualTo(200);
         }
+
+        // 61st within the minute: max-login-requests counts every login, so a correct password in a
+        // loop can't keep BCrypt busy.
+        assertTooManyRequests(login(ip, goodLogin), "/api/v1/auth/login");
     }
 
     @Test

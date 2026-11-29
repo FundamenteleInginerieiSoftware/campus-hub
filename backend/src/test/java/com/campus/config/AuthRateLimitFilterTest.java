@@ -56,13 +56,13 @@ class AuthRateLimitFilterTest {
     }
 
     @Test
-    void successfulLoginsNeverCount() throws Exception {
+    void successfulLoginsDontCountAsFailures() throws Exception {
         chainStatus = 200;
         for (int i = 0; i < 5; i++) {
             assertThat(send(post("/api/v1/auth/login", "198.51.100.4")).getStatus())
                     .as(
-                            "login %d worked (200): a class behind one NAT must not be blocked by its own"
-                                    + " successful logins; see AuthRateLimitFilter.doFilterInternal",
+                            "login %d worked (200): successful logins must not use up the failed-login"
+                                    + " limit of 1; see AuthRateLimitFilter.doFilterInternal",
                             i + 1)
                     .isEqualTo(200);
         }

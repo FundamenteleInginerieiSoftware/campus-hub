@@ -23,6 +23,7 @@ class AuthRateLimiterTest {
         clock = new MovableClock(Instant.parse("2026-11-10T10:00:00Z"));
         limits = new AuthRateLimitProperties();
         limits.setMaxLoginAttempts(3);
+        limits.setMaxLoginRequests(5);
         limits.setLoginWindow(Duration.ofSeconds(60));
         limits.setMaxRegisterAttempts(2);
         limits.setRegisterWindow(Duration.ofSeconds(300));
@@ -32,19 +33,19 @@ class AuthRateLimiterTest {
     @Test
     void allowsUpToTheLimitThenBlocksUntilTheOldestAttemptLeavesTheWindow() {
         for (int attempt = 1; attempt <= 3; attempt++) {
-            assertThat(limiter.tryLogin(IP))
+            assertThat(limiter.tryLogin(IP).waitSeconds())
                     .as("login %d of 3 within 60 s must be allowed (0); see AuthRateLimiter.tryAcquire", attempt)
                     .isZero();
         }
 
         clock.advance(Duration.ofSeconds(10));
-        assertThat(limiter.tryLogin(IP))
+        assertThat(limiter.tryLogin(IP).waitSeconds())
                 .as("4th login at t=10 s: wait until the t=0 attempt leaves the 60 s window, 50 s; see"
                         + " AuthRateLimiter.tryAcquire")
                 .isEqualTo(50);
 
         clock.advance(Duration.ofSeconds(50));
-        assertThat(limiter.tryLogin(IP))
+        assertThat(limiter.tryLogin(IP).waitSeconds())
                 .as("at t=60 s the t=0 attempt no longer counts, so one more login is allowed; see"
                         + " AuthRateLimiter.tryAcquire")
                 .isZero();
@@ -60,7 +61,7 @@ class AuthRateLimiterTest {
         }
 
         clock.advance(Duration.ofSeconds(60));
-        assertThat(limiter.tryLogin(IP))
+        assertThat(limiter.tryLogin(IP).waitSeconds())
                 .as("blocked attempts are not stored, so the client is free once the window has passed; see"
                         + " AuthRateLimiter.tryAcquire")
                 .isZero();
@@ -73,13 +74,13 @@ class AuthRateLimiterTest {
         }
 
         clock.advance(Duration.ofMillis(500));
-        assertThat(limiter.tryLogin(IP))
+        assertThat(limiter.tryLogin(IP).waitSeconds())
                 .as("59.5 s left must round up to 60, or a client retrying after Retry-After is still blocked;"
                         + " see AuthRateLimiter.secondsUntil")
                 .isEqualTo(60);
 
         clock.advance(Duration.ofMillis(59_400));
-        assertThat(limiter.tryLogin(IP))
+        assertThat(limiter.tryLogin(IP).waitSeconds())
                 .as("0.1 s left must still say 1, never 0; see AuthRateLimiter.secondsUntil")
                 .isEqualTo(1);
     }
@@ -90,14 +91,14 @@ class AuthRateLimiterTest {
             limiter.tryLogin(IP);
         }
 
-        assertThat(limiter.tryLogin("198.51.100.2"))
+        assertThat(limiter.tryLogin("198.51.100.2").waitSeconds())
                 .as("another IP has its own count; see AuthRateLimiter.tryLogin")
                 .isZero();
-        assertThat(limiter.tryRegister(IP))
+        assertThat(limiter.tryRegister(IP).waitSeconds())
                 .as("the login limit must not block register for the same IP; see AuthRateLimiter.tryRegister")
                 .isZero();
-        assertThat(limiter.tryRegister(IP)).isZero();
-        assertThat(limiter.tryRegister(IP))
+        assertThat(limiter.tryRegister(IP).waitSeconds()).isZero();
+        assertThat(limiter.tryRegister(IP).waitSeconds())
                 .as("3rd register within 300 s when max is 2: wait the full 300 s; see AuthRateLimiter.tryRegister")
                 .isEqualTo(300);
     }
@@ -105,14 +106,62 @@ class AuthRateLimiterTest {
     @Test
     void aLoginThatWorkedGivesItsSlotBack() {
         for (int i = 0; i < 5; i++) {
-            assertThat(limiter.tryLogin(IP))
+            AuthRateLimiter.Attempt attempt = limiter.tryLogin(IP);
+            assertThat(attempt.waitSeconds())
                     .as(
-                            "login %d: the earlier ones worked and gave their slot back; see"
-                                    + " AuthRateLimiter.loginSucceeded",
+                            "login %d (failed-login limit 3): the earlier ones worked and gave their slot"
+                                    + " back; see AuthRateLimiter.loginSucceeded",
                             i + 1)
                     .isZero();
-            limiter.loginSucceeded(IP);
+            limiter.loginSucceeded(IP, attempt.time());
         }
+    }
+
+    @Test
+    void aLoginThatWorkedGivesBackItsOwnTimeNotTheNewest() {
+        AuthRateLimiter.Attempt slowGoodLogin = limiter.tryLogin(IP); // t=0, BCrypt still running
+        clock.advance(Duration.ofSeconds(30));
+        limiter.tryLogin(IP); // t=30, wrong guess
+        clock.advance(Duration.ofSeconds(1));
+        limiter.tryLogin(IP); // t=31, wrong guess
+        limiter.loginSucceeded(IP, slowGoodLogin.time()); // the t=0 login finally answers 200
+        clock.advance(Duration.ofSeconds(1));
+        limiter.tryLogin(IP); // t=32, wrong guess: the 3 counted failures are t=30, 31, 32
+
+        clock.advance(Duration.ofSeconds(28));
+        assertThat(limiter.tryLogin(IP).waitSeconds())
+                .as("at t=60 the three wrong guesses (t=30..32) still fill the limit of 3: the good login"
+                        + " must give back its own t=0, not the newest guess (pollLast let a 4th guess in);"
+                        + " see AuthRateLimiter.loginSucceeded")
+                .isEqualTo(30);
+    }
+
+    @Test
+    void successfulLoginsHitTheLooserAllLoginsLimit() {
+        for (int i = 0; i < 5; i++) {
+            limiter.loginSucceeded(IP, limiter.tryLogin(IP).time());
+        }
+
+        assertThat(limiter.tryLogin(IP).waitSeconds())
+                .as("6th login within 60 s when max-login-requests is 5: refused even though every one"
+                        + " worked, so a correct password can't keep BCrypt busy; see AuthRateLimiter.tryLogin")
+                .isEqualTo(60);
+    }
+
+    @Test
+    void whenBothLoginLimitsAreFullTheLongerWaitWins() {
+        limiter.loginSucceeded(IP, limiter.tryLogin(IP).time()); // t=0, worked
+        limiter.loginSucceeded(IP, limiter.tryLogin(IP).time()); // t=0, worked
+        clock.advance(Duration.ofSeconds(10));
+        for (int i = 0; i < 3; i++) {
+            limiter.tryLogin(IP); // t=10, wrong guesses: failed 3 of 3, all 5 of 5
+        }
+
+        clock.advance(Duration.ofSeconds(10));
+        assertThat(limiter.tryLogin(IP).waitSeconds())
+                .as("at t=20 all-logins frees up at t=60 (40 s) but failed logins only at t=70 (50 s): the"
+                        + " client must be told the longer wait; see AuthRateLimiter.tryLogin")
+                .isEqualTo(50);
     }
 
     @Test
@@ -121,7 +170,7 @@ class AuthRateLimiterTest {
             limiter.tryLogin(IP); // three guesses in flight, none answered yet
         }
 
-        assertThat(limiter.tryLogin(IP))
+        assertThat(limiter.tryLogin(IP).waitSeconds())
                 .as("a 4th parallel guess must wait even before the first three fail, or a burst of 100"
                         + " would all pass; see AuthRateLimiter.tryLogin")
                 .isEqualTo(60);
@@ -129,18 +178,18 @@ class AuthRateLimiterTest {
 
     @Test
     void whenFullTheQuietestClientIsForgottenAndTheNewcomerIsAllowed() {
-        limits.setMaxTrackedClients(2);
+        limits.setMaxTrackedClients(4); // each login client uses two entries: "login" and "login-all"
         for (int i = 0; i < 3; i++) {
             limiter.tryLogin("198.51.100.1"); // now blocked
         }
         limiter.tryLogin("198.51.100.2");
         limiter.tryLogin("198.51.100.1"); // still blocked, and now the most recently seen
 
-        assertThat(limiter.tryLogin("198.51.100.3"))
+        assertThat(limiter.tryLogin("198.51.100.3").waitSeconds())
                 .as("map full: a newcomer must get in (refusing it was a cheap global lockout); the client"
-                        + " quiet the longest (.2) is dropped instead; see AuthRateLimiter.attempts")
+                        + " quiet the longest (.2, both entries) is dropped instead; see AuthRateLimiter.attempts")
                 .isZero();
-        assertThat(limiter.tryLogin("198.51.100.1"))
+        assertThat(limiter.tryLogin("198.51.100.1").waitSeconds())
                 .as("the active, blocked client was not the one dropped, so it keeps its count; see"
                         + " AuthRateLimiter.attempts (access-ordered LinkedHashMap)")
                 .isPositive();

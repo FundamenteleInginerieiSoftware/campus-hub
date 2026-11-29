@@ -107,7 +107,8 @@ public class SecurityConfig {
                 .exceptionHandling(
                         handling -> handling.authenticationEntryPoint(errors).accessDeniedHandler(errors));
         // Too many logins or registrations from one client: 429 before the token check, and before
-        // AuthService spends ~100 ms of BCrypt on the attempt.
+        // AuthService spends ~100 ms of BCrypt on the attempt. Every login counts towards
+        // max-login-requests (60 a minute), so one client can cause at most ~1 BCrypt check a second.
         // ObjectProvider: teammates' @WebMvcTest slices import this class without the limiter and its
         // Clock, so there the filter is simply left out. The full app and every IT have both.
         AuthRateLimiter limiter = rateLimiter.getIfAvailable();

@@ -46,7 +46,7 @@ Checks that run **before** the rules above (the token checks only when a token i
 | Check | Result |
 |---|---|
 | Firewall: the URL contains `;`, `..` or an encoded `/` (e.g. `/api/v1/auth/ping;x=1`) | `400 REQUEST_REJECTED` (#118) |
-| Auth rate limit: too many failed `POST /api/v1/auth/login` or too many `POST /api/v1/auth/register` from one client IP (`AuthRateLimitFilter`, limits in §3) | `429 RATE_LIMIT_EXCEEDED` with a `Retry-After` header (seconds); `GET /api/v1/auth/ping` and other paths are not limited |
+| Auth rate limit: too many failed (or too many in all) `POST /api/v1/auth/login` or too many `POST /api/v1/auth/register` from one client IP (`AuthRateLimitFilter`, limits in §3) | `429 RATE_LIMIT_EXCEEDED` with a `Retry-After` header (seconds); `GET /api/v1/auth/ping` and other paths are not limited |
 | Token signature wrong, token expired or not a JWT | `401 UNAUTHORIZED` |
 | Token `sub` missing or not a number | `401 UNAUTHORIZED` (#158; was a 500) |
 | Token valid, but the account is disabled or deleted | `401 UNAUTHORIZED` on the next request: the account is looked up on every request (`UserApi.findActiveRole`, #117) |
@@ -94,7 +94,7 @@ Checks that run **before** the rules above (the token checks only when a token i
 | Token | HS256-signed JWT, lifetime **8 h**, no refresh token (known limitation, documented in the report) |
 | Expired/invalid token | `401 UNAUTHORIZED`: the frontend clears the token and redirects to the login page |
 | Account disabled or deleted after login | `401 UNAUTHORIZED` on the next request: every request checks the account (#117) |
-| Rate limit (per client IP, sliding window, in memory) | `POST /api/v1/auth/login`: max **10 failed attempts (401) in any 1 min**, successful logins never count (a class behind one NAT can log in together); `POST /api/v1/auth/register`: max **5 attempts in any 5 min**, every attempt counts; the two are counted separately. Blocked attempts don't count. Excess requests get `429 RATE_LIMIT_EXCEEDED` (`ProblemDetail`, `detail` says how many seconds) with a `Retry-After` header (seconds). Client IP: on AWS the last entry of the last `X-Forwarded-For` line (written by CloudFront; earlier lines and entries can be faked), locally the connection's address; IPv6 counted per /64 network. At most 10,000 clients are remembered; when full, the one quiet the longest is forgotten (newcomers are never refused). Settings `app.auth.rate-limit.*`, off in tests |
+| Rate limit (per client IP, sliding window, in memory) | `POST /api/v1/auth/login`: max **10 failed attempts (401) in any 1 min** (a successful login stops counting here once it finishes; more than 10 being checked at the same instant still get 429 for a moment) and max **60 attempts in all in any 1 min** (also the successful ones, so BCrypt can't be kept busy); the wait returned is the longer of the two; `POST /api/v1/auth/register`: max **5 attempts in any 5 min**, every attempt counts; login and register are counted separately. Blocked attempts don't count. Excess requests get `429 RATE_LIMIT_EXCEEDED` (`ProblemDetail`, `detail` says how many seconds) with a `Retry-After` header (seconds). Client IP: on AWS the last entry of the last `X-Forwarded-For` line (written by CloudFront; earlier lines and entries can be faked), locally the connection's address; IPv6 counted per /64 network. At most 10,000 counts are remembered (a client uses up to three); when full, the one quiet the longest is forgotten (newcomers are never refused). Settings `app.auth.rate-limit.*`, off in tests |
 
 ### Token claims
 

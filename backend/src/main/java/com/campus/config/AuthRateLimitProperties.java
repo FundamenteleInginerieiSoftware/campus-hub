@@ -27,6 +27,11 @@ public class AuthRateLimitProperties {
     @Min(1)
     private int maxLoginAttempts = 10; // failed logins only, see AuthRateLimitFilter
 
+    // Every login, also the ones that work, in the same window; never given back. Caps the BCrypt
+    // work one client can cause at about one check a second.
+    @Min(1)
+    private int maxLoginRequests = 60;
+
     @NotNull
     @DurationMin(seconds = 1)
     private Duration loginWindow = Duration.ofMinutes(1);
@@ -38,8 +43,8 @@ public class AuthRateLimitProperties {
     @DurationMin(seconds = 1)
     private Duration registerWindow = Duration.ofMinutes(5);
 
-    // Memory cap: 10 000 clients take a few MB. Login and register count as separate entries. When
-    // full, the client that has been quiet the longest is forgotten (AuthRateLimiter.attempts).
+    // Memory cap in entries: 10 000 take a few MB. One client uses up to three (failed logins, all
+    // logins, register). When full, the entry quiet the longest is forgotten (AuthRateLimiter.attempts).
     @Min(1)
     private int maxTrackedClients = 10_000;
 
