@@ -1,0 +1,248 @@
+package com.campus.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The rate limit through the real filter chain (SecurityConfig adds AuthRateLimitFilter), with the
+ * real limits of application.yml: 10 failed logins and 60 logins in all per minute, 5 registrations
+ * per 5 minutes.
+ *
+ * <p>Bug fixed: a {@code @TestPropertySource} here made Spring build a second application context
+ * with its own database pool, and CI's PostgreSQL ran out of connections (ReservationConcurrencyIT
+ * failed). Fix: share the cached context and switch the limiter on through its properties bean,
+ * which the filter reads on every request. Each test uses its own IPs, because the limiter's
+ * counts live as long as that shared context.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class AuthRateLimitIT {
+
+    private static final String BAD_LOGIN = """
+            {"email": "nobody@campus.test", "password": "wrong-password"}
+            """;
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @Autowired
+    JsonMapper jsonMapper;
+
+    @Autowired
+    AuthRateLimitProperties limits;
+
+    // application-test.yml switches the limiter off for every other test; tests run one at a time,
+    // so switching it on here and off again afterwards affects nobody else.
+    @BeforeEach
+    void enableLimiter() {
+        limits.setEnabled(true);
+    }
+
+    @AfterEach
+    void restoreTestDefault() {
+        limits.setEnabled(false);
+    }
+
+    @Test
+    void blocksEleventhFailedLoginWithTooManyRequestsProblemDetail() throws Exception {
+        String ip = "198.51.100.10";
+
+        for (int attempt = 1; attempt <= 10; attempt++) {
+            MockHttpServletResponse response = login(ip, BAD_LOGIN);
+
+            assertThat(response.getStatus())
+                    .as(
+                            "failed login %d of 10 must reach AuthController and get 401; see AuthRateLimitFilter / AuthService.login; body: %s",
+                            attempt, response.getContentAsString())
+                    .isEqualTo(401);
+            assertThat(jsonMapper
+                            .readTree(response.getContentAsString())
+                            .get("code")
+                            .asString())
+                    .as("failed login returns INVALID_CREDENTIALS; see AuthService.login")
+                    .isEqualTo("INVALID_CREDENTIALS");
+        }
+
+        assertTooManyRequests(login(ip, BAD_LOGIN), "/api/v1/auth/login");
+    }
+
+    @Test
+    void successfulLoginsSkipTheFailedLimitButStopAtSixtyAMinute() throws Exception {
+        String ip = "198.51.100.50";
+        register("198.51.100.51", "ratelimit-ok@campus.test");
+        String goodLogin = """
+                {"email": "ratelimit-ok@campus.test", "password": "strong-password-123"}
+                """;
+
+        for (int attempt = 1; attempt <= 60; attempt++) {
+            MockHttpServletResponse response = login(ip, goodLogin);
+            assertThat(response.getStatus())
+                    .as(
+                            "successful login %d of 60 (past the failed-login limit of 10) must still get 200: only wrong passwords count towards the 10; see AuthRateLimitFilter.doFilterInternal; body: %s",
+                            attempt, response.getContentAsString())
+                    .isEqualTo(200);
+        }
+
+        // 61st within the minute: max-login-requests counts every login, so a correct password in a
+        // loop can't keep BCrypt busy.
+        assertTooManyRequests(login(ip, goodLogin), "/api/v1/auth/login");
+    }
+
+    @Test
+    void pingRemainsAllowedWhileSameIpIsRateLimitedOnLogin() throws Exception {
+        String ip = "198.51.100.20";
+        for (int i = 0; i < 10; i++) {
+            login(ip, BAD_LOGIN);
+        }
+
+        MockHttpServletResponse blockedLogin = login(ip, BAD_LOGIN);
+        assertThat(blockedLogin.getStatus())
+                .as(
+                        "11th failed login from %s must be blocked with 429 before testing ping; see AuthRateLimitFilter; body: %s",
+                        ip, blockedLogin.getContentAsString())
+                .isEqualTo(429);
+
+        MockHttpServletResponse pingResponse = mockMvc.perform(
+                        get("/api/v1/auth/ping").with(remoteAddr(ip)))
+                .andReturn()
+                .getResponse();
+
+        assertThat(pingResponse.getStatus())
+                .as(
+                        "GET /api/v1/auth/ping must stay open even while login is rate-limited; see AuthRateLimitFilter; body: %s",
+                        pingResponse.getContentAsString())
+                .isEqualTo(200);
+        assertThat(jsonMapper
+                        .readTree(pingResponse.getContentAsString())
+                        .get("message")
+                        .asString())
+                .as("ping still returns pong; see AuthController.ping")
+                .isEqualTo("pong");
+    }
+
+    @Test
+    void blocksSixthRegisterAttemptWithTooManyRequests() throws Exception {
+        String ip = "198.51.100.30";
+
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            MockHttpServletResponse response = register(ip, "ratelimit-" + attempt + "@campus.test");
+
+            assertThat(response.getStatus())
+                    .as(
+                            "register attempt %d of 5 must succeed with 201; see AuthRateLimitFilter / AuthController.register; body: %s",
+                            attempt, response.getContentAsString())
+                    .isEqualTo(201);
+        }
+
+        assertTooManyRequests(register(ip, "ratelimit-6@campus.test"), "/api/v1/auth/register");
+    }
+
+    @Test
+    void secondClientIpIsNotBlockedByFirstClientsLimit() throws Exception {
+        String firstIp = "198.51.100.40";
+        String secondIp = "198.51.100.41";
+        for (int i = 0; i < 10; i++) {
+            login(firstIp, BAD_LOGIN);
+        }
+
+        MockHttpServletResponse firstIpBlocked = login(firstIp, BAD_LOGIN);
+        assertThat(firstIpBlocked.getStatus())
+                .as(
+                        "first IP must be blocked with 429 on its 11th failed login; see AuthRateLimitFilter; body: %s",
+                        firstIpBlocked.getContentAsString())
+                .isEqualTo(429);
+
+        MockHttpServletResponse secondIpResponse = login(secondIp, BAD_LOGIN);
+        assertThat(secondIpResponse.getStatus())
+                .as(
+                        "a second client IP must not be affected by the first IP's login limit (gets 401, not 429); see AuthRateLimitFilter / AuthRateLimiter; body: %s",
+                        secondIpResponse.getContentAsString())
+                .isEqualTo(401);
+        assertThat(jsonMapper
+                        .readTree(secondIpResponse.getContentAsString())
+                        .get("code")
+                        .asString())
+                .as("second client IP reaches AuthService and gets INVALID_CREDENTIALS; see AuthService.login")
+                .isEqualTo("INVALID_CREDENTIALS");
+    }
+
+    private MockHttpServletResponse login(String ip, String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/login")
+                        .with(remoteAddr(ip))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andReturn()
+                .getResponse();
+    }
+
+    private MockHttpServletResponse register(String ip, String email) throws Exception {
+        String body = """
+                {"email": "%s", "password": "strong-password-123", "fullName": "Rate User"}
+                """.formatted(email);
+        return mockMvc.perform(post("/api/v1/auth/register")
+                        .with(remoteAddr(ip))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andReturn()
+                .getResponse();
+    }
+
+    private void assertTooManyRequests(MockHttpServletResponse response, String expectedPath) throws Exception {
+        String rawBody = response.getContentAsString();
+        assertThat(response.getStatus())
+                .as(
+                        "exceeding auth rate limit on %s must return 429; see AuthRateLimitFilter; body: %s",
+                        expectedPath, rawBody)
+                .isEqualTo(429);
+        assertThat(response.getContentType())
+                .as("429 response must use RFC 9457 application/problem+json; see SecurityErrorHandler")
+                .startsWith(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+
+        String retryAfterHeader = response.getHeader(HttpHeaders.RETRY_AFTER);
+        assertThat(retryAfterHeader)
+                .as("429 response must include Retry-After header; see SecurityErrorHandler.writeTooManyRequests")
+                .isNotNull();
+        assertThat(Long.parseLong(retryAfterHeader))
+                .as("Retry-After header must be at least 1 second; see AuthRateLimiter.secondsUntil")
+                .isGreaterThanOrEqualTo(1L);
+
+        JsonNode body = jsonMapper.readTree(rawBody);
+        assertThat(body.get("status").asInt())
+                .as("ProblemDetail status must be 429; see SecurityErrorHandler.writeTooManyRequests")
+                .isEqualTo(429);
+        assertThat(body.get("code").asString())
+                .as("ProblemDetail code must be RATE_LIMIT_EXCEEDED; see SecurityErrorHandler.writeTooManyRequests")
+                .isEqualTo("RATE_LIMIT_EXCEEDED");
+        assertThat(body.get("instance").asString())
+                .as("ProblemDetail instance must match request URI; see SecurityErrorHandler.write")
+                .isEqualTo(expectedPath);
+        assertThat(body.get("detail").asString())
+                .as(
+                        "ProblemDetail detail must be generic and never leak internals; see SecurityErrorHandler.writeTooManyRequests")
+                .startsWith("Too many attempts. Try again in ");
+    }
+
+    private static RequestPostProcessor remoteAddr(String ip) {
+        return request -> {
+            request.setRemoteAddr(ip);
+            return request;
+        };
+    }
+}

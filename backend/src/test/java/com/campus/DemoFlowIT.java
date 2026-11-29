@@ -3,9 +3,14 @@ package com.campus;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.campus.storage.api.StorageService;
 import com.jayway.jsonpath.JsonPath;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -13,6 +18,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.MethodOrderer;
@@ -25,15 +31,18 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
  * The prototype demo (AGENTS.md §7) as one test, through the real HTTP API only: register, admin
  * creates two assets of the same model, book, double-book (409), report an incident, the asset goes
- * UNDER_MAINTENANCE, and the booking moves to the second asset.
+ * UNDER_MAINTENANCE, and the booking moves to the second asset. Then the M2 desk steps: incident
+ * photo, pickup pass, check-out and return.
  *
  * <p>Each step is its own test, run in order. When one breaks, its message says which step, whose
  * module it is and where to look, and the steps after it are skipped instead of failing for the same
@@ -62,6 +71,10 @@ class DemoFlowIT {
     @Autowired
     PasswordEncoder passwordEncoder;
 
+    // Liviu's storage interface, only to delete the photo of step 11 afterwards.
+    @Autowired
+    StorageService storageService;
+
     // Calin's shared Clock (Europe/Bucharest), the one his booking rules compare against.
     @Autowired
     Clock clock;
@@ -71,6 +84,8 @@ class DemoFlowIT {
     long assetA;
     long assetB;
     long reservationId;
+    long incidentId;
+    String photoKey;
     LocalDate bookingDay;
 
     // Number of the last step that passed. A step only runs if the one before it passed.
@@ -179,9 +194,10 @@ class DemoFlowIT {
         // In tests, AsyncConfig swaps the background pool for one that runs on the caller's thread,
         // so Calin's @Async AFTER_COMMIT listener has already moved the booking when this call returns.
         // No waiting needed in step 9.
-        call(step, 201, postJson(student, "/api/v1/incidents", """
+        String body = call(step, 201, postJson(student, "/api/v1/incidents", """
                 {"assetId": %d, "description": "Lens cracked during the demo", "severity": "HIGH"}
                 """.formatted(assetA)));
+        incidentId = id(body);
         passedStep = 6;
     }
 
@@ -251,6 +267,103 @@ class DemoFlowIT {
         passedStep = 10;
     }
 
+    @Test
+    @Order(11)
+    void step11_studentAddsAPhotoToTheIncident() throws Exception {
+        requirePassed(10);
+        String step = "Step 11 (incident photo, Stefania): POST /api/v1/incidents/{id}/photo should return 200 with"
+                + " hasPhoto = true and GET should give the same bytes back; see IncidentController.uploadPhoto/getPhoto,"
+                + " IncidentService.attachPhoto and LocalStorageService";
+        byte[] png = tinyPng();
+        String body = call(
+                step,
+                200,
+                multipart("/api/v1/incidents/{id}/photo", incidentId)
+                        .file(new MockMultipartFile("file", "lens.png", "image/png", png))
+                        .header("Authorization", student));
+        // #269 point 5: the API only says a photo exists; the storage key (needed for cleanup) is read
+        // from the row. This test commits, so the row is already written.
+        assertThat((Boolean) JsonPath.read(body, "$.hasPhoto"))
+                .as("%s: the incident should now have a photo, body: %s", step, body)
+                .isTrue();
+        photoKey = jdbcTemplate.queryForObject(
+                "SELECT photo_key FROM incident_reports WHERE id = ?", String.class, incidentId);
+        assertThat(photoKey).as("%s: the stored photo key should be set", step).isNotBlank();
+
+        MvcResult view = mockMvc.perform(
+                        get("/api/v1/incidents/{id}/photo", incidentId).header("Authorization", student))
+                .andReturn();
+        assertThat(view.getResponse().getStatus())
+                .as("%s: viewing the photo, body: %s", step, view.getResponse().getContentAsString())
+                .isEqualTo(200);
+        assertThat(view.getResponse().getContentAsByteArray())
+                .as("%s: the stored photo should be exactly the uploaded bytes", step)
+                .isEqualTo(png);
+        passedStep = 11;
+    }
+
+    @Test
+    @Order(12)
+    void step12_deskVerifiesThePickupPass() throws Exception {
+        requirePassed(11);
+        String step = "Step 12 (pickup pass, Matei): GET /api/v1/users/me/pickup-pass then POST"
+                + " /api/v1/admin/pickup-pass/verify should return 200 with the student; see PickupPassService";
+        String pass = call(step, 200, get("/api/v1/users/me/pickup-pass").header("Authorization", student));
+        String code = JsonPath.read(pass, "$.code");
+        String me = call(step, 200, get("/api/v1/users/me").header("Authorization", student));
+
+        String body = call(step, 200, postJson(admin, "/api/v1/admin/pickup-pass/verify", """
+                {"userId": %d, "code": "%s"}
+                """.formatted(id(me), code)));
+        assertThat((String) JsonPath.read(body, "$.email"))
+                .as("%s: the desk should see which student the code belongs to, body: %s", step, body)
+                .isEqualTo("student-" + RUN + "@demo.test");
+
+        String wrong = call(step, 409, postJson(admin, "/api/v1/admin/pickup-pass/verify", """
+                {"userId": %d, "code": "%s"}
+                """.formatted(
+                        id(me), "000000".equals(code) ? "111111" : "000000")));
+        assertCode(step + " (wrong code)", wrong, "PICKUP_CODE_INVALID");
+        passedStep = 12;
+    }
+
+    @Test
+    @Order(13)
+    void step13_deskChecksOutAndReturnsTheBooking() throws Exception {
+        requirePassed(12);
+        // The booking is tomorrow, but check-out is only allowed from 15 minutes before the slot start
+        // to 30 minutes after it (ReservationService.checkOutReservation). We can't move the app's
+        // Clock, so the slot is moved to "now" straight in the table: the check-out rule itself runs
+        // for real, and the test never depends on the time of day it runs at.
+        LocalDateTime now = LocalDateTime.now(clock).withNano(0);
+        jdbcTemplate.update(
+                "UPDATE reservations SET start_time = ?, end_time = ? WHERE id = ?",
+                now.minusMinutes(5),
+                now.plusMinutes(55),
+                reservationId);
+
+        String step = "Step 13 (check-out, Calin): POST /api/v1/admin/reservations/{id}/check-out should return 200"
+                + " CHECKED_OUT; see AdminReservationController and ReservationService.checkOutReservation";
+        String out = call(
+                step,
+                200,
+                post("/api/v1/admin/reservations/{id}/check-out", reservationId).header("Authorization", admin));
+        assertThat((String) JsonPath.read(out, "$.status"))
+                .as("%s: wrong status, body: %s", step, out)
+                .isEqualTo("CHECKED_OUT");
+
+        String returnStep = "Step 13 (return, Calin): POST /api/v1/admin/reservations/{id}/return should return 200"
+                + " RETURNED; see ReservationService.returnReservation";
+        String back = call(
+                returnStep,
+                200,
+                post("/api/v1/admin/reservations/{id}/return", reservationId).header("Authorization", admin));
+        assertThat((String) JsonPath.read(back, "$.status"))
+                .as("%s: wrong status, body: %s", returnStep, back)
+                .isEqualTo("RETURNED");
+        passedStep = 13;
+    }
+
     // Deletes this run's rows, children before parents (foreign keys). Runs even when a step failed.
     @AfterAll
     void cleanUp() {
@@ -268,6 +381,9 @@ class DemoFlowIT {
         jdbcTemplate.update("DELETE FROM lab_rooms WHERE code = 'D-" + RUN.toUpperCase(Locale.ROOT) + "'");
         jdbcTemplate.update("DELETE FROM categories WHERE name = 'Demo scopes " + RUN + "'");
         jdbcTemplate.update("DELETE FROM users WHERE id IN (" + users + ")");
+        if (photoKey != null) {
+            storageService.delete(photoKey); // the uploaded file lives on disk, not in the database
+        }
     }
 
     // ---- helpers ---------------------------------------------------------------------------
@@ -279,7 +395,7 @@ class DemoFlowIT {
 
     // Sends the request and checks the status. On a wrong status the message holds the whole body,
     // so the error "code" from the ProblemDetail tells what went wrong without a debugger.
-    private String call(String step, int expectedStatus, MockHttpServletRequestBuilder request) throws Exception {
+    private String call(String step, int expectedStatus, RequestBuilder request) throws Exception {
         MvcResult result = mockMvc.perform(request).andReturn();
         int status = result.getResponse().getStatus();
         String body = result.getResponse().getContentAsString();
@@ -309,6 +425,13 @@ class DemoFlowIT {
 
     private long createdId(String step, String token, String path, String json) throws Exception {
         return id(call(step + " (" + path + ")", 201, postJson(token, path, json)));
+    }
+
+    // A real 1x1 PNG: StorageService checks that the bytes really are an image, not only the type.
+    private static byte[] tinyPng() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", out);
+        return out.toByteArray();
     }
 
     private static long id(String body) {

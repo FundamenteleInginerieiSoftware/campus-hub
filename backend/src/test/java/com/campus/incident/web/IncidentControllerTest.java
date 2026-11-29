@@ -67,7 +67,7 @@ class IncidentControllerTest {
             "Display cracked",
             IncidentSeverity.HIGH,
             IncidentStatus.OPEN,
-            null,
+            false,
             LocalDateTime.of(2026, 11, 3, 14, 0),
             null,
             null,
@@ -303,13 +303,13 @@ class IncidentControllerTest {
     // ---- photo (#171) ------------------------------------------------------------------------
 
     private static final byte[] PNG_BYTES = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
-    private static final String PHOTO_KEY = "22222222-2222-2222-2222-222222222222.png";
 
     private final MockMultipartFile pngFile = new MockMultipartFile("file", "crack.png", "image/png", PNG_BYTES);
 
     @Test
     @WithMockUser(roles = "STUDENT")
-    @DisplayName("POST /api/v1/incidents/{id}/photo returns 200 with the photoKey, for the logged-in user")
+    @DisplayName(
+            "POST /api/v1/incidents/{id}/photo returns 200 with hasPhoto and no storage key, for the logged-in user")
     void uploadPhotoReturns200() throws Exception {
         when(currentUser.id()).thenReturn(1L);
         when(currentUser.isAdmin()).thenReturn(false);
@@ -321,7 +321,7 @@ class IncidentControllerTest {
                 "Display cracked",
                 IncidentSeverity.HIGH,
                 IncidentStatus.OPEN,
-                PHOTO_KEY,
+                true,
                 LocalDateTime.of(2026, 11, 3, 14, 0),
                 null,
                 null,
@@ -338,7 +338,9 @@ class IncidentControllerTest {
         mockMvc.perform(multipart("/api/v1/incidents/100/photo").file(pngFile))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(100))
-                .andExpect(jsonPath("$.photoKey").value(PHOTO_KEY));
+                .andExpect(jsonPath("$.hasPhoto").value(true))
+                // #269 point 5: the internal storage key never leaves the server.
+                .andExpect(jsonPath("$.photoKey").doesNotExist());
     }
 
     @Test

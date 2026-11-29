@@ -51,7 +51,7 @@ Everything below was checked directly against the code and Terraform on `main` (
 | Elevation of privilege | Student calls an admin endpoint | `POST /api/v1/admin/assets` or `POST /api/v1/admin/pickup-pass/verify` with a student token | `/api/v1/admin/**` requires `ROLE_ADMIN` | `SecurityPassIT.everyAdminEndpointIsClosedToStudentsAndAnonymousCallers` |
 | Elevation of privilege | A forgotten rule | A new path outside `/api/v1` | `denyAll()` for every path not explicitly listed | `SecurityConfigTest.otherApiPathsAreDeniedEvenWithAToken`, `writesOutsideTheApiAreDeniedEvenWithAToken` |
 
-Rate limiting, change-password, and the other known gaps are listed honestly in section 9.
+Login and register are rate limited per client IP (#388); account lockout and the other known gaps are listed honestly in section 9.
 
 ---
 
@@ -337,8 +337,8 @@ All three Terraform stages (`#249`, `#250`, `#304`), the RDS auto-start SNS aler
 
 | Test class | What it proves |
 |---|---|
-| `SecurityConfigTest` (**21 tests**, real app + DB) | Health and Swagger are public; protected API paths require a valid JWT (`401 UNAUTHORIZED`); `/auth/**` ignores invalid tokens; `GET /api/v1/calendar/*` is public and ignores stale tokens while `POST` returns 401 (`#295`); students get 403 on admin paths, admins pass; other `/api/**` and non-GET/HEAD writes outside `/api` are denied even for admins; firewall rejection is `400 REQUEST_REJECTED` JSON; disabled, deleted, and demoted users; missing/non-numeric `sub` → 401; BCrypt hashes |
-| `SecurityPassIT` (**7 tests**, real logins) | IDOR read and cancel → 404; `/me` lists only own data; `userId` / `reportedById` in body ignored; runtime reflection sweep over **every** `/api/v1/admin/**` route mapping (`403` student, `401` anonymous); nine error bodies + injected SQL error contain zero leak markers |
+| `SecurityConfigTest` (**22 tests**, real app + DB) | Expired but validly signed token → `401 UNAUTHORIZED` ProblemDetail (`expiredTokenIsRejectedWithProblemDetail`, #389); Health and Swagger are public; protected API paths require a valid JWT (`401 UNAUTHORIZED`); `/auth/**` ignores invalid tokens; `GET /api/v1/calendar/*` is public and ignores stale tokens while `POST` returns 401 (`#295`); students get 403 on admin paths, admins pass; other `/api/**` and non-GET/HEAD writes outside `/api` are denied even for admins; firewall rejection is `400 REQUEST_REJECTED` JSON; disabled, deleted, and demoted users; missing/non-numeric `sub` → 401; BCrypt hashes |
+| `SecurityPassIT` (**8 tests**, real logins) | IDOR read and cancel → 404; another student's incident, its photo and a photo upload → 404 `INCIDENT_NOT_FOUND`, not 403 (#389); `/me` lists only own data; `userId` / `reportedById` in body ignored; runtime reflection sweep over **every** `/api/v1/admin/**` route mapping (`403` student, `401` anonymous); nine error bodies + injected SQL error contain zero leak markers |
 | `AuthFlowIT` (**6 tests**) | Real login JWT accepted by filter; self-registered users are students (`403` on admin); `/users/me` returns profile without hash; login works while an old token is sent (`#116`); email trimmed (`#165`); duplicate email → `409` |
 | `FindActiveRoleFreshReadIT` (**1 test**, PostgreSQL) | Disabling a user in a concurrent `REQUIRES_NEW` transaction is seen immediately inside an already-open transaction via scalar `findActiveRoleById` (`#312`) |
 | `PickupCodesTest`, `PickupPassServiceTest`, `PickupPassControllerTest`, `AdminPickupPassControllerTest` | 6-digit stability, current/previous 30 s window, expired/wrong/disabled → `409 PICKUP_CODE_INVALID`, audit log entry, students get `403` on verify (`#283`) |
@@ -373,9 +373,9 @@ All three Terraform stages (`#249`, `#250`, `#304`), the RDS auto-start SNS aler
 
 | Limitation (honest state on `main` `545e334`) | Effect | Planned follow-up / production mitigation |
 |---|---|---|
-| No rate limiting or account lockout on `/api/v1/auth/login` and `/register` | Passwords can be guessed at BCrypt speed without IP throttling | **In-flight follow-up** (per-IP rate limiting on auth endpoints, not yet merged on `main`); in production, pair with AWS WAF |
+| Rate limit per IP only, no account lockout | Login is limited to 10 failed tries and 60 tries in all per minute and register to 5 per 5 minutes per client IP (`AuthRateLimitFilter`, in memory, one server, #388). An attacker with many IPs can still try one account slowly; users behind one NAT share a budget | Per-account lockout or CAPTCHA, a shared store (Redis) for several servers, CloudFront WAF |
 | ~~No self-service change-password endpoint~~ | Done in #379: `PUT /api/v1/users/me/password` (current password checked first, 400 `INVALID_CURRENT_PASSWORD`, audited). Tokens issued before a change stay valid until they expire (stateless JWT) | Screen in Stefania's #380 |
-| No end-to-end test sending an expired-but-validly-signed JWT on `main` yet | Expiry is enforced by Spring's default `JwtTimestampValidator` and verified on claim generation in `AuthServiceTest`, but not yet via MockMvc end-to-end | **Planned follow-up** in `SecurityConfigTest` with an `exp` in the past |
+| ~~No end-to-end test sending an expired-but-validly-signed JWT~~ | Done in #389: `SecurityConfigTest.expiredTokenIsRejectedWithProblemDetail` mints a token with the real `JwtEncoder`, `exp` 1 h in the past relative to the Clock → `401 UNAUTHORIZED` | – |
 | No refresh tokens, 8 h JWT lifetime, no server-side logout list | Logging out deletes the token in the browser; a copied token works until expiry unless the account is disabled (`#117`/`#312`) | Short-lived access token + rotating refresh token (`docs/decisions.md` §5) or token revocation list |
 | Token stored in `localStorage` | Any XSS bug in the frontend could read the JWT | `HttpOnly` cookie + CSRF protection, or a strict Content-Security-Policy |
 | Basic password policy & no email verification on registration | 8–72 char/byte rule without breached-password check; `409 EMAIL_TAKEN` reveals registered emails | Breached-password check + neutral signup response with confirmation link |

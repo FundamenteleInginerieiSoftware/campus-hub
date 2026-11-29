@@ -28,7 +28,8 @@ export type Incident = {
   description: string
   severity: IncidentSeverity
   status: IncidentStatus
-  photoKey: string | null
+  // #269 point 5: only whether a photo exists; the image comes from GET /incidents/{id}/photo.
+  hasPhoto: boolean
   createdAt: string
   resolvedAt: string | null
   resolvedById: number | null
