@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-11-29
-**Branch / PR:** `fix/prod-graceful-shutdown-timeout` (#TBD), follow-up to #376 (Stefania's review, point 1)
+**Branch / PR:** `fix/prod-graceful-shutdown-timeout` (#387), follow-up to #376 (Stefania's review, point 1)
 **See also:** `69-cloudwatch-alarms-graceful-stop.md`, `68-audit-platform-fixes.md`
 
 ---

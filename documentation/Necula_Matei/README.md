@@ -95,7 +95,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 67 | [67-sketch-color-semantics.md](67-sketch-color-semantics.md) | Semantic color alignment in `progress-beyond-crud.svg` (strict Red → Emerald polarity + color key) and `progress-lock-hierarchy.svg` (1-to-1 band-to-bug colors, `BAND` badges, and header legend) | #361 |
 | 68 | [68-audit-platform-fixes.md](68-audit-platform-fixes.md) | Audit fixes: dedicated `campus-ses-` pool, whole-second prod `LiveEvent.at`, public calendar feed in OpenAPI, `ProjectDetailsPage` DST horizon, `docker image prune -f` in `campus-deploy` | #366 |
 | 69 | [69-cloudwatch-alarms-graceful-stop.md](69-cloudwatch-alarms-graceful-stop.md) | 5 free-tier CloudWatch operational alarms (EC2 status/CPU, RDS storage/CPU, app ERROR logs) on `campus-hub-alerts`, plus `docker stop -t 15` graceful shutdown in `campus-deploy` | #376 |
-| 75 | [75-graceful-shutdown-timeout.md](75-graceful-shutdown-timeout.md) | `docker stop -t 30` plus `timeout-per-shutdown-phase: 10s` so web phase and mail drain fit the deploy stop window | #TBD |
+| 75 | [75-graceful-shutdown-timeout.md](75-graceful-shutdown-timeout.md) | `docker stop -t 30` plus `timeout-per-shutdown-phase: 10s` so web phase and mail drain fit the deploy stop window | #387 |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
