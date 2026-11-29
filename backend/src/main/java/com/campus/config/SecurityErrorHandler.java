@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
@@ -16,9 +17,10 @@ import org.springframework.security.web.firewall.RequestRejectedHandler;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Writes 401, 403 and firewall 400s as the same ProblemDetail JSON that Liviu's GlobalExceptionHandler produces
- * (docs/api-contract.md section 4). These errors happen in the security filters, before the request
- * reaches a controller, so his handler never sees them. Without this class the body would be empty.
+ * Writes 401, 403, firewall 400 and rate-limit 429 responses as the same ProblemDetail JSON that
+ * Liviu's GlobalExceptionHandler produces (docs/api-contract.md section 4). These errors happen in
+ * the security filters, before the request reaches a controller, so his handler never sees them.
+ * Without this class the body would be empty.
  */
 class SecurityErrorHandler implements AuthenticationEntryPoint, AccessDeniedHandler, RequestRejectedHandler {
 
@@ -61,6 +63,20 @@ class SecurityErrorHandler implements AuthenticationEntryPoint, AccessDeniedHand
                 HttpStatus.BAD_REQUEST,
                 "REQUEST_REJECTED",
                 "The address contains characters that are not allowed");
+    }
+
+    // Too many logins or registrations from one client (AuthRateLimitFilter). Retry-After is the
+    // standard header for "wait this many seconds"; the detail repeats it, because Stefania's
+    // frontend shows the detail for codes it has no message of its own for.
+    void writeTooManyRequests(HttpServletRequest request, HttpServletResponse response, long retryAfterSeconds)
+            throws IOException {
+        response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));
+        write(
+                request,
+                response,
+                HttpStatus.TOO_MANY_REQUESTS,
+                "RATE_LIMIT_EXCEEDED",
+                "Too many attempts. Try again in " + retryAfterSeconds + " seconds");
     }
 
     private void write(

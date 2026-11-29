@@ -13,3 +13,6 @@ spring:
 app:
   jwt:
     secret: test-only-secret-change-me-test-only-secret-change-me-012345678   # fake, >= 32 bytes for HS256
+  auth:
+    rate-limit:
+      enabled: false        # ITs log in many times from one IP (DemoFlowIT, SecurityPassIT); AuthRateLimitIT turns it on
