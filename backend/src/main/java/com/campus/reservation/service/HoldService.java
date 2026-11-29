@@ -22,6 +22,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +42,7 @@ public class HoldService {
     private final NotificationService notificationService;
     private final UserApi userApi;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Temporarily holds a lab asset time slot for 1 minute.
@@ -137,17 +139,19 @@ public class HoldService {
         }
 
         // 1. Lock Quota FIRST in ascending userId order when an admin confirms another user's hold,
-        // and verify active status for all callers including admins (#362 §1.1, §1.2, §3).
+        // and verify active status + fresh DB role for all callers including admins (#362 §1.1, §1.2, §3).
+        Role callerRole;
         Role holdOwnerRole;
         if (callerId.equals(studentId)) {
             reservationRepository.lockUserQuota(studentId);
             holdOwnerRole = ReservationServiceSupport.requireActiveUserAfterLock(userApi, studentId);
+            callerRole = holdOwnerRole;
         } else {
             Long firstUserId = Math.min(callerId, studentId);
             Long secondUserId = Math.max(callerId, studentId);
             reservationRepository.lockUserQuota(firstUserId);
             reservationRepository.lockUserQuota(secondUserId);
-            ReservationServiceSupport.requireActiveUserAfterLock(userApi, callerId);
+            callerRole = ReservationServiceSupport.requireActiveUserAfterLock(userApi, callerId);
             holdOwnerRole = ReservationServiceSupport.requireActiveUserAfterLock(userApi, studentId);
         }
 
@@ -159,7 +163,8 @@ public class HoldService {
                 .findByIdForUpdate(holdId)
                 .orElseThrow(() -> new NotFoundException("HOLD_NOT_FOUND", "Reservation hold not found"));
 
-        if (!hold.getUserId().equals(callerId) && !currentUser.isAdmin()) {
+        // Check fresh DB role (not stale JWT claim) so an admin demoted mid-flight cannot confirm another user's hold.
+        if (!hold.getUserId().equals(callerId) && callerRole != Role.ADMIN) {
             throw new NotFoundException("HOLD_NOT_FOUND", "Reservation hold not found");
         }
 
@@ -231,6 +236,7 @@ public class HoldService {
         ReservationHold saved = reservationHoldRepository.save(hold);
 
         auditService.record(userId, "HOLD_RELEASED", "ReservationHold", saved.getId(), "Released by user #" + userId);
+        eventPublisher.publishEvent(new SlotFreedEvent(saved.getAssetId()));
 
         return ReservationHoldResponse.from(saved, now);
     }
@@ -252,9 +258,11 @@ public class HoldService {
      */
     @Transactional
     public int sweepExpiredHolds(LocalDateTime now) {
+        List<Long> affectedAssetIds = reservationHoldRepository.findExpiredActiveHoldAssetIds(now);
         int count = reservationHoldRepository.expireOldHolds(now);
         if (count > 0) {
             log.info("Expired {} abandoned reservation holds", count);
+            affectedAssetIds.forEach(assetId -> eventPublisher.publishEvent(new SlotFreedEvent(assetId)));
         }
         return count;
     }

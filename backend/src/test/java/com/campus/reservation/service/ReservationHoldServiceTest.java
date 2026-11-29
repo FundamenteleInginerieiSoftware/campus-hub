@@ -42,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -76,6 +77,9 @@ class ReservationHoldServiceTest {
     @Mock
     private UserApi userApi;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private Clock clock;
     private HoldService holdService;
 
@@ -90,7 +94,8 @@ class ReservationHoldServiceTest {
                 auditService,
                 notificationService,
                 userApi,
-                clock);
+                clock,
+                eventPublisher);
         lenient().when(userApi.findActiveRole(anyLong())).thenReturn(Optional.of(Role.STUDENT));
     }
 
@@ -289,6 +294,7 @@ class ReservationHoldServiceTest {
                 .as("release hold: released hold must transition to RELEASED; see HoldService.releaseHold")
                 .isEqualTo(HoldStatus.RELEASED);
         verify(auditService).record(eq(USER_ID), eq("HOLD_RELEASED"), eq("ReservationHold"), eq(1L), any());
+        verify(eventPublisher).publishEvent(new SlotFreedEvent(ASSET_ID));
     }
 
     @Test
@@ -316,8 +322,9 @@ class ReservationHoldServiceTest {
     }
 
     @Test
-    @DisplayName("sweepExpiredHolds: calls expireOldHolds on repository")
+    @DisplayName("sweepExpiredHolds: calls expireOldHolds and publishes SlotFreedEvent per affected asset")
     void sweepExpiredHolds_callsRepository() {
+        when(reservationHoldRepository.findExpiredActiveHoldAssetIds(NOW)).thenReturn(List.of(ASSET_ID, 200L));
         when(reservationHoldRepository.expireOldHolds(any())).thenReturn(3);
 
         int count = holdService.sweepExpiredHolds(NOW);
@@ -327,6 +334,37 @@ class ReservationHoldServiceTest {
                         "sweep expired holds: must return count of expired rows reported by repository; see HoldService.sweepExpiredHolds")
                 .isEqualTo(3);
         verify(reservationHoldRepository).expireOldHolds(NOW);
+        verify(eventPublisher).publishEvent(new SlotFreedEvent(ASSET_ID));
+        verify(eventPublisher).publishEvent(new SlotFreedEvent(200L));
+    }
+
+    @Test
+    @DisplayName("sweepExpiredHolds: does not publish SlotFreedEvent when expireOldHolds updates 0 rows")
+    void sweepExpiredHolds_zeroExpiredDoesNotPublishEvent() {
+        when(reservationHoldRepository.findExpiredActiveHoldAssetIds(NOW)).thenReturn(List.of(ASSET_ID));
+        when(reservationHoldRepository.expireOldHolds(NOW)).thenReturn(0);
+
+        int count = holdService.sweepExpiredHolds(NOW);
+
+        assertThat(count)
+                .as("sweep with 0 expired holds must return 0; see HoldService.sweepExpiredHolds")
+                .isZero();
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    @DisplayName(
+            "confirmHold: throws 404 HOLD_NOT_FOUND if hold disappears between unlocked lookup and FOR UPDATE lock")
+    void confirmHold_missingAfterLockThrowsNotFound() {
+        when(currentUser.id()).thenReturn(USER_ID);
+        stubHoldTarget(1L, ASSET_ID, USER_ID);
+        when(reservationHoldRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> holdService.confirmHold(1L))
+                .as("hold deleted before FOR UPDATE lock must throw 404 HOLD_NOT_FOUND; see HoldService.confirmHold")
+                .isInstanceOf(NotFoundException.class)
+                .extracting(ex -> ((NotFoundException) ex).getCode())
+                .isEqualTo("HOLD_NOT_FOUND");
     }
 
     @Test
@@ -717,6 +755,30 @@ class ReservationHoldServiceTest {
         order.verify(userApi).findActiveRole(USER_ID);
         verify(catalogApi, never()).lockForBooking(anyLong());
         verify(reservationHoldRepository, never()).findByIdForUpdate(anyLong());
+        verify(reservationRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName(
+            "confirmHold: rejects admin demoted in DB (stale ADMIN JWT) trying to confirm another student's hold (#370 follow-up)")
+    void confirmHold_rejectsDemotedAdminConfirmingOtherUsersHold() {
+        Long adminId = 99L;
+        ReservationHold studentHold = new ReservationHold(ASSET_ID, USER_ID, START, END, NOW.plusMinutes(1), NOW);
+        ReflectionTestUtils.setField(studentHold, "id", 88L);
+
+        when(currentUser.id()).thenReturn(adminId);
+        when(currentUser.isAdmin()).thenReturn(true);
+        stubHoldTarget(88L, ASSET_ID, USER_ID);
+        when(userApi.findActiveRole(adminId)).thenReturn(Optional.of(Role.STUDENT));
+        when(userApi.findActiveRole(USER_ID)).thenReturn(Optional.of(Role.STUDENT));
+        when(reservationHoldRepository.findByIdForUpdate(88L)).thenReturn(Optional.of(studentHold));
+
+        assertThatThrownBy(() -> holdService.confirmHold(88L))
+                .as("admin demoted in DB must not confirm another student's hold using stale JWT ADMIN claim; "
+                        + "see HoldService.confirmHold")
+                .isInstanceOf(NotFoundException.class)
+                .hasFieldOrPropertyWithValue("code", "HOLD_NOT_FOUND");
+
         verify(reservationRepository, never()).save(any());
     }
 }

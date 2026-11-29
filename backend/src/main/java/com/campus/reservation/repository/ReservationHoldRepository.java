@@ -33,7 +33,8 @@ public interface ReservationHoldRepository extends JpaRepository<ReservationHold
     List<ReservationHold> findByUserIdAndStatusAndExpiresAtAfter(Long userId, HoldStatus status, LocalDateTime now);
 
     // Locks active own holds overlapping [startTime, endTime] in ascending id order (last in the global DAG)
-    // so a concurrent releaseHold waits instead of tripping @Version and partial-overlap holds are confirmed (#362).
+    // so concurrent releaseHold waits instead of tripping @Version, and partial-overlap holds are also
+    // confirmed when direct-booking or waitlist-promoting a wider slot (#349, #362).
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         SELECT h FROM ReservationHold h
@@ -51,6 +52,8 @@ public interface ReservationHoldRepository extends JpaRepository<ReservationHold
             @Param("startTime") LocalDateTime startTime,
             @Param("endTime") LocalDateTime endTime,
             @Param("now") LocalDateTime now);
+
+    List<ReservationHold> findByAssetIdAndStatusAndExpiresAtAfter(Long assetId, HoldStatus status, LocalDateTime now);
 
     long countByUserIdAndStatusAndExpiresAtAfter(Long userId, HoldStatus status, LocalDateTime now);
 
@@ -85,6 +88,13 @@ public interface ReservationHoldRepository extends JpaRepository<ReservationHold
             @Param("endTime") LocalDateTime endTime,
             @Param("now") LocalDateTime now,
             @Param("excludeUserId") Long excludeUserId);
+
+    @Query("""
+        SELECT DISTINCT h.assetId FROM ReservationHold h
+        WHERE h.status = 'ACTIVE'
+          AND h.expiresAt <= :now
+    """)
+    List<Long> findExpiredActiveHoldAssetIds(@Param("now") LocalDateTime now);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""

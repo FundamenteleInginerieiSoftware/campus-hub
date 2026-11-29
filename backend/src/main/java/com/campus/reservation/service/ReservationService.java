@@ -48,6 +48,7 @@ import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -76,6 +77,7 @@ public class ReservationService implements ReservationApi {
     private final TransferService transferService;
     private final UserApi userApi;
     private final ReservationHoldRepository reservationHoldRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Creates a new reservation adhering to the global lock DAG ({@code Quota -> Asset -> Hold})
@@ -109,7 +111,7 @@ public class ReservationService implements ReservationApi {
         if (activeRole != Role.ADMIN
                 && reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                                 userId, ReservationStatus.ACTIVE_STATUSES)
-                        >= 2) {
+                        >= ReservationServiceSupport.MAX_ACTIVE_RESERVATIONS) {
             throw new ConflictException(
                     "RESERVATION_LIMIT_REACHED", "Student cannot have more than 2 active reservations");
         }
@@ -169,6 +171,12 @@ public class ReservationService implements ReservationApi {
                     "INVALID_BUNDLE_SIZE",
                     "Multi-asset booking must include between " + minSize + " and " + maxSize + " assets");
         }
+        // Bug fixed (#362 §3): reject duplicate asset IDs (possible via bookBundle(List<Long>)) before
+        // locking/persisting so a kit never inserts two overlapping reservations on the same asset.
+        if (Set.copyOf(assetIds).size() != assetIds.size()) {
+            throw new BusinessRuleException(
+                    "DUPLICATE_ASSET_IN_BUNDLE", "Multi-asset booking cannot contain duplicate asset IDs");
+        }
     }
 
     private MultiAssetReservationResponse executeBundleBooking(
@@ -195,7 +203,7 @@ public class ReservationService implements ReservationApi {
         if (role != Role.ADMIN) {
             long activeCount = reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                     userId, ReservationStatus.ACTIVE_STATUSES);
-            if (activeCount + 1 > 2) {
+            if (activeCount + 1 > ReservationServiceSupport.MAX_ACTIVE_RESERVATIONS) {
                 throw new ConflictException(
                         "RESERVATION_LIMIT_REACHED", "Student cannot have more than 2 active reservations");
             }
@@ -277,6 +285,7 @@ public class ReservationService implements ReservationApi {
 
         List<ReservationResponse> results = new ArrayList<>();
         Set<Long> ownerIds = new HashSet<>();
+        Set<Long> cancelledAssetIds = new LinkedHashSet<>();
         for (Reservation r : items) {
             if (r.getStatus() == ReservationStatus.CONFIRMED) {
                 if (currentUser.isAdmin()) {
@@ -295,8 +304,16 @@ public class ReservationService implements ReservationApi {
                                 + " was cancelled because the bundle was cancelled.");
                 auditService.record(userId, "CANCEL_RESERVATION", "Reservation", r.getId(), "Bundle " + bundleId);
                 ownerIds.add(r.getUserId());
+                cancelledAssetIds.add(r.getAssetId());
             }
             results.add(ReservationResponse.from(r));
+        }
+
+        // Bug fixed (#362 §4): do not return 200 OK when 0 items were CONFIRMED (e.g. already cancelled or checked
+        // out).
+        if (cancelledAssetIds.isEmpty()) {
+            throw new ConflictException(
+                    "CANCELLATION_NOT_ALLOWED", "No CONFIRMED reservations remain in this bundle to cancel");
         }
 
         // Notify each owner of the cancelled items (fixes notifying admin on admin cancel, #228 point 12)
@@ -307,6 +324,7 @@ public class ReservationService implements ReservationApi {
                     "Reservation Bundle Cancelled",
                     "Your reservation bundle #" + bundleId + " was cancelled.");
         }
+        cancelledAssetIds.forEach(assetId -> eventPublisher.publishEvent(new SlotFreedEvent(assetId)));
 
         return results;
     }
@@ -349,13 +367,13 @@ public class ReservationService implements ReservationApi {
 
         Page<Reservation> reservationPage;
         if (statuses == null || statuses.isEmpty()) {
-            reservationPage = reservationRepository.findByUserIdOrderByStartTimeAsc(userId, pageable);
+            reservationPage = reservationRepository.findByUserIdOrderByStartTimeAscIdAsc(userId, pageable);
         } else if (statuses.size() == 1) {
-            reservationPage = reservationRepository.findByUserIdAndStatusOrderByStartTimeAsc(
+            reservationPage = reservationRepository.findByUserIdAndStatusOrderByStartTimeAscIdAsc(
                     userId, statuses.getFirst(), pageable);
         } else {
             reservationPage =
-                    reservationRepository.findByUserIdAndStatusInOrderByStartTimeAsc(userId, statuses, pageable);
+                    reservationRepository.findByUserIdAndStatusInOrderByStartTimeAscIdAsc(userId, statuses, pageable);
         }
 
         return PageResponse.from(reservationPage, ReservationResponse::from);
@@ -426,6 +444,7 @@ public class ReservationService implements ReservationApi {
                     "Reservation Cancelled by Administrator",
                     "Your reservation #" + r.getId() + " has been cancelled by an administrator.");
         }
+        eventPublisher.publishEvent(new SlotFreedEvent(r.getAssetId()));
         return ReservationResponse.from(r);
     }
 
@@ -439,10 +458,11 @@ public class ReservationService implements ReservationApi {
     public ReservationResponse extendReservation(Long id, ExtendReservationRequest req) {
         Long callerId = currentUser.id();
         reservationRepository.lockUserQuota(callerId);
-        ReservationServiceSupport.requireActiveUserAfterLock(userApi, callerId);
+        // Use fresh DB role (not stale JWT claim) so an admin demoted mid-flight cannot extend another user's booking.
+        Role callerRole = ReservationServiceSupport.requireActiveUserAfterLock(userApi, callerId);
 
-        Reservation reservation =
-                ReservationServiceSupport.loadOwnedOrAdminForUpdate(reservationRepository, currentUser, id);
+        Reservation reservation = ReservationServiceSupport.loadOwnedOrAdminForUpdate(
+                reservationRepository, callerId, callerRole == Role.ADMIN, id);
         LocalDateTime now = now();
 
         if (reservation.getStatus() != ReservationStatus.CONFIRMED
@@ -570,6 +590,11 @@ public class ReservationService implements ReservationApi {
         if (assetId != null) {
             // Reuse asset.status() from getAsset(assetId) to avoid a second SELECT via catalogApi.isBookable().
             AssetSummary asset = catalogApi.getAsset(assetId);
+            // Match Liviu's GET /assets/{id} (#278) and NextFreeSlotsService (#353): hide RETIRED assets
+            // from students with 404 ASSET_NOT_FOUND so non-admins cannot probe retired asset IDs (#362).
+            if (asset.status() == AssetStatus.RETIRED && !currentUser.isAdmin()) {
+                throw new NotFoundException("ASSET_NOT_FOUND", "Asset " + assetId + " was not found");
+            }
             String conflictReason = null;
             if (asset.status() != AssetStatus.AVAILABLE) {
                 conflictReason = "ASSET_NOT_BOOKABLE";
@@ -815,6 +840,10 @@ public class ReservationService implements ReservationApi {
         }
 
         reservationRepository.saveAll(upcoming);
+        upcoming.stream()
+                .map(Reservation::getAssetId)
+                .distinct()
+                .forEach(assetId -> eventPublisher.publishEvent(new SlotFreedEvent(assetId)));
         log.info(
                 "Cancelled {} upcoming reservation(s) for user {} (actorId: {}): {}",
                 upcoming.size(),
@@ -881,10 +910,12 @@ public class ReservationService implements ReservationApi {
         LocalDateTime windowStart = reservation.getStartTime().minusMinutes(15);
         LocalDateTime windowEnd = reservation.getStartTime().plusMinutes(30);
 
-        if (now.isBefore(windowStart) || now.isAfter(windowEnd)) {
+        // Bug fixed (#362 §3): for a 30-minute slot (e.g. 10:00-10:30), startTime + 30m equals endTime;
+        // checking out at exact endTime must be rejected so we never create a CHECKED_OUT row that already ended.
+        if (now.isBefore(windowStart) || now.isAfter(windowEnd) || !now.isBefore(reservation.getEndTime())) {
             throw new BusinessRuleException(
                     "CHECKOUT_WINDOW_CLOSED",
-                    "Check-out is only allowed between 15 minutes before slot start and 30 minutes after slot start");
+                    "Check-out is only allowed between 15 minutes before slot start and 30 minutes after slot start (and before slot end)");
         }
 
         // Lock the asset row SECOND to serialize simultaneous desk check-outs on the same physical equipment
@@ -946,6 +977,8 @@ public class ReservationService implements ReservationApi {
         reservation.returnItem(now);
         auditService.record(
                 currentUser.id(), "RETURN_RESERVATION", "Reservation", reservation.getId(), "Returned at " + now);
+        // Publish unconditionally: returning an OVERDUE booking happens after endTime and still frees future slots.
+        eventPublisher.publishEvent(new SlotFreedEvent(reservation.getAssetId()));
         return ReservationResponse.from(reservation);
     }
 
@@ -1026,6 +1059,7 @@ public class ReservationService implements ReservationApi {
                 "Auto-cancelled due to no-show",
                 "The transfer offer for reservation #" + reservationId + " was cancelled due to no-show.");
         auditService.record(null, "AUTO_NO_SHOW", "Reservation", r.getId(), "Unclaimed 30m after startTime");
+        eventPublisher.publishEvent(new SlotFreedEvent(r.getAssetId()));
         return Optional.of(r.getUserId());
     }
 

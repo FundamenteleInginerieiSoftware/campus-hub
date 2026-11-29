@@ -17,8 +17,8 @@ import lombok.NoArgsConstructor;
  * Stores the SHA-256 hash of a user's private iCalendar subscription token.
  *
  * <p>Each user has at most one row ({@code user_id} is unique). Generating a new link replaces the
- * hash in place via {@link #replaceToken(String, LocalDateTime)} so the old link stops working
- * immediately.
+ * hash in place via an atomic upsert in {@code CalendarFeedRepository} so the old link stops
+ * working immediately.
  */
 @Entity
 @Table(name = "calendar_feeds")
@@ -44,14 +44,5 @@ public class CalendarFeed {
         this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash must not be null");
         this.createdAt =
                 Objects.requireNonNull(createdAt, "createdAt must not be null").truncatedTo(ChronoUnit.SECONDS);
-    }
-
-    /**
-     * Replaces the stored token hash when the user rotates their calendar link, invalidating any
-     * previously issued URL.
-     */
-    public void replaceToken(String tokenHash, LocalDateTime now) {
-        this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash must not be null");
-        this.createdAt = Objects.requireNonNull(now, "now must not be null").truncatedTo(ChronoUnit.SECONDS);
     }
 }
