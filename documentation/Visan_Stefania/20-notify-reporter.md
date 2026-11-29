@@ -3,7 +3,7 @@
 **Role:** Member 4 (incidents)
 **Date:** 2026-11-30
 **Files:** `backend/src/main/java/com/campus/incident/service/IncidentService.java`, `IncidentServiceTest`, `docs/api-contract.md`, `docs/modules/incident.md`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** (Closes #395)
+**PR:** #420 (Closes #395)
 
 ---
 
