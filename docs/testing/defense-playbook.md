@@ -26,7 +26,7 @@ cd backend
 ./gradlew test --rerun      # --rerun: without it Gradle may say UP-TO-DATE and run nothing
 ```
 
-- **Start with `DemoFlowIT`.** It runs the whole demo through the HTTP API. Its failure message names the step, the owner and the class to open, e.g. `Step 6 (incident, Stefania): POST /api/v1/incidents should return 201; see IncidentController/IncidentService`.
+- **Start with `DemoFlowIT`.** It runs the whole demo through the HTTP API in 13 steps (register, catalog, booking, overlap, incident, reassignment, incident photo, pickup pass, desk check-out and return). Its failure message names the step, the owner and the class to open, e.g. `Step 6 (incident, Stefania): POST /api/v1/incidents should return 201; see IncidentController/IncidentService`.
 - **Then the first failing unit test.** The method name states the broken rule (`rejectsOverlappingReservation`), and the `.as(...)` message says where the rule lives.
 - **ArchUnit red** (`architecture/`): someone imported another module's internals or used `LocalDateTime.now()` without the `Clock`. The message names the class.
 - Report with every failure: `backend/build/reports/tests/test/index.html`.
