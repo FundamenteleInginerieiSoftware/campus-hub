@@ -37,7 +37,7 @@ Every document has two parts:
 | 15 | [`15-photo-cleanup-unknown-outcome.md`](./15-photo-cleanup-unknown-outcome.md) | Photo cleanup when the commit outcome is unknown | #368 (Refs #269 point 4) | `STATUS_UNKNOWN` keeps both files + warning, why not guess, parameterized test over the three outcomes |
 | 16 | [`16-frontend-audit-fixes.md`](./16-frontend-audit-fixes.md) | Frontend audit fixes | #369 (Refs #364) | incident details reset with a `key`, computed loading on Users, `apiFetch` extra headers with `Headers`, 13 error texts, failed auto-login → Login page |
 | 17 | [`17-has-photo-and-manual-maintenance.md`](./17-has-photo-and-manual-maintenance.md) | `hasPhoto` instead of `photoKey`, manual maintenance decision | #412 (Closes #269, points 3 and 5) | API change + `photoVersion` in the photo panel, why manual maintenance cannot happen today, new `docs/modules/incident.md` |
-| 20 | [`20-notify-reporter.md`](./20-notify-reporter.md) | The reporter hears how the report ended | Closes #395 | `notifyUser` after commit, why not before, own report skipped, failure only logged, e-mail opt-out from #416 |
+| 20 | [`20-notify-reporter.md`](./20-notify-reporter.md) | The reporter hears how the report ended | #420 (Closes #395) | `notifyUser` after commit, why not before, own report skipped, failure only logged, e-mail opt-out from #416 |
 | 21 | [`21-link-report-to-checkout.md`](./21-link-report-to-checkout.md) | A report knows the booking it came from | Closes #394 | `findCurrentCheckout` after the asset lock, who gets the link and why not another student's booking, the frozen column finally used |
 
 ---
