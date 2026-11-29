@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-11-29
-**Branch / PR:** `feat/infra-origin-verify-header` (#PR)
+**Branch / PR:** `feat/infra-origin-verify-header` (#417)
 **See also:** `72-auth-rate-limiting.md` (the rate limit this protects, #388), `54-terraform-deploy.md` (CloudFront and the server), `45-terraform-data.md` (SSM parameters), `docs/report/security.md`, `docs/runbook.md` §6
 
 ---
