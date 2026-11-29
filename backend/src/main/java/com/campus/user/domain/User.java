@@ -41,6 +41,9 @@ public class User {
 
     private boolean enabled;
 
+    // Only prod (SesNotificationService) honours it; the dev logger always "sends". Live toasts ignore it.
+    private boolean emailNotifications;
+
     // updatable = false: once written, Hibernate never changes it again.
     @Column(updatable = false)
     private LocalDateTime createdAt;
@@ -56,6 +59,7 @@ public class User {
         this.fullName = fullName.trim();
         this.role = role;
         this.enabled = true;
+        this.emailNotifications = true;
         // Bug fixed (#134): LocalDateTime.now(clock) has nanoseconds, but PostgreSQL TIMESTAMP keeps only
         // microseconds, so the saved user and the same row read back later had different times.
         // Fix: keep whole seconds, the same format as every time in the API (#123 did this for reservations).
@@ -68,6 +72,10 @@ public class User {
      */
     public void changePassword(String encodedPasswordHash) {
         this.passwordHash = encodedPasswordHash;
+    }
+
+    public void setEmailNotifications(boolean emailNotifications) {
+        this.emailNotifications = emailNotifications;
     }
 
     // ---- user admin (Stefania, user.admin) ----------------------------------------------------

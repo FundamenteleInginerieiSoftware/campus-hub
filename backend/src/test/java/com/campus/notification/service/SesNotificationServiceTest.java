@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -56,6 +57,7 @@ class SesNotificationServiceTest {
     @BeforeEach
     void setUp() {
         notifications = new SesNotificationService(ses, userApi, liveStreams, clock, "noreply@campus.test");
+        when(userApi.wantsEmailNotifications(1L)).thenReturn(true);
         when(userApi.getById(1L)).thenReturn(new UserSummary(1L, "student1@campus.test", "Student One", Role.STUDENT));
     }
 
@@ -155,6 +157,26 @@ class SesNotificationServiceTest {
         notifications.notifyUser(99L, "Subject", "Body");
 
         verify(liveStreams).send(eq(99L), eq(LiveEvent.notification("Subject", "Body", now)));
+        verifyNoInteractions(ses);
+    }
+
+    // #408: opting out stops the e-mail only; the open tab still gets the toast.
+    @Test
+    void anOptedOutUserGetsNoMailButStillTheLivePush() {
+        when(userApi.wantsEmailNotifications(1L)).thenReturn(false);
+
+        notifications.notifyUser(1L, "Subject", "Body");
+
+        verify(liveStreams).send(eq(1L), eq(LiveEvent.notification("Subject", "Body", now)));
+        verifyNoInteractions(ses);
+        verify(userApi, never()).getById(any());
+    }
+
+    // #408: a deleted user answers "no e-mail" from UserApi, so SES is never called for them.
+    @Test
+    void aMissingUserGetsNoMail() {
+        notifications.notifyUser(99L, "Subject", "Body");
+
         verifyNoInteractions(ses);
     }
 }
