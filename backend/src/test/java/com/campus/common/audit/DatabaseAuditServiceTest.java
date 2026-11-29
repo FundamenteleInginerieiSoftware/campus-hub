@@ -173,6 +173,23 @@ class DatabaseAuditServiceTest {
     }
 
     @Test
+    @DisplayName("search accepts action and entityType filters at exact 64-character limit")
+    void searchAcceptsExactMaxFilterLength() {
+        when(auditLogRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        String exact64Action = "A".repeat(64);
+        String exact64Entity = "E".repeat(64);
+
+        PageResponse<AuditLogResponse> response =
+                auditService.search(null, exact64Action, exact64Entity, null, null, null, 0, 20, null);
+
+        assertThat(response.content())
+                .as("exact 64-char action and entityType filters must be accepted; see DatabaseAuditService.search")
+                .isEmpty();
+    }
+
+    @Test
     @DisplayName("search rejects entityType filter exceeding 64 characters")
     void searchRejectsOversizedEntityTypeFilter() {
         String longEntityType = "E".repeat(65);
