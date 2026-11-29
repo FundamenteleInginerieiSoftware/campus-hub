@@ -337,6 +337,21 @@ export default function MyReservationsPage() {
     }
   }
 
+  // Show "Cancel bundle" only on the first cancellable row of each bundle on the current page
+  // so multi-item bundles don't repeat the same bundle-level button on every row (#372 review nit).
+  const firstCancellableBundleRowId = new Map<string, number>()
+  const nowForBundleCheck = nowInBucharest()
+  for (const row of pageData?.content ?? []) {
+    if (
+      row.bundleId &&
+      row.status === 'CONFIRMED' &&
+      nowForBundleCheck < parseCampusLocalDateTime(row.startTime) &&
+      !firstCancellableBundleRowId.has(row.bundleId)
+    ) {
+      firstCancellableBundleRowId.set(row.bundleId, row.id)
+    }
+  }
+
   const columns: Column<Reservation>[] = [
     {
       header: 'Date & Time',
@@ -447,7 +462,8 @@ export default function MyReservationsPage() {
           start.getDate() === now.getDate()
         const canShowPickupPass = r.status === 'CONFIRMED' && startsTodayInBucharest
         const canCancel = r.status === 'CONFIRMED' && !hasStartedInBucharest
-        const canCancelBundle = isBundleItem && canCancel
+        const canCancelBundle =
+          Boolean(r.bundleId) && canCancel && firstCancellableBundleRowId.get(r.bundleId!) === r.id
         const canExtend =
           (r.status === 'CONFIRMED' || r.status === 'CHECKED_OUT') &&
           !isBundleItem &&

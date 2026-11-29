@@ -81,6 +81,7 @@ Each document is structured in two parts:
 | 62 | [`62-reservation-deadlocks-and-reassignment-fixes.md`](./62-reservation-deadlocks-and-reassignment-fixes.md) | Reservation Deadlocks, Stale Transfer Notifications & Transient Concurrency Retry (#362 PR 1) | Global lock DAG (`Quota -> Reservation -> Asset -> Transfer -> Hold`), disabled-admin check, locked-owner `Optional<Long>` return, bounded concurrency retry, `FOR UPDATE` overlapping own-hold confirm |
 | 63 | [`63-reservation-integrity-and-polish-fixes.md`](./63-reservation-integrity-and-polish-fixes.md) | Reservation Backend Integrity, Boundary Rules & Polish Fixes (#362 PR 2) | `DUPLICATE_ASSET_IN_BUNDLE`, disable→re-enable guard, 30-min check-out boundary, `calendar_feeds` upsert, retired-asset 404 on availability, hold/extend/bundle-cancel boundaries, pagination tie-breakers, `checked_out_at` partial index |
 | 64 | [`64-reservation-frontend-audit-fixes.md`](./64-reservation-frontend-audit-fixes.md) | Reservation Frontend Action Guards, Late-Evening Calendar Fix & Cancel Bundle UI (#362 PR 3) | Hide invalid Extend/Transfer buttons (`MyReservationsPage`), `CancelBundleModal`, disable Today column header after 19:30 (`CalendarBookingView`) |
+| 65 | [`65-review-nits-cleanup.md`](./65-review-nits-cleanup.md) | Review Nits & Non-Blocking Follow-ups (#349, #351, #371, #372) | Single "Cancel bundle" button per bundle, simplified `CancelBundleModal` callback + modal lock, removed unused `CalendarFeed.replaceToken`, trimmed `MaintenanceImpactSimulatorTest` DisplayName, fixed doc 55 IT count |
 
 
 
