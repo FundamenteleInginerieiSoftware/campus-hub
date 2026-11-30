@@ -1,4 +1,5 @@
-import { apiFetch, apiFetchBlob } from './client.ts'
+import { ApiError, apiFetch, apiFetchBlob } from './client.ts'
+import { shrinkPhoto } from './photoResize.ts'
 import type { AssetSummary } from './reservations.ts'
 import type { PageResponse } from './types.ts'
 
@@ -46,8 +47,11 @@ export type CreateIncidentRequest = {
 export const MAX_DESCRIPTION_LENGTH = 2000
 export const MAX_PHOTO_BYTES = 5 * 1024 * 1024
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+// What the user may pick: bigger photos are shrunk before upload (#396), so only absurd files are refused here.
+export const MAX_PICKED_PHOTO_BYTES = 30 * 1024 * 1024
 
 // Checked here only to give a quick answer; the backend checks again (type from the first bytes, 5 MB).
+// The 5 MB limit is checked in uploadIncidentPhoto, after shrinking, not on the file as picked.
 export function photoProblem(file: File | null): string | null {
   if (!file) {
     return null
@@ -55,8 +59,8 @@ export function photoProblem(file: File | null): string | null {
   if (!PHOTO_TYPES.includes(file.type)) {
     return 'Only JPEG, PNG or WebP images are allowed.'
   }
-  if (file.size > MAX_PHOTO_BYTES) {
-    return 'The photo is too large (max 5 MB).'
+  if (file.size > MAX_PICKED_PHOTO_BYTES) {
+    return 'The photo is too large (max 30 MB).'
   }
   return null
 }
@@ -77,10 +81,18 @@ export function reportIncident(request: CreateIncidentRequest) {
   return apiFetch<Incident>('/api/v1/incidents', { method: 'POST', body: request })
 }
 
-/** Adds or replaces the photo (POST /api/v1/incidents/{id}/photo, multipart part "file"). */
-export function uploadIncidentPhoto(incidentId: number, file: File) {
+/**
+ * Adds or replaces the photo (POST /api/v1/incidents/{id}/photo, multipart part "file").
+ * A large phone photo is shrunk first (shrinkPhoto, #396), so it fits the backend's 5 MB limit.
+ */
+export async function uploadIncidentPhoto(incidentId: number, file: File) {
+  const toSend = await shrinkPhoto(file)
+  if (toSend.size > MAX_PHOTO_BYTES) {
+    // Same code and text as the backend's 413, without sending megabytes only to be refused.
+    throw new ApiError(413, 'PHOTO_TOO_LARGE', 'The photo is too large (max 5 MB).')
+  }
   const form = new FormData()
-  form.append('file', file)
+  form.append('file', toSend)
   return apiFetch<Incident>(`/api/v1/incidents/${incidentId}/photo`, { method: 'POST', body: form })
 }
 
