@@ -1,6 +1,7 @@
 package com.campus.common.error;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -8,6 +9,7 @@ import com.campus.common.error.GlobalExceptionHandler.FieldErrorItem;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Path;
+import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 import java.util.Set;
@@ -27,6 +29,7 @@ import org.springframework.validation.ObjectError;
 import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -252,6 +255,12 @@ class GlobalExceptionHandlerTest {
 
         assertEquals(HttpStatus.NOT_FOUND.value(), problem.getStatus());
         assertEquals("NOT_FOUND", problem.getProperties().get("code"));
+    }
+
+    @Test
+    void ignoresClientDisconnectExceptionsWithout500ProblemDetail() {
+        assertNull(handler.handleUnexpected(new AsyncRequestNotUsableException("ServletOutputStream failed to write")));
+        assertNull(handler.handleUnexpected(new IOException("Broken pipe")));
     }
 
     @Test
