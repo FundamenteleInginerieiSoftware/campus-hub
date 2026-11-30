@@ -23,6 +23,7 @@ import com.campus.user.repository.ActiveAccount;
 import com.campus.user.repository.UserRepository;
 import com.campus.user.web.ChangePasswordRequest;
 import com.campus.user.web.LoginResponse;
+import com.campus.user.web.UpdateProfileRequest;
 import com.campus.user.web.UpdateUserSettingsRequest;
 import com.campus.user.web.UserResponse;
 import com.campus.user.web.UserSettingsResponse;
@@ -134,7 +135,9 @@ class UserServiceTest {
 
         UserResponse me = userService.me();
 
-        assertThat(me).isEqualTo(new UserResponse(1L, "student1@campus.test", "Student One", Role.STUDENT));
+        assertThat(me)
+                .isEqualTo(new UserResponse(
+                        1L, "student1@campus.test", "Student One", Role.STUDENT, LocalDateTime.of(2026, 11, 2, 9, 0)));
     }
 
     @Test
@@ -456,6 +459,70 @@ class UserServiceTest {
                 .isInstanceOf(NotFoundException.class)
                 .extracting("code")
                 .isEqualTo("USER_NOT_FOUND");
+    }
+
+    @Test
+    void meShowsMemberSince() {
+        when(currentUser.id()).thenReturn(7L);
+        when(userRepository.findById(7L)).thenReturn(Optional.of(studentWithId(7L, "h")));
+
+        assertThat(userService.me().createdAt())
+                .as("GET /users/me carries users.created_at (whole seconds); see UserResponse.from")
+                .isEqualTo(LocalDateTime.of(2026, 11, 2, 9, 0));
+    }
+
+    @Test
+    void updatingTheProfileRenamesAndWritesOneAuditRowWithOldAndNewName() {
+        User user = studentWithId(7L, "h");
+        when(currentUser.id()).thenReturn(7L);
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
+
+        UserResponse result = userService.updateMyProfile(new UpdateProfileRequest("  Ana Popescu "));
+
+        assertThat(result.fullName())
+                .as("PATCH answers with the trimmed new name; see UserService.updateMyProfile")
+                .isEqualTo("Ana Popescu");
+        assertThat(user.getFullName())
+                .as("the entity holds the trimmed name; see User.rename")
+                .isEqualTo("Ana Popescu");
+        verify(auditService).record(7L, "USER_PROFILE_UPDATED", "USER", 7L, "fullName: Student One -> Ana Popescu");
+    }
+
+    @Test
+    void updatingTheProfileToTheSameNameWritesNoAuditRow() {
+        when(currentUser.id()).thenReturn(7L);
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(studentWithId(7L, "h")));
+
+        UserResponse result = userService.updateMyProfile(new UpdateProfileRequest("Student One"));
+
+        assertThat(result.fullName()).as("same name comes back unchanged").isEqualTo("Student One");
+        verifyNoInteractions(auditService);
+    }
+
+    // Same rule as the settings save: a plain findById could write back a stale password hash or enabled flag.
+    @Test
+    void updatingTheProfileLocksTheRowLikeEveryOtherWrite() {
+        when(currentUser.id()).thenReturn(7L);
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(studentWithId(7L, "h")));
+
+        userService.updateMyProfile(new UpdateProfileRequest("Ana"));
+
+        verify(userRepository, description("profile save must lock the row; see UserService.updateMyProfile"))
+                .findByIdForUpdate(7L);
+        verify(userRepository, never()).findById(any());
+    }
+
+    @Test
+    void updatingTheProfileOfAMissingAccountIs404() {
+        when(currentUser.id()).thenReturn(7L);
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.updateMyProfile(new UpdateProfileRequest("Ana")))
+                .as("missing user row must throw 404 USER_NOT_FOUND; see UserService.updateMyProfile")
+                .isInstanceOf(NotFoundException.class)
+                .extracting("code")
+                .isEqualTo("USER_NOT_FOUND");
+        verifyNoInteractions(auditService);
     }
 
     @Test

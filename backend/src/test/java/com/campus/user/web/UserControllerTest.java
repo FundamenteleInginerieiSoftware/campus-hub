@@ -16,6 +16,7 @@ import com.campus.common.error.BusinessRuleException;
 import com.campus.config.SecurityConfig;
 import com.campus.user.api.Role;
 import com.campus.user.service.UserService;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -33,6 +34,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Import(SecurityConfig.class)
 class UserControllerTest {
 
+    private static final LocalDateTime CREATED = LocalDateTime.of(2026, 11, 2, 9, 0);
+
     @Autowired
     MockMvc mockMvc;
 
@@ -45,7 +48,7 @@ class UserControllerTest {
 
     @Test
     void meReturnsTheAccountOfTheTokensUser() throws Exception {
-        UserResponse account = new UserResponse(1L, "student1@campus.test", "Student One", Role.STUDENT);
+        UserResponse account = new UserResponse(1L, "student1@campus.test", "Student One", Role.STUDENT, CREATED);
         when(userService.me()).thenReturn(account);
 
         MockHttpServletResponse response =
@@ -73,6 +76,101 @@ class UserControllerTest {
                         .asString())
                 .as("the 401 is our ProblemDetail JSON with a code; see SecurityErrorHandler")
                 .isEqualTo("UNAUTHORIZED");
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void meShowsMemberSinceAsCreatedAt() throws Exception {
+        when(userService.me())
+                .thenReturn(new UserResponse(1L, "student1@campus.test", "Student One", Role.STUDENT, CREATED));
+
+        MockHttpServletResponse response =
+                mockMvc.perform(get("/api/v1/users/me").with(jwt())).andReturn().getResponse();
+
+        assertThat(jsonMapper
+                        .readTree(response.getContentAsString())
+                        .path("createdAt")
+                        .asString())
+                .as("GET /users/me shows member since as ISO local time without offset; see UserResponse")
+                .isEqualTo("2026-11-02T09:00:00");
+    }
+
+    @Test
+    void patchingTheProfileReturns200WithTheUpdatedAccountAndTrimsTheName() throws Exception {
+        UserResponse renamed = new UserResponse(1L, "student1@campus.test", "Ana Popescu", Role.STUDENT, CREATED);
+        when(userService.updateMyProfile(new UpdateProfileRequest("Ana Popescu")))
+                .thenReturn(renamed);
+
+        MockHttpServletResponse response = mockMvc.perform(patch("/api/v1/users/me")
+                        .with(jwt())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\": \"  Ana Popescu \"}"))
+                .andReturn()
+                .getResponse();
+
+        assertThat(response.getStatus())
+                .as(
+                        "PATCH /users/me answers 200 (body: %s); see UserController.updateProfile",
+                        response.getContentAsString())
+                .isEqualTo(200);
+        assertThat(jsonMapper.readValue(response.getContentAsString(), UserResponse.class))
+                .as("PATCH answers with the updated account, name trimmed before the service; see UpdateProfileRequest")
+                .isEqualTo(renamed);
+    }
+
+    @Test
+    void patchingTheProfileWithABlankMissingOrTooLongNameIs400ValidationFailed() throws Exception {
+        for (String body : new String[] {
+            "{\"fullName\": \"   \"}", "{\"fullName\": null}", "{}", "{\"fullName\": \"" + "a".repeat(101) + "\"}"
+        }) {
+            MockHttpServletResponse response = mockMvc.perform(patch("/api/v1/users/me")
+                            .with(jwt())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andReturn()
+                    .getResponse();
+
+            assertThat(response.getStatus())
+                    .as(
+                            "name rule: body %s must be 400 (response: %s); see UpdateProfileRequest",
+                            body.length() > 60 ? "(101 letters)" : body, response.getContentAsString())
+                    .isEqualTo(400);
+            assertThat(codeOf(response))
+                    .as("the 400 carries VALIDATION_FAILED; see GlobalExceptionHandler.handleValidation")
+                    .isEqualTo("VALIDATION_FAILED");
+        }
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void aNameOf100CharactersIsAccepted() throws Exception {
+        String name = "a".repeat(100);
+        when(userService.updateMyProfile(new UpdateProfileRequest(name)))
+                .thenReturn(new UserResponse(1L, "student1@campus.test", name, Role.STUDENT, CREATED));
+
+        MockHttpServletResponse response = mockMvc.perform(patch("/api/v1/users/me")
+                        .with(jwt())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\": \"" + name + "\"}"))
+                .andReturn()
+                .getResponse();
+
+        assertThat(response.getStatus())
+                .as("100 characters is the users.full_name limit and must pass; see UpdateProfileRequest")
+                .isEqualTo(200);
+    }
+
+    @Test
+    void patchingTheProfileWithoutATokenIs401() throws Exception {
+        MockHttpServletResponse response = mockMvc.perform(patch("/api/v1/users/me")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\": \"Ana\"}"))
+                .andReturn()
+                .getResponse();
+
+        assertThat(response.getStatus())
+                .as("PATCH /users/me without a token answers 401; see SecurityConfig.apiChain")
+                .isEqualTo(401);
         verifyNoInteractions(userService);
     }
 
@@ -159,7 +257,9 @@ class UserControllerTest {
     @Test
     void changePasswordReturns200WithAFreshTokenForValidPayloadWithToken() throws Exception {
         LoginResponse fresh = new LoginResponse(
-                "fresh-token", 28800, new UserResponse(1L, "student1@campus.test", "Student One", Role.STUDENT));
+                "fresh-token",
+                28800,
+                new UserResponse(1L, "student1@campus.test", "Student One", Role.STUDENT, CREATED));
         when(userService.changePassword(new ChangePasswordRequest("oldpass123", "newpass123")))
                 .thenReturn(fresh);
 

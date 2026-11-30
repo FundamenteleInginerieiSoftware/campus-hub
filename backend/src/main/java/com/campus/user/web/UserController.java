@@ -29,6 +29,18 @@ public class UserController {
         return userService.me();
     }
 
+    @PatchMapping("/me")
+    @Operation(
+            summary = "Change the logged-in user's full name",
+            description = "The name is trimmed. A real change writes a USER_PROFILE_UPDATED audit entry;"
+                    + " sending the same name again changes nothing.")
+    @ApiResponse(responseCode = "200", description = "The account with the new name")
+    @ApiResponse(responseCode = "400", description = "fullName missing, blank or longer than 100 (VALIDATION_FAILED)")
+    @ApiResponse(responseCode = "401", description = "Missing or invalid token (UNAUTHORIZED)")
+    public UserResponse updateProfile(@Valid @RequestBody UpdateProfileRequest request) {
+        return userService.updateMyProfile(request);
+    }
+
     @PutMapping("/me/password")
     @Operation(
             summary = "Change the logged-in user's password",

@@ -79,6 +79,11 @@ public class User {
         this.tokenVersion++;
     }
 
+    /** The user's own name change (PATCH /users/me). Trimmed like in the constructor. */
+    public void rename(String newFullName) {
+        this.fullName = newFullName.trim();
+    }
+
     public void setEmailNotifications(boolean emailNotifications) {
         this.emailNotifications = emailNotifications;
     }
