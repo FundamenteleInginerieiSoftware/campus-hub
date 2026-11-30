@@ -37,7 +37,8 @@ export default function ChangePasswordModal({ onClose }: Props) {
     setDone(false)
     try {
       await changePassword(currentPassword, newPassword)
-      // 204: the old password no longer works. The token stays valid, so the user stays logged in.
+      // The old password no longer works. This tab stays logged in: changePassword saved the new token
+      // (#422); logins on other devices and tabs that kept the old token have to sign in again.
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
