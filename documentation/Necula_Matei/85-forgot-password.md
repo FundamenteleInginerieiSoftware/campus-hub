@@ -31,7 +31,7 @@ Until now a student who forgot the password was stuck: only an admin could help,
 |---|---|---|
 | `backend/src/main/resources/db/migration/V2026_11_30_2025__user_create_password_reset_tokens.sql` | new | `password_reset_tokens`: `user_id` FK (`ON DELETE CASCADE`), `token_hash VARCHAR(64) UNIQUE`, `expires_at`, `used_at`, `created_at`; index `(user_id, created_at)` |
 | `backend/src/main/java/com/campus/user/domain/PasswordResetToken.java` | new | Entity; constructor takes `now` + lifetime (whole seconds); `isUsableAt(now)` = not used and `now < expiresAt` |
-| `backend/src/main/java/com/campus/user/repository/PasswordResetTokenRepository.java` | new | `findUserIdByTokenHash` (scalar), `findByTokenHashForUpdate` (`PESSIMISTIC_WRITE`), `countByUserIdAndCreatedAtAfter`, `markUnusedAsUsed` (bulk update) |
+| `backend/src/main/java/com/campus/user/repository/PasswordResetTokenRepository.java` | new | `findUsableUserIdByTokenHash` (scalar), `findByTokenHashForUpdate` (`PESSIMISTIC_WRITE`), `countByUserIdAndCreatedAtAfter`, `markUnusedAsUsed` (bulk update) |
 | `backend/src/main/java/com/campus/user/service/UserService.java` | changed | `changePassword` also ends the user's unused reset links (`markUnusedAsUsed`) under its row lock |
 | `backend/src/main/java/com/campus/user/repository/UserRepository.java` | changed | `findByEmailForUpdate` (row lock by lowercase e-mail) |
 | `backend/src/main/java/com/campus/user/service/PasswordResetService.java` | new | `requestReset` and `resetPassword`, `newToken` (32 bytes `SecureRandom`, base64url), `sha256Hex` |
@@ -70,7 +70,7 @@ Until now a student who forgot the password was stuck: only an admin could help,
 | `user.changePassword(newHash)` (raises `token_version`), all unused links of the user marked used | Every old login token, a thief's included, gets `401` from the next request (#422); one reset ends every link |
 | `204`, no token in the answer | The link proves access to the inbox, not that this browser should be logged in; the user signs in with the new password like after register |
 | Audit `USER_PASSWORD_RESET_REQUESTED` (no actor) and `USER_PASSWORD_RESET` (actor = user), fixed details | Admins can see reset activity on an account; never the token or a password |
-| Rate limit per IP: forgot 5 / 15 min, reset 10 / 15 min, every attempt counts (also a `204`) | Each forgot may send a mail; each reset runs BCrypt. Same filter, same `X-Forwarded-For` + `X-Origin-Verify` rules as #388/#417 |
+| Rate limit per IP: forgot 20 / 15 min, reset 10 / 15 min, every attempt counts (also a `204`) | Each forgot may send a mail; each reset runs BCrypt. Same filter, same `X-Forwarded-For` + `X-Origin-Verify` rules as #388/#417 |
 | `APP_PUBLIC_URL` not in `compute.tf`'s `depends_on` | The CloudFront distribution needs the server's Elastic IP, which needs the server: making the server wait for a parameter built from the distribution's domain is a cycle. The deploy script re-reads `/campus/*` on every `campus-deploy`, so the next deploy picks it up |
 | Reset page removes `?token=` from the address bar on load | The token doesn't stay in the browser history or show on a shared screen; the page keeps it in state for the submit |
 
