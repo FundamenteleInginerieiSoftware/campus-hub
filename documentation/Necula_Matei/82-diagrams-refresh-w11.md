@@ -2,14 +2,14 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-11-30
-**Branch / PR:** `docs/aws-resume-w10-w12` (this PR)
+**Branch / PR:** `docs/aws-resume-w10-w12` (#433)
 **See also:** `32-component-deployment-diagrams.md` (the first version), `74-template-blueprint-report-runbook.md` (the last refresh), `80-origin-verify-header.md`, `69-cloudwatch-alarms-graceful-stop.md`
 
 ---
 
 ## Part 1: In simple terms
 
-We keep two pictures of the system: one shows the program's parts and who talks to whom, the other shows how the app runs on AWS. Since the last refresh, the team added several features, so the pictures were out of date. No program code changed in this PR, only the pictures.
+We keep two pictures of the system: one shows the program's parts and who talks to whom, the other shows how the app runs on AWS. Since the last refresh, the team added several features, so the pictures were out of date. No program code changed in #433, only the pictures.
 
 1. Checked every arrow in the "parts" picture against the real code, one by one.
 2. Added what was missing: incidents now tell the reporter by notification when a report is resolved or rejected, incidents look up the reporter's current check-out, the e-mail sender asks the user's e-mail setting, and the login check also looks at the password-change counter.
