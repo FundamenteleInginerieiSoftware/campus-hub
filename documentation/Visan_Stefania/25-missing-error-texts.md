@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-11-30
 **Files:** `frontend/src/api/errorMessages.ts`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** (Closes #393)
+**PR:** #428 (Closes #393)
 
 ---
 
