@@ -52,11 +52,15 @@ We employ a 5-tier testing hierarchy that balances execution speed, isolation, m
   1. **`@WebMvcTest`**: Validates HTTP status codes (200, 201, 204, 400, 401, 403, 404, 409), validation annotations (`@NotNull`, `@Size`), and JSON RFC 9457 `ProblemDetail` structures. Security is verified using `@WithMockUser(roles = "ADMIN")`.
   2. **`@DataJpaTest`**: Validates SQL queries, Spring Data Specifications, and custom overlap JPQL queries (`r.startTime < :end AND r.endTime > :start`).
   3. **`@SpringBootTest` Integration Suites (`*IT.java`)**:
-     - `ReservationConcurrencyIT`: Uses multithreaded workers (`ExecutorService` + `CountDownLatch`) to fire simultaneous reservation requests for the same slot, proving pessimistic locking (`PESSIMISTIC_WRITE`) permits exactly 1 booking and rejects the other with 409 `RESERVATION_CONFLICT`.
-     - `ReassignmentRollbackIT`: Verifies transaction boundaries (#112/#149), proving that if a candidate substitute is raced concurrently the engine falls back to the next candidate, and that a single booking's failure does not roll back preceding or succeeding reassignments.
+     - `ReservationConcurrencyIT`: Uses multithreaded workers (`ExecutorService` + `CountDownLatch` + `pg_stat_activity` lock polling) to verify double-booking prevention, advisory quota locks, disabled-user/disabled-admin races, transfer accept/reject races, bundle cancel locks, check-out vs no-show races, and the global lock DAG (`Quota -> Reservation -> Asset -> Transfer -> Waitlist -> Hold`).
+     - `ReassignmentRollbackIT` & `AssetRetiredReassignmentIT`: Verify per-booking `REQUIRES_NEW` isolation, concurrent substitute fallback, incident-vs-retire source-asset guards, and `AssetRetiredEvent` (`triggered_by = RETIRED`, `incident_id = NULL`).
+     - `WaitlistConcurrencyIT` & `WaitlistPromotionIT`: Verify parallel waitlist joins (unique active slot + 5-entry cap), disable-vs-promotion deadlock freedom, orphan-join draining, and `AFTER_COMMIT` `SlotFreedEvent` auto-promotion across cancels, returns, no-shows, and hold expiries.
+     - `ReassignmentFullFlowIT` (#383): Runs an end-to-end M2 HTTP + PostgreSQL 18 journey linking booking, next-free-slots (#353), maintenance simulator dry-run (#351) vs real incident reassignment, and cancel → waitlist auto-promotion (#349, #350).
+     - `UserDisabledReservationListenerIT` & `IdempotencyServiceIT`: Verify `AFTER_COMMIT` + `REQUIRES_NEW` disabled-user booking/waitlist cancellation and idempotency key replay/takeover semantics.
      - `SecurityPassIT`: Audits all HTTP endpoints for IDOR protections (404 on other students' data) and verifies that `/api/v1/admin/**` rejects unauthenticated or student tokens with 401/403 `ProblemDetail`.
-     - `DemoFlowIT`: Runs the entire 10-step M1 demo journey through the HTTP API with `@TestMethodOrder(MethodOrderer.OrderAnnotation.class)`, isolating data with dynamic run prefixes and cleanly tearing down test records in `@AfterAll`.
-     - `IncidentFlowIT` (#108, open): Executes the incident reporting, admin triage (start repair, resolve, reject), and asset release flow against real PostgreSQL tables and real JWT authentication.
+     - `DemoFlowIT`: Runs the entire M1 demo journey through the HTTP API with `@TestMethodOrder(MethodOrderer.OrderAnnotation.class)`, isolating data with dynamic run prefixes and cleanly tearing down test records in `@AfterAll`.
+     - `IncidentFlowIT` & `LiveStreamIT`: Verify incident triage, photo lifecycle, and SSE live notification delivery.
+     - `IncidentQuotaConcurrencyIT`, `IncidentResolveConcurrencyIT`, `AdminUserConcurrencyIT`, `CatalogConcurrencyIT`: Verify incident quota/resolve locks, admin-role locks, and catalog `23505` races.
 
 ### Tier 3: Mutation Testing (PIT — On-Demand Local Only)
 - **Framework:** PIT Mutation Testing via the `info.solidsoft.pitest` Gradle plugin 1.19.0 (with PIT 1.30.1 and `pitest-junit5-plugin` 1.2.3, integrated in PR #180).
@@ -65,7 +69,8 @@ We employ a 5-tier testing hierarchy that balances execution speed, isolation, m
 - **Mutation Targets & Measurement:**
   PIT is executed on-demand and does not enforce a rigid failure threshold (the team decision is the ~70% JaCoCo line coverage gate in W10; there is no global 100% mutation target).
   - Baseline run (#180, on commit `99d0261`): achieved **87% overall** mutation coverage, and **92%** across reservation and reassignment.
-  - Following #191 (measured on commit `3ead439`, 5 Nov 2026), PIT mutation scores reached **97.6% (164/168)** on `com.campus.reservation.service.*` and **91.3% (42/46)** on `com.campus.reassignment.service.*` as our area's individual results.
+  - W6 milestone (#191 / #201, 5 Nov 2026): reached **97.6% (164/168)** on `com.campus.reservation.service.*` and **91.3% (42/46)** on `com.campus.reassignment.service.*`.
+  - **Latest W8/M2 run (#382, measured on `603439f2`, 29 Nov 2026):** achieved **96% overall** (**1,665 / 1,736** mutants killed, **98% test strength**, 29 `NO_COVERAGE`), and **98.4% (906 / 921 killed, 0 `NO_COVERAGE`)** across `reservation`, `reassignment`, and `common.time` (the remaining 15 survivors are equivalent/logging/sleep-math mutants).
   - Reports generated at `backend/build/reports/pitest/index.html`.
 - **CI Policy (Strictly Local / On-Demand):**
   > [!IMPORTANT]
@@ -99,10 +104,14 @@ Special emphasis is placed on concurrency and distributed failure modes:
 | `ReservationConcurrencyIT` | Verify pessimistic row locking on equipment during booking | 2 concurrent threads synchronized with `CountDownLatch` executing `bookReservation()` | Exactly 1 transaction commits (HTTP 201); 1 transaction fails with 409 `RESERVATION_CONFLICT` |
 | `ReassignmentRollbackIT` | Verify transaction autonomy and candidate fallback (#112/#149) | Simulate concurrent substitute contention and booking failure | Raced candidate falls back to next substitute; single booking failure is isolated while others commit |
 | `ReservationConcurrencyIT.sameStudentTwoDifferentAssetsCannotBypassActiveQuotaLimit` | Validate advisory locks on user active booking quotas | Concurrent booking requests by the same student exceeding quota limit | Exactly 2 active bookings permitted; concurrent 3rd request rejected with 409 `RESERVATION_LIMIT_REACHED` |
+| `WaitlistConcurrencyIT` | Parallel waitlist joins, 5-entry cap, disable-vs-promotion deadlock freedom & orphan-join drain (#349) | 10-thread parallel joins + `pg_stat_activity` lock-wait synchronization under the global lock DAG | Exactly 1 `WAITING` row per duplicate slot, cap ≤ 5, zero deadlocks, zero orphan `WAITING` rows for disabled users |
+| `WaitlistPromotionIT` | `AFTER_COMMIT` `SlotFreedEvent` auto-promotion on cancel, return, no-show & hold expiry (#350) | Real PostgreSQL transactions + concurrent cross-asset promotions | FIFO waiter promoted to `CONFIRMED` with post-commit notification; cross-asset promotions never deadlock |
+| `AssetRetiredReassignmentIT` | Concurrent incident + retire source-asset guard & `AssetRetiredEvent` wiring (#311, #327, #333) | `CyclicBarrier` racing `moveToAsset` / `forceCancel` on the same reservation | Exactly one trigger moves/logs/notifies; the loser sees `Optional.empty()` |
+| `CatalogConcurrencyIT` | Unique-constraint `23505` races on categories, lab rooms & assets (#374) | Parallel creates with identical names/serial numbers | Clean 409 conflict without querying an aborted PostgreSQL transaction |
 | `IncidentQuotaConcurrencyIT` | Max 3 OPEN reports per student holds under parallel reports (#229) | 2 threads, one student, two assets, start gate | Exactly 1 report saved; the other gets 409 `TOO_MANY_OPEN_INCIDENTS` |
 | `IncidentResolveConcurrencyIT` | Asset row lock in `IncidentService.releaseAssetIfNoOtherIncident` (#269) | 2 admins resolve the last two HIGH incidents of one asset; a `beforeCommit` gate holds each transaction open until the other is ready, so without the lock the race happens every time | Both resolves succeed and the asset ends `AVAILABLE` (never `UNDER_MAINTENANCE` with no active incident) |
 | `AdminUserConcurrencyIT` | `lockEnabledByRole` in `AdminUserService.changeRole` and `disable` (#269) | The only two admins demote / disable each other at once, same commit gate | 1 request succeeds, the other gets 409 `LAST_ADMIN_REQUIRED`; exactly one enabled admin is left |
-| `AssetOptimisticLockIT` *(planned, Liviu W7–W8)* | Prevent stale asset edits | Concurrent updates on the same `Asset` entity with `@Version` | Spring Data JPA throws `OptimisticLockingFailureException` (HTTP 409 `STALE_VERSION`) |
+| `AssetRepositoryTest` / `AssetServiceTest` / `AssetControllerTest` (`@Version` / `STALE_VERSION`, #220, #278) | Prevent stale asset edits via optimistic locking | Conflicting updates with stale `@Version` on `Asset` | `OptimisticLockingFailureException` / stale-version guard returns HTTP 409 `STALE_VERSION` |
 
 ---
 
@@ -147,14 +156,26 @@ Every Pull Request must satisfy the following automated gates before merge:
    ```bash
    ./gradlew test
    ```
-   All unit, slice, architectural, and integration tests must pass (currently **470+ tests** on `main`).
+   All unit, slice, architectural, and integration tests must pass (**1,462 executed JUnit test cases** across **136 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `main` `603439f2` + `#383` on 29 Nov 2026).
 
-3. **Code Coverage (JaCoCo):**
+3. **Code Coverage (JaCoCo — Measured on `main` `603439f2` + `#383`, 29 Nov 2026):**
    ```bash
    ./gradlew test jacocoTestReport
    ```
-   - **Line Coverage Target:** ~ 70% on `*.service.*` packages (target before M1; formal `jacocoTestCoverageVerification` build gate planned for W10).
-   - `com.campus.reservation.service.*` achieved **98.0% line** (346/353) and **97.3% branch** (179/184) coverage, while `com.campus.reassignment.service.*` achieved **97.5% line** (115/118) and **89.3% branch** (25/28) coverage (measured on commit `3ead439`, 5 Nov 2026).
+   - **Line Coverage Target:** ≥ 70% on `*.service.*` packages (formal W10 gate). Every service package already exceeds 88%:
+     - **Global backend:** **97.7% line** (`3,834 / 3,923`), **91.1% branch** (`1,379 / 1,513`).
+
+   | Package | Line Coverage | Branch Coverage |
+   |---|---|---|
+   | `com.campus.reassignment.service` | **100.0%** (`228 / 228`) | **98.6%** (`73 / 74`) |
+   | `com.campus.incident.service` | **100.0%** (`250 / 250`) | **98.1%** (`104 / 106`) |
+   | `com.campus.reservation.service` | **98.2%** (`1,443 / 1,470`) | **94.3%** (`633 / 671`) |
+   | `com.campus.user.service` | **98.2%** (`110 / 112`) | **100.0%** (`24 / 24`) |
+   | `com.campus.catalog.service` | **97.6%** (`281 / 288`) | **85.7%** (`72 / 84`) |
+   | `com.campus.project.service` | **95.1%** (`232 / 244`) | **87.9%** (`116 / 132`) |
+   | `com.campus.notification.service` | **90.0%** (`90 / 100`) | **90.0%** (`18 / 20`) |
+   | `com.campus.storage.service` | **88.7%** (`102 / 115`) | **68.9%** (`62 / 90`) |
+
    - Reports generated at `backend/build/reports/jacoco/test/html/index.html`.
 
 4. **Mutation Resilience (PIT — Local On-Demand):**
@@ -189,7 +210,7 @@ To maintain parity between local developer laptops and GitHub Actions CI:
 
 - **Class Names:**
   - Unit tests: `<ClassName>Test.java` (e.g., `ReservationServiceTest`, `SameModelStrategyTest`)
-  - Integration tests: `<ClassName>IT.java` (e.g., `ReservationConcurrencyIT`, `ReassignmentRollbackIT`, `DemoFlowIT`, `IncidentFlowIT` [#108, open])
+  - Integration tests: `<ClassName>IT.java` (e.g., `ReservationConcurrencyIT`, `ReassignmentRollbackIT`, `ReassignmentFullFlowIT`, `DemoFlowIT`, `IncidentFlowIT`)
   - Architecture tests: `*ArchitectureTest.java` (e.g., `CodingConventionsArchitectureTest`, `ModuleBoundaryArchitectureTest`)
 - **Method Names:** Follow the Given-When-Then or descriptive action format:
   - `rejectsOverlappingReservation()`

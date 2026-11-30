@@ -22,7 +22,8 @@ public interface ReservationHoldRepository extends JpaRepository<ReservationHold
     }
 
     // Scalar lookup (does not load ReservationHold into L1 cache) so confirmHold can acquire locks in
-    // strict global DAG order Quota -> Asset -> Hold, eliminating the Hold <-> Asset deadlock (#362 §1.2).
+    // the global DAG order Quota -> Reservation -> Asset -> Transfer -> Waitlist -> Hold (here Quota -> Asset -> Hold),
+    // eliminating the Hold <-> Asset deadlock (#362 §1.2, #349).
     @Query("SELECT h.assetId AS assetId, h.userId AS userId FROM ReservationHold h WHERE h.id = :id")
     Optional<HoldLockTarget> findLockTargetById(@Param("id") Long id);
 

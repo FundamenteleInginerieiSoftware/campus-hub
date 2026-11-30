@@ -72,6 +72,15 @@ gh workflow run deploy
 gh run watch
 ```
 
+**Demo data (empty database, or before a rehearsal).** After a DB wipe the catalog is empty. Fill it with the committed, idempotent script (6 categories, 3 lab rooms, 35 assets with several units per model, one demo student); it reads the URL and admin login from `terraform output` / SSM, and running it again creates nothing:
+
+```bash
+DEMO_STUDENT_EMAIL=<an inbox you can read> infra/scripts/demo-data.sh --dry-run   # preview, no network
+DEMO_STUDENT_EMAIL=<an inbox you can read> infra/scripts/demo-data.sh
+```
+
+The last lines name the asset to book and break in the rehearsal (`RIGOL-DS1054Z-001`) and its substitute. Details: `documentation/Necula_Matei/76-demo-data-script.md`.
+
 ---
 
 ## 4. Trigger a Deploy or Roll Back to an Older Commit SHA
