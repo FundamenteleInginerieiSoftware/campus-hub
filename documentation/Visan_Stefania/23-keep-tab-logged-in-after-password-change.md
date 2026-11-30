@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-11-30
 **Files:** `frontend/src/api/auth.ts`, `frontend/src/api/client.ts`, `frontend/src/components/ChangePasswordModal.tsx` (comment), `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** (Refs #422)
+**PR:** #425 (Refs #422)
 
 ---
 
