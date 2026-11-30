@@ -157,7 +157,12 @@ class UserControllerTest {
     }
 
     @Test
-    void changePasswordReturns204ForValidPayloadWithToken() throws Exception {
+    void changePasswordReturns200WithAFreshTokenForValidPayloadWithToken() throws Exception {
+        LoginResponse fresh = new LoginResponse(
+                "fresh-token", 28800, new UserResponse(1L, "student1@campus.test", "Student One", Role.STUDENT));
+        when(userService.changePassword(new ChangePasswordRequest("oldpass123", "newpass123")))
+                .thenReturn(fresh);
+
         MockHttpServletResponse response = mockMvc.perform(put("/api/v1/users/me/password")
                         .with(jwt())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -168,13 +173,13 @@ class UserControllerTest {
 
         assertThat(response.getStatus())
                 .as(
-                        "PUT /users/me/password with valid payload and token returns 204 (body: %s); see UserController.changePassword",
+                        "PUT /users/me/password with valid payload and token returns 200 (body: %s); see UserController.changePassword",
                         response.getContentAsString())
-                .isEqualTo(204);
-        assertThat(response.getContentAsString())
-                .as("204 No Content must have an empty body; see UserController.changePassword")
-                .isEmpty();
-        verify(userService).changePassword(new ChangePasswordRequest("oldpass123", "newpass123"));
+                .isEqualTo(200);
+        assertThat(jsonMapper.readValue(response.getContentAsString(), LoginResponse.class))
+                .as(
+                        "the answer is the login body with the fresh token, because older tokens stop working; see UserService.changePassword")
+                .isEqualTo(fresh);
     }
 
     @Test
@@ -191,7 +196,7 @@ class UserControllerTest {
                 .as(
                         "passwords with spaces are valid and must not be trimmed (body: %s); see ChangePasswordRequest",
                         response.getContentAsString())
-                .isEqualTo(204);
+                .isEqualTo(200);
         verify(userService).changePassword(new ChangePasswordRequest(" oldpass123 ", " newpass123 "));
     }
 
@@ -296,7 +301,7 @@ class UserControllerTest {
                 .as(
                         "newPassword of exactly 72 UTF-8 bytes must be accepted (body: %s); see ChangePasswordRequest.isNewPasswordWithinBcryptLimit",
                         response.getContentAsString())
-                .isEqualTo(204);
+                .isEqualTo(200);
         verify(userService).changePassword(new ChangePasswordRequest("oldpass123", exactly72Bytes));
     }
 

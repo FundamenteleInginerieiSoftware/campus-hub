@@ -118,6 +118,28 @@ class AuthServiceTest {
         assertThat(token.getClaimAsStringList("roles")).isEqualTo(List.of("ADMIN"));
         assertThat(token.getIssuedAt()).isEqualTo(NOW);
         assertThat(token.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofHours(8)));
+        assertThat(((Number) token.getClaim("ver")).intValue())
+                .as("a never-changed account signs token version 0; see AuthService.createToken")
+                .isZero();
+    }
+
+    // The version comes from the same row read that checked the password: a login that matched the
+    // old hash during a password change signs the old version, and SecurityConfig refuses it afterwards.
+    @Test
+    void loginSignsTheTokenVersionOfTheRowItChecked() {
+        User user = withId(
+                new User("student1@campus.test", passwordEncoder.encode("password"), "Student", Role.STUDENT, now()),
+                2L);
+        ReflectionTestUtils.setField(user, "tokenVersion", 3);
+        when(userRepository.findByEmailIgnoreCase("student1@campus.test")).thenReturn(Optional.of(user));
+
+        Jwt token = decode(authService
+                .login(new LoginRequest("student1@campus.test", "password"))
+                .accessToken());
+
+        assertThat(((Number) token.getClaim("ver")).intValue())
+                .as("\"ver\" must be the token version read together with the password hash; see AuthService.login")
+                .isEqualTo(3);
     }
 
     @Test

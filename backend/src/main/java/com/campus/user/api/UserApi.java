@@ -21,11 +21,22 @@ public interface UserApi {
     boolean exists(Long id);
 
     /**
-     * The user's current role, or empty if the user no longer exists or is disabled. Matei's
-     * SecurityConfig calls this on every request with a token, so a blocked account or a changed role
-     * counts at once instead of after the token expires (up to 8 h).
+     * The user's current role, or empty if the user no longer exists or is disabled. Always read fresh
+     * from the database, so a blocked account or a changed role counts at once: Calin's reservations
+     * and Liviu's live stream re-check it (SecurityConfig uses {@link #findActiveRoleForTokenVersion}).
      */
     Optional<Role> findActiveRole(Long id);
+
+    /**
+     * Like {@link #findActiveRole}, but also empty when the token is older than the user's last
+     * password change, so a stolen token stops working as soon as the victim changes the password.
+     * Only Matei's SecurityConfig calls this, once per request with a token, instead of {@code
+     * findActiveRole}: it is still one primary-key query.
+     *
+     * @param tokenVersion the token's "ver" claim, 0 when the token has none (issued before this check
+     *     existed); it must equal the account's current token version, which every password change raises
+     */
+    Optional<Role> findActiveRoleForTokenVersion(Long id, int tokenVersion);
 
     /**
      * {@code true} if this user wants e-mails (the default). {@code false} if they switched e-mails

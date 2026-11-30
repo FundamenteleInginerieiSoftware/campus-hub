@@ -3,6 +3,8 @@ package com.campus.user.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.description;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -12,12 +14,15 @@ import com.campus.common.audit.AuditService;
 import com.campus.common.error.BadRequestException;
 import com.campus.common.error.BusinessRuleException;
 import com.campus.common.error.NotFoundException;
+import com.campus.common.error.UnauthorizedException;
 import com.campus.common.security.CurrentUser;
 import com.campus.user.api.Role;
 import com.campus.user.api.UserSummary;
 import com.campus.user.domain.User;
+import com.campus.user.repository.ActiveAccount;
 import com.campus.user.repository.UserRepository;
 import com.campus.user.web.ChangePasswordRequest;
+import com.campus.user.web.LoginResponse;
 import com.campus.user.web.UpdateUserSettingsRequest;
 import com.campus.user.web.UserResponse;
 import com.campus.user.web.UserSettingsResponse;
@@ -27,9 +32,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 // Plain Mockito test: no Spring context and no database, so it runs in milliseconds.
 @ExtendWith(MockitoExtension.class)
@@ -47,6 +55,15 @@ class UserServiceTest {
 
     @Mock
     private AuditService auditService;
+
+    // Mocked: the token itself is AuthServiceTest's job; here we only check that changePassword returns it.
+    @Mock
+    private AuthService authService;
+
+    // A real TransactionTemplate on a mocked manager: it just runs the callback, so the locked part
+    // of changePassword runs as in production, without a database.
+    @Spy
+    private TransactionTemplate transaction = new TransactionTemplate(mock(PlatformTransactionManager.class));
 
     @InjectMocks
     private UserService userService;
@@ -135,11 +152,15 @@ class UserServiceTest {
     void changePasswordEncodesNewPasswordUpdatesHashAndWritesAuditLog() {
         User user = studentWithId(1L, "{bcrypt}old-hash");
         when(currentUser.id()).thenReturn(1L);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findPasswordHashById(1L)).thenReturn(Optional.of("{bcrypt}old-hash"));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("oldPass123", "{bcrypt}old-hash")).thenReturn(true);
         when(passwordEncoder.encode("newPass123")).thenReturn("{bcrypt}new-hash");
 
-        userService.changePassword(new ChangePasswordRequest("oldPass123", "newPass123"));
+        LoginResponse fresh = new LoginResponse("fresh-token", 28800, UserResponse.from(user));
+        when(authService.loginResponse(user)).thenReturn(fresh);
+
+        LoginResponse answer = userService.changePassword(new ChangePasswordRequest("oldPass123", "newPass123"));
 
         assertThat(user.getPasswordHash())
                 .as(
@@ -147,13 +168,115 @@ class UserServiceTest {
                 .isEqualTo("{bcrypt}new-hash");
         verify(passwordEncoder).encode("newPass123");
         verify(auditService).record(1L, "USER_PASSWORD_CHANGED", "USER", 1L, "Password changed");
+        assertThat(user.getTokenVersion())
+                .as(
+                        "a password change must raise the token version (0 -> 1) so older tokens stop working; see User.changePassword")
+                .isEqualTo(1);
+        assertThat(answer)
+                .as("the answer must carry a fresh token so this tab stays logged in; see UserService.changePassword")
+                .isSameAs(fresh);
+    }
+
+    // ---- findActiveRoleForTokenVersion: tokens issued before a password change ----------------
+
+    @Test
+    void tokenWithTheCurrentVersionKeepsItsRole() {
+        when(userRepository.findActiveAccountById(5L)).thenReturn(Optional.of(new ActiveAccount(Role.ADMIN, 2)));
+
+        assertThat(userService.findActiveRoleForTokenVersion(5L, 2))
+                .as(
+                        "a token whose \"ver\" equals the account's token version must work; see UserService.findActiveRoleForTokenVersion")
+                .contains(Role.ADMIN);
+    }
+
+    @Test
+    void tokenWithAnOlderVersionIsRejected() {
+        when(userRepository.findActiveAccountById(5L)).thenReturn(Optional.of(new ActiveAccount(Role.STUDENT, 2)));
+
+        assertThat(userService.findActiveRoleForTokenVersion(5L, 1))
+                .as(
+                        "a token issued before the last password change (ver 1, account at 2) must be rejected; see UserService.findActiveRoleForTokenVersion")
+                .isEmpty();
+    }
+
+    // A version from the future can only come from a token signed for an older database (reset) or a bug:
+    // "equal", not "at least", so it is refused too.
+    @Test
+    void tokenWithANewerVersionIsRejected() {
+        when(userRepository.findActiveAccountById(5L)).thenReturn(Optional.of(new ActiveAccount(Role.STUDENT, 0)));
+
+        assertThat(userService.findActiveRoleForTokenVersion(5L, 1))
+                .as("only the exact current version counts; see UserService.findActiveRoleForTokenVersion")
+                .isEmpty();
+    }
+
+    @Test
+    void disabledOrMissingUserIsRejectedWhateverTheTokenVersion() {
+        when(userRepository.findActiveAccountById(99L)).thenReturn(Optional.empty());
+
+        assertThat(userService.findActiveRoleForTokenVersion(99L, 0))
+                .as("disabled or deleted users get no role (401); see UserRepository.findActiveAccountById")
+                .isEmpty();
+    }
+
+    // The row lock in changePassword lets a concurrent admin disable finish first; the re-check after the
+    // lock must then refuse, or the disabled account would get a fresh token.
+    @Test
+    void changePasswordRefusesAnAccountDisabledBeforeTheLock() {
+        User user = studentWithId(1L, "{bcrypt}old-hash");
+        user.disable();
+        when(currentUser.id()).thenReturn(1L);
+        when(userRepository.findPasswordHashById(1L)).thenReturn(Optional.of("{bcrypt}old-hash"));
+        when(passwordEncoder.matches("oldPass123", "{bcrypt}old-hash")).thenReturn(true);
+        when(passwordEncoder.encode("newPass123")).thenReturn("{bcrypt}new-hash");
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> userService.changePassword(new ChangePasswordRequest("oldPass123", "newPass123")))
+                .as(
+                        "a disabled account must get 401, like its token on the next request; see UserService.changePassword")
+                .isInstanceOf(UnauthorizedException.class)
+                .extracting("code")
+                .isEqualTo("UNAUTHORIZED");
+        assertThat(user.getPasswordHash())
+                .as("a refused change must keep the old hash; see UserService.changePassword")
+                .isEqualTo("{bcrypt}old-hash");
+        assertThat(user.getTokenVersion())
+                .as("a refused change must not raise the token version; see UserService.changePassword")
+                .isZero();
+        verifyNoInteractions(auditService, authService);
+    }
+
+    // BCrypt runs before the lock. If another change committed in between, the password we checked is
+    // no longer the current one: 400, so of two concurrent changes only the first wins.
+    @Test
+    void changePasswordRefusesWhenTheHashChangedBeforeTheLock() {
+        User user = studentWithId(1L, "{bcrypt}hash-of-the-other-change");
+        when(currentUser.id()).thenReturn(1L);
+        when(userRepository.findPasswordHashById(1L)).thenReturn(Optional.of("{bcrypt}old-hash"));
+        when(passwordEncoder.matches("oldPass123", "{bcrypt}old-hash")).thenReturn(true);
+        when(passwordEncoder.encode("newPass123")).thenReturn("{bcrypt}new-hash");
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> userService.changePassword(new ChangePasswordRequest("oldPass123", "newPass123")))
+                .as(
+                        "a hash changed between the check and the lock must give 400 INVALID_CURRENT_PASSWORD; see UserService.changePassword")
+                .isInstanceOf(BadRequestException.class)
+                .extracting("code")
+                .isEqualTo("INVALID_CURRENT_PASSWORD");
+        assertThat(user.getPasswordHash())
+                .as("the other change's hash must stay; see UserService.changePassword")
+                .isEqualTo("{bcrypt}hash-of-the-other-change");
+        assertThat(user.getTokenVersion())
+                .as("the losing change must not raise the token version; see UserService.changePassword")
+                .isZero();
+        verifyNoInteractions(auditService, authService);
     }
 
     @Test
     void changePasswordRejectsWrongCurrentPasswordWithoutChangingHashOrAuditing() {
         User user = studentWithId(1L, "{bcrypt}old-hash");
         when(currentUser.id()).thenReturn(1L);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findPasswordHashById(1L)).thenReturn(Optional.of("{bcrypt}old-hash"));
         when(passwordEncoder.matches("wrongPass", "{bcrypt}old-hash")).thenReturn(false);
 
         assertThatThrownBy(() -> userService.changePassword(new ChangePasswordRequest("wrongPass", "newPass123")))
@@ -165,6 +288,7 @@ class UserServiceTest {
                 .as("failed password change must leave stored hash untouched; see UserService.changePassword")
                 .isEqualTo("{bcrypt}old-hash");
         verify(passwordEncoder, never()).encode(any());
+        verify(userRepository, never()).findByIdForUpdate(any());
         verifyNoInteractions(auditService);
     }
 
@@ -172,7 +296,7 @@ class UserServiceTest {
     void changePasswordRejectsCurrentPasswordOver72Utf8BytesWithoutCallingPasswordEncoder() {
         User user = studentWithId(1L, "{bcrypt}old-hash");
         when(currentUser.id()).thenReturn(1L);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findPasswordHashById(1L)).thenReturn(Optional.of("{bcrypt}old-hash"));
         // 37 x "ș" = 74 UTF-8 bytes but only 37 chars; BCrypt would truncate or reject it.
         String overLimit = "ș".repeat(37);
 
@@ -194,7 +318,8 @@ class UserServiceTest {
         User user = studentWithId(1L, "{bcrypt}old-hash");
         String exactly72Bytes = "ș".repeat(36);
         when(currentUser.id()).thenReturn(1L);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findPasswordHashById(1L)).thenReturn(Optional.of("{bcrypt}old-hash"));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
         when(passwordEncoder.matches(exactly72Bytes, "{bcrypt}old-hash")).thenReturn(true);
         when(passwordEncoder.encode("newPass123")).thenReturn("{bcrypt}new-hash");
 
@@ -210,7 +335,7 @@ class UserServiceTest {
     void changePasswordRejectsNewPasswordSameAsCurrent() {
         User user = studentWithId(1L, "{bcrypt}old-hash");
         when(currentUser.id()).thenReturn(1L);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findPasswordHashById(1L)).thenReturn(Optional.of("{bcrypt}old-hash"));
         when(passwordEncoder.matches("samePass123", "{bcrypt}old-hash")).thenReturn(true);
 
         assertThatThrownBy(() -> userService.changePassword(new ChangePasswordRequest("samePass123", "samePass123")))
@@ -229,7 +354,7 @@ class UserServiceTest {
     void changePasswordChecksCurrentPasswordBeforeRejectingReuse() {
         User user = studentWithId(1L, "{bcrypt}old-hash");
         when(currentUser.id()).thenReturn(1L);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findPasswordHashById(1L)).thenReturn(Optional.of("{bcrypt}old-hash"));
         when(passwordEncoder.matches("wrongPass123", "{bcrypt}old-hash")).thenReturn(false);
 
         assertThatThrownBy(() -> userService.changePassword(new ChangePasswordRequest("wrongPass123", "wrongPass123")))
@@ -245,7 +370,7 @@ class UserServiceTest {
     @Test
     void changePasswordThrowsUserNotFoundWhenAccountIsMissing() {
         when(currentUser.id()).thenReturn(42L);
-        when(userRepository.findById(42L)).thenReturn(Optional.empty());
+        when(userRepository.findPasswordHashById(42L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> userService.changePassword(new ChangePasswordRequest("oldPass123", "newPass123")))
                 .as("missing user row must throw 404 USER_NOT_FOUND; see UserService.changePassword")
@@ -278,7 +403,7 @@ class UserServiceTest {
     void updatingSettingsChangesTheFlagAndWritesOneAuditRow() {
         User user = studentWithId(7L, "h");
         when(currentUser.id()).thenReturn(7L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
 
         UserSettingsResponse result = userService.updateMySettings(new UpdateUserSettingsRequest(false));
 
@@ -291,11 +416,30 @@ class UserServiceTest {
         verify(auditService).record(7L, "USER_SETTINGS_CHANGED", "USER", 7L, "emailNotifications=false");
     }
 
+    // Bug fixed: a plain findById let this save write back a stale password hash, token version,
+    // enabled flag and role over a change committed meanwhile (Hibernate's UPDATE writes every column).
+    @Test
+    void updatingSettingsLocksTheRowLikeEveryOtherWrite() {
+        when(currentUser.id()).thenReturn(7L);
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(studentWithId(7L, "h")));
+
+        userService.updateMySettings(new UpdateUserSettingsRequest(false));
+
+        // Mockito's description() is the message when a verify fails, like .as() for assertThat.
+        verify(userRepository, description("settings save must lock the row; see UserService.updateMySettings"))
+                .findByIdForUpdate(7L);
+        verify(
+                        userRepository,
+                        never().description(
+                                        "settings save must not use the unlocked findById; see UserService.updateMySettings"))
+                .findById(any());
+    }
+
     @Test
     void updatingSettingsToTheSameValueWritesNoAuditRow() {
         User user = studentWithId(7L, "h");
         when(currentUser.id()).thenReturn(7L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
 
         userService.updateMySettings(new UpdateUserSettingsRequest(true));
 
@@ -305,10 +449,10 @@ class UserServiceTest {
     @Test
     void updatingSettingsOfAMissingAccountIs404() {
         when(currentUser.id()).thenReturn(42L);
-        when(userRepository.findById(42L)).thenReturn(Optional.empty());
+        when(userRepository.findByIdForUpdate(42L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> userService.updateMySettings(new UpdateUserSettingsRequest(false)))
-                .as("missing user row must throw 404 USER_NOT_FOUND; see UserService.findCurrentUser")
+                .as("missing user row must throw 404 USER_NOT_FOUND; see UserService.updateMySettings")
                 .isInstanceOf(NotFoundException.class)
                 .extracting("code")
                 .isEqualTo("USER_NOT_FOUND");

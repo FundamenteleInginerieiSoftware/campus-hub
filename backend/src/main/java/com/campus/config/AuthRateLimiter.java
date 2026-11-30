@@ -10,7 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Counts login and register attempts per client, in memory, with a sliding window: a client may
+ * Counts login, password-change and register attempts per client, in memory, with a sliding window: a client may
  * make at most N attempts in any period as long as the window (e.g. 10 failed logins in any 60 s).
  * For each client we keep the times of its recent attempts and forget the ones older than the
  * window. A counter that resets every full minute would let a client fit 2N attempts around the
@@ -18,7 +18,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>Login has two limits: failed logins (10 per minute, against password guessing) and all logins
  * (60 per minute, so one client can't keep the CPU busy with BCrypt by logging in with a correct
- * password in a loop). Register has one: every attempt (5 per 5 minutes).
+ * password in a loop). {@code PUT /api/v1/users/me/password} also checks a password with BCrypt, so
+ * it gets the same two limits with its own counts. Register has one: every attempt (5 per 5 minutes).
  *
  * <p>In memory only: right for our single EC2 server, and a restart forgets every count. With
  * several servers each would count on its own (known limitation, docs/report/security.md).
@@ -37,7 +38,8 @@ class AuthRateLimiter {
     private final AuthRateLimitProperties properties;
 
     // "login 203.0.113.7" -> times of that client's recent attempts, oldest first. One client uses up
-    // to three entries: "login" (failed logins), "login-all" (every login) and "register". Blocked
+    // to five entries: "login" (failed logins), "login-all" (every login), the same two for
+    // "password-change", and "register". Blocked
     // attempts are not added, so a list never holds more than its limit.
     // Bug fixed: when the map was full, every new client got a 429, so a few thousand IPv6 networks
     // could fill it and lock everyone else out of login. Fix: a LinkedHashMap in access order (the
@@ -55,16 +57,17 @@ class AuthRateLimiter {
     // spends on every login, so waiting for this lock costs nothing measurable.
 
     /**
-     * Checks both login limits. Allowed only when neither is full; then the login is counted in both
-     * at once, so 100 parallel guesses can't all pass the check before the first one fails. Refused:
+     * Checks both limits of an endpoint that checks a password ({@code "login"} or {@code
+     * "password-change"}). Allowed only when neither is full; then the attempt is counted in both at
+     * once, so 100 parallel guesses can't all pass the check before the first one fails. Refused:
      * nothing is counted, and the wait is the longer of the two. AuthRateLimitFilter gives the
-     * failed-login slot back with {@link #loginSucceeded} when the answer wasn't 401.
+     * failed-attempt slot back with {@link #passwordCheckSucceeded} when the password was not wrong.
      */
-    synchronized Attempt tryLogin(String client) {
+    synchronized Attempt tryPasswordCheck(String endpoint, String client) {
         Instant now = clock.instant();
         Duration window = properties.getLoginWindow();
-        ArrayDeque<Instant> failed = recent("login " + client, window, now);
-        ArrayDeque<Instant> all = recent("login-all " + client, window, now);
+        ArrayDeque<Instant> failed = recent(endpoint + " " + client, window, now);
+        ArrayDeque<Instant> all = recent(endpoint + "-all " + client, window, now);
         long wait = Math.max(
                 waitSeconds(failed, properties.getMaxLoginAttempts(), window, now),
                 waitSeconds(all, properties.getMaxLoginRequests(), window, now));
@@ -76,11 +79,11 @@ class AuthRateLimiter {
     }
 
     /**
-     * The login was not a wrong password: forget the failed-login time {@link #tryLogin} counted for
-     * it, so successful logins don't use up the 10 guesses. The "login-all" count keeps it.
+     * The password was not wrong: forget the failed-attempt time {@link #tryPasswordCheck} counted
+     * for it, so successful logins don't use up the 10 guesses. The "-all" count keeps it.
      */
-    synchronized void loginSucceeded(String client, Instant time) {
-        ArrayDeque<Instant> failed = attempts.get("login " + client);
+    synchronized void passwordCheckSucceeded(String endpoint, String client, Instant time) {
+        ArrayDeque<Instant> failed = attempts.get(endpoint + " " + client);
         // Bug fixed: pollLast() removed the newest time, which could belong to a wrong guess that
         // started later, while this login's own (older) time kept blocking. Fix: remove exactly this
         // login's time. Two logins counted at the same instant have equal times, so either can go.

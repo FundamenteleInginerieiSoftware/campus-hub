@@ -19,10 +19,10 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Answers 429 to a client that fails {@code POST /api/v1/auth/login}, logs in or calls
- * {@code /register} too often, so passwords can't be guessed at full speed, BCrypt can't be kept
- * busy and accounts can't be created in bulk. Every other request passes through untouched.
- * SecurityConfig adds it to its filter chain.
+ * Answers 429 to a client that fails {@code POST /api/v1/auth/login} or {@code PUT
+ * /api/v1/users/me/password}, calls either of them or {@code /register} too often, so passwords
+ * can't be guessed at full speed, BCrypt can't be kept busy and accounts can't be created in bulk.
+ * Every other request passes through untouched. SecurityConfig adds it to its filter chain.
  *
  * <p>Not a {@code @Component} on purpose: Spring Boot would also register a Filter bean as a
  * second, global servlet filter, and teammates' {@code @WebMvcTest} slices would try to build it
@@ -35,6 +35,11 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/login");
     private static final RequestMatcher REGISTER =
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/register");
+    // Counted per client IP like login, not per user: a thief holding the victim's token could
+    // otherwise use up the victim's budget with wrong guesses and stop the victim from changing
+    // the password, the one thing that throws the thief out.
+    private static final RequestMatcher CHANGE_PASSWORD =
+            PathPatternRequestMatcher.pathPattern(HttpMethod.PUT, "/api/v1/users/me/password");
 
     private final AuthRateLimiter limiter;
     private final AuthRateLimitProperties properties;
@@ -49,13 +54,15 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        boolean login = LOGIN.matches(request);
-        if (!properties.isEnabled() || !(login || REGISTER.matches(request))) {
+        String endpoint = endpointOf(request);
+        if (!properties.isEnabled() || endpoint == null) {
             chain.doFilter(request, response);
             return;
         }
         String client = clientOf(request);
-        AuthRateLimiter.Attempt attempt = login ? limiter.tryLogin(client) : limiter.tryRegister(client);
+        boolean register = endpoint.equals("register");
+        AuthRateLimiter.Attempt attempt =
+                register ? limiter.tryRegister(client) : limiter.tryPasswordCheck(endpoint, client);
         long waitSeconds = attempt.waitSeconds();
         if (waitSeconds > 0) {
             // DEBUG, not WARN: an attacker hammering us would otherwise fill the log with one line
@@ -66,12 +73,27 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
         }
         chain.doFilter(request, response);
         // Bug fixed: every login counted, so a class behind one campus NAT logging in at the start
-        // of a lab hit the limit together. Fix: only a wrong password (401) keeps its failed-login
-        // count (the looser all-logins count always stays). By the time doFilter returns,
-        // AuthController (or GlobalExceptionHandler) has set the status.
-        if (login && response.getStatus() != HttpServletResponse.SC_UNAUTHORIZED) {
-            limiter.loginSucceeded(client, attempt.time());
+        // of a lab hit the limit together. Fix: only a wrong password keeps its failed-attempt
+        // count (the looser all-attempts count always stays). By the time doFilter returns,
+        // the controller (or GlobalExceptionHandler) has set the status. A wrong password is 401 on
+        // login and 400 INVALID_CURRENT_PASSWORD on a password change (any 400 counts there: a
+        // rejected new password costs no BCrypt, so counting it too is harmless).
+        int wrongPassword =
+                endpoint.equals("login") ? HttpServletResponse.SC_UNAUTHORIZED : HttpServletResponse.SC_BAD_REQUEST;
+        if (!register && response.getStatus() != wrongPassword) {
+            limiter.passwordCheckSucceeded(endpoint, client, attempt.time());
         }
+    }
+
+    // The counted endpoints, by name (AuthRateLimiter's keys); null = not limited.
+    private static String endpointOf(HttpServletRequest request) {
+        if (LOGIN.matches(request)) {
+            return "login";
+        }
+        if (CHANGE_PASSWORD.matches(request)) {
+            return "password-change";
+        }
+        return REGISTER.matches(request) ? "register" : null;
     }
 
     // Who is calling. On AWS every request reaches Spring through CloudFront, so getRemoteAddr() is

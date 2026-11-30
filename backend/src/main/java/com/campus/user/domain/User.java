@@ -48,6 +48,10 @@ public class User {
     @Column(updatable = false)
     private LocalDateTime createdAt;
 
+    // Raised by 1 on every password change. A token carries the value it was issued with ("ver" claim),
+    // and SecurityConfig accepts it only while the two are equal (UserApi.findActiveRoleForTokenVersion).
+    private int tokenVersion;
+
     /**
      * A new, enabled user. {@code createdAt} comes from the caller ({@code LocalDateTime.now(clock)})
      * so tests can use a fixed clock.
@@ -68,10 +72,11 @@ public class User {
 
     /**
      * Replaces the stored password hash after the caller has verified the current password and
-     * encoded the new one.
+     * encoded the new one, and ends every token issued before: they carry the old {@code tokenVersion}.
      */
     public void changePassword(String encodedPasswordHash) {
         this.passwordHash = encodedPasswordHash;
+        this.tokenVersion++;
     }
 
     public void setEmailNotifications(boolean emailNotifications) {
