@@ -8,6 +8,9 @@ const MESSAGES: Record<string, string> = {
   FORBIDDEN: 'You do not have access to this page.',
   VALIDATION_FAILED: 'Some fields are not valid. Please check them and try again.',
   EMAIL_TAKEN: 'An account with this email already exists.',
+  INVALID_CURRENT_PASSWORD: 'Your current password is wrong.',
+  PASSWORD_UNCHANGED: 'The new password must be different from the current one.',
+  RATE_LIMIT_EXCEEDED: 'Too many attempts. Wait a minute and try again.',
 
   // User admin error codes (api-contract §5, Stefania)
   USER_NOT_FOUND: 'User was not found.',
