@@ -69,7 +69,8 @@ Checks that run **before** the rules above (the token checks only when a token i
 | `GET /api/v1/auth/ping` | public | – | `200 {"message":"pong"}` |
 | `POST /api/v1/auth/register` | public | `{"email","password","fullName"}` | `201` + `UserResponse`. Always creates a **`STUDENT`**; admins can never self-register |
 | `POST /api/v1/auth/login` | public | `{"email","password"}` | `200` + `LoginResponse` |
-| `GET /api/v1/users/me` | logged in | – | `200` + `UserResponse` of the token's user (`401 UNAUTHORIZED` without a token, or if the account was disabled or deleted: the token check runs before the controller since #128) |
+| `GET /api/v1/users/me` | logged in | – | `200` + `UserResponse` (with `createdAt`, "member since") of the token's user (`401 UNAUTHORIZED` without a token, or if the account was disabled or deleted: the token check runs before the controller since #128) |
+| `PATCH /api/v1/users/me` | logged in | `{"fullName": "Ana Popescu"}` | `200` + the updated `UserResponse`. The name is trimmed; missing, `null`, blank or longer than 100 characters → `400 VALIDATION_FAILED`. The user id comes from the token, never the body. Audit row `USER_PROFILE_UPDATED` (entity `USER`, details `fullName: old -> new`) only when the name really changes. `401 UNAUTHORIZED` without a token. Used by the `/account` page (#431) |
 | `PUT /api/v1/users/me/password` | logged in | `{"currentPassword","newPassword"}` | `200` + `LoginResponse` with a **fresh token** (#422; was `204` in #379) (+ audit row `USER_PASSWORD_CHANGED`, entity `USER`). Every token issued before the change (older `ver`), including the one that sent this request, now gets `401 UNAUTHORIZED`; a concurrent second change with the same current password gets `400 INVALID_CURRENT_PASSWORD`, an account disabled while the change runs gets `401 UNAUTHORIZED`, and more than 10 wrong current passwords (or 60 attempts) per minute from one IP get `429 RATE_LIMIT_EXCEEDED` + `Retry-After`; so **the frontend must store the returned `accessToken` the same way login does** (`tokenStorage.set(response.accessToken)` from `frontend/src/api/client.ts`, as `AuthProvider.login` does) or its next request is 401 and the user is sent back to the login page. Wrong current password → `400 INVALID_CURRENT_PASSWORD` (400, not 401: the frontend logs out on any 401); same password → `409 PASSWORD_UNCHANGED`; invalid new password (not 8–72 chars or > 72 UTF-8 bytes) → `400 VALIDATION_FAILED` |
 | `GET /api/v1/users/me/settings` | logged in | – | `200 {"emailNotifications": true}` (default `true`). `401 UNAUTHORIZED` without a token |
 | `PATCH /api/v1/users/me/settings` | logged in | `{"emailNotifications": false}` | `200 {"emailNotifications": false}`. Field missing or `null` → `400 VALIDATION_FAILED`; not a boolean (e.g. `"yes"`) → `400 MALFORMED_REQUEST`. Audit row `USER_SETTINGS_CHANGED` (entity `USER`, details `emailNotifications=false`) only when the value really changes. Only prod (SES) honours it: with `false` no e-mail is sent, live toasts still arrive; locally the value is stored but Liviu's logger ignores it |
@@ -79,10 +80,10 @@ Checks that run **before** the rules above (the token checks only when a token i
 {
   "accessToken": "eyJhbGciOiJIUzI1NiJ9...",
   "expiresIn": 28800,
-  "user": { "id": 1, "email": "student1@campus.test", "fullName": "Student One", "role": "STUDENT" }
+  "user": { "id": 1, "email": "student1@campus.test", "fullName": "Student One", "role": "STUDENT", "createdAt": "2026-11-02T09:00:00" }
 }
-// UserResponse
-{ "id": 1, "email": "student1@campus.test", "fullName": "Student One", "role": "STUDENT" }
+// UserResponse (createdAt = member since, whole seconds, campus time)
+{ "id": 1, "email": "student1@campus.test", "fullName": "Student One", "role": "STUDENT", "createdAt": "2026-11-02T09:00:00" }
 ```
 
 ### Rules
