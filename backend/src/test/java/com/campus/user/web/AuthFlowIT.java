@@ -1,6 +1,7 @@
 package com.campus.user.web;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -49,10 +50,38 @@ class AuthFlowIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("me@campus.test"))
                 .andExpect(jsonPath("$.role").value("STUDENT"))
+                .andExpect(jsonPath("$.createdAt").isNotEmpty())
                 .andExpect(jsonPath("$.passwordHash").doesNotExist());
         mockMvc.perform(get("/api/v1/users/me"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    // PATCH /users/me with a real token and database: the new name is stored and the next GET shows it.
+    @Test
+    void patchingTheProfileRenamesTheTokensUserAndKeepsMemberSince() throws Exception {
+        register("rename@campus.test");
+        String token = login("rename@campus.test");
+        String before = mockMvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\": \"  Ana Popescu \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Ana Popescu"))
+                .andExpect(jsonPath("$.createdAt").value(JsonPath.<String>read(before, "$.createdAt")));
+        mockMvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.fullName").value("Ana Popescu"));
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\": \"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
     // #116: the browser still sends the old token from localStorage when the user logs in again.

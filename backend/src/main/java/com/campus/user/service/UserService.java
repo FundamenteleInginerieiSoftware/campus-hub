@@ -14,6 +14,7 @@ import com.campus.user.repository.ActiveAccount;
 import com.campus.user.repository.UserRepository;
 import com.campus.user.web.ChangePasswordRequest;
 import com.campus.user.web.LoginResponse;
+import com.campus.user.web.UpdateProfileRequest;
 import com.campus.user.web.UpdateUserSettingsRequest;
 import com.campus.user.web.UserResponse;
 import com.campus.user.web.UserSettingsResponse;
@@ -132,6 +133,27 @@ public class UserService implements UserApi {
                     user.getId(), "USER_SETTINGS_CHANGED", "USER", user.getId(), "emailNotifications=" + wanted);
         }
         return new UserSettingsResponse(wanted);
+    }
+
+    // PATCH /api/v1/users/me. Id from the token only. Same row lock as updateMySettings, for the same
+    // reason (the UPDATE writes every column, so a plain findById could undo a password change or an
+    // admin disable that committed meanwhile). Audited only when the name really changes; the old and
+    // the new name go in the details because admins read the audit log to see who renamed themselves.
+    @Transactional
+    public UserResponse updateMyProfile(UpdateProfileRequest request) {
+        Long id = currentUser.id();
+        User user = userRepository.findByIdForUpdate(id).orElseThrow(() -> userNotFound(id));
+        String oldName = user.getFullName();
+        if (!oldName.equals(request.fullName())) {
+            user.rename(request.fullName());
+            auditService.record(
+                    user.getId(),
+                    "USER_PROFILE_UPDATED",
+                    "USER",
+                    user.getId(),
+                    "fullName: " + oldName + " -> " + user.getFullName());
+        }
+        return UserResponse.from(user);
     }
 
     // For reads only: a method that changes the User must load it with findByIdForUpdate (see updateMySettings).
