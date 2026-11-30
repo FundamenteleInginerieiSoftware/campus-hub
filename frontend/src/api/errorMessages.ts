@@ -11,6 +11,8 @@ const MESSAGES: Record<string, string> = {
   INVALID_CURRENT_PASSWORD: 'Your current password is wrong.',
   PASSWORD_UNCHANGED: 'The new password must be different from the current one.',
   RATE_LIMIT_EXCEEDED: 'Too many attempts. Wait a minute and try again.',
+  // Matei's reset page shows its own box for this code; this text is for any other place that gets it (#430).
+  INVALID_RESET_TOKEN: 'This reset link is invalid, has expired or was already used. Ask for a new one.',
 
   // User admin error codes (api-contract §5, Stefania)
   USER_NOT_FOUND: 'User was not found.',
