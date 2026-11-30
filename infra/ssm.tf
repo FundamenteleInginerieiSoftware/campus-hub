@@ -85,3 +85,21 @@ resource "aws_ssm_parameter" "mail_from" {
   type  = "String"
   value = var.mail_from
 }
+
+# Proof that a request came through OUR CloudFront distribution (cdn.tf sends it as X-Origin-Verify).
+# Port 8080 is open to every CloudFront distribution (security_groups.tf), so without it someone's
+# own distribution could forge the X-Forwarded-For entry the login rate limit counts by
+# (AuthRateLimitFilter, #388). The app reads it as ORIGIN_VERIFY_SECRET (application-prod.yml).
+# 64 letters and digits: unguessable, and safe as an HTTP header value and in /etc/campus.env.
+# Only in the state, the SSM parameter and the distribution's settings, never an output; it does
+# travel unencrypted on the CloudFront -> server hop (http-only, cdn.tf), like the JWT does.
+resource "random_password" "origin_verify" {
+  length  = 64
+  special = false
+}
+
+resource "aws_ssm_parameter" "origin_verify_secret" {
+  name  = "/campus/ORIGIN_VERIFY_SECRET"
+  type  = "SecureString"
+  value = random_password.origin_verify.result
+}

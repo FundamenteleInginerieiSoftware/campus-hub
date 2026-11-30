@@ -49,8 +49,14 @@ public class AuthRateLimitProperties {
     private int maxTrackedClients = 10_000;
 
     // true only in prod, behind CloudFront: take the client IP from X-Forwarded-For (see
-    // AuthRateLimitFilter.clientOf for what the security group does and doesn't guarantee).
+    // AuthRateLimitFilter.clientOf and fromOurCloudFront for what proves a request came through ours).
     // Locally nobody sits in front of Spring, so the header would come straight from the caller
     // and could be anything.
     private boolean trustForwardedFor = false;
+
+    // What our own CloudFront distribution sends in X-Origin-Verify (infra/cdn.tf, SSM parameter
+    // /campus/ORIGIN_VERIFY_SECRET, env ORIGIN_VERIFY_SECRET in application-prod.yml). When set,
+    // X-Forwarded-For is trusted only on requests that carry it. Blank (locally, or on AWS before
+    // the infra change is applied): X-Forwarded-For is trusted as in #388.
+    private String originVerifySecret = "";
 }

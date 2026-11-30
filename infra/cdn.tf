@@ -65,6 +65,16 @@ resource "aws_cloudfront_distribution" "app" {
       origin_ssl_protocols   = ["TLSv1.2"]
       origin_read_timeout    = 30
     }
+
+    # The server can't tell our distribution from anybody else's by IP (security_groups.tf allows
+    # them all), so ours adds this secret header to every request it sends to the server; the app
+    # trusts X-Forwarded-For only when it matches (AuthRateLimitFilter.fromOurCloudFront). A header
+    # of the same name sent by the browser is overwritten by CloudFront, so it can't be faked.
+    # random_password is sensitive, so `terraform plan` shows "(sensitive value)" here, not the secret.
+    custom_header {
+      name  = "X-Origin-Verify"
+      value = random_password.origin_verify.result
+    }
   }
 
   # One behavior for everything: API, React files and Swagger all come from Spring Boot.
