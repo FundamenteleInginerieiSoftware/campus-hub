@@ -43,8 +43,21 @@ public class AuthRateLimitProperties {
     @DurationMin(seconds = 1)
     private Duration registerWindow = Duration.ofMinutes(5);
 
-    // Memory cap in entries: 10 000 take a few MB. One client uses up to three (failed logins, all
-    // logins, register). When full, the entry quiet the longest is forgotten (AuthRateLimiter.attempts).
+    // Forgot password (#430), per client IP. 20, not 5 like register: a whole class behind one campus NAT
+    // shares this count. Inboxes are protected per account anyway (PasswordResetService: 1 mail a minute,
+    // 5 an hour); the reset limit leaves room for typos in the new password.
+    @Min(1)
+    private int maxForgotPasswordRequests = 20;
+
+    @Min(1)
+    private int maxResetPasswordAttempts = 10;
+
+    @NotNull
+    @DurationMin(seconds = 1)
+    private Duration passwordResetWindow = Duration.ofMinutes(15);
+
+    // Memory cap in entries: 10 000 take a few MB. One client uses up to seven (see AuthRateLimiter.attempts). When
+    // full, the entry quiet the longest is forgotten (AuthRateLimiter.attempts).
     @Min(1)
     private int maxTrackedClients = 10_000;
 

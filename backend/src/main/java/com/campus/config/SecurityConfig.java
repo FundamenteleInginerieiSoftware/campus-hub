@@ -63,7 +63,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // Rules are checked top to bottom and the first match wins: specific paths go first.
                 .authorizeHttpRequests(auth -> auth.requestMatchers("/api/v1/auth/**")
-                        .permitAll() // ping, register, login
+                        .permitAll() // ping, register, login, forgot/reset password (#430)
                         .requestMatchers("/actuator/health/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
                         .permitAll() // AWS load balancer health check + Swagger UI
                         .requestMatchers("/error")
@@ -184,15 +184,34 @@ public class SecurityConfig {
     // (up to 8 h). Fix: look the user up on every request; gone or disabled = 401, and the role comes
     // from the database (ROLE_ prefix for hasRole("ADMIN")). The "roles" claim stays in the token
     // (docs/api-contract.md section 3), but no longer decides anything.
+    // The same lookup also rejects a token whose "ver" is not the user's current token version, i.e.
+    // one issued before the last password change: before, a stolen token kept working for up to 8 h
+    // after the victim changed the password. Same 401 UNAUTHORIZED as any other bad token, so the
+    // frontend simply sends the user to login.
     // ObjectProvider: UserApi is fetched only when a real token arrives. Liviu's @WebMvcTest slices
     // import this class without a UserApi bean, and they log in with jwt(), which skips this step.
     private static Converter<Jwt, AbstractAuthenticationToken> activeUserFromToken(ObjectProvider<UserApi> users) {
         return jwt -> {
             Role role = users.getObject()
-                    .findActiveRole(userId(jwt))
-                    .orElseThrow(() -> new InvalidBearerTokenException("The account is disabled or no longer exists"));
+                    .findActiveRoleForTokenVersion(userId(jwt), tokenVersion(jwt))
+                    .orElseThrow(() -> new InvalidBearerTokenException(
+                            "The account is disabled or no longer exists, or the password was changed"));
             return new JwtAuthenticationToken(
                     jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role.name())), jwt.getSubject());
+        };
+    }
+
+    // The "ver" claim AuthService.createToken writes. Missing = 0: tokens issued before the claim
+    // existed keep working until the user's first password change raises the version to 1.
+    // Bug fixed: ((Number) ver).intValue() cut a long to its low 32 bits, so "ver": 4294967296 (2^32)
+    // matched version 0. Fix: only a whole number that fits an int counts; anything else gets the
+    // usual 401, not a 500 (same idea as userId below). JSON numbers arrive as Long.
+    private static int tokenVersion(Jwt jwt) {
+        return switch (jwt.getClaims().get("ver")) {
+            case null -> 0;
+            case Integer version -> version;
+            case Long version when version >= Integer.MIN_VALUE && version <= Integer.MAX_VALUE -> version.intValue();
+            default -> throw new InvalidBearerTokenException("The token has an invalid version");
         };
     }
 

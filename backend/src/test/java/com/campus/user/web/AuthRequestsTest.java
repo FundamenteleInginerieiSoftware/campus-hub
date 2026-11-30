@@ -76,7 +76,9 @@ class AuthRequestsTest {
 
         UserResponse response = UserResponse.from(user);
 
-        assertThat(response).isEqualTo(new UserResponse(null, "ana@campus.test", "Ana Pop", Role.STUDENT));
+        assertThat(response)
+                .isEqualTo(new UserResponse(
+                        null, "ana@campus.test", "Ana Pop", Role.STUDENT, LocalDateTime.of(2026, 10, 21, 12, 0)));
     }
 
     private static <T> Set<String> invalidFields(Set<ConstraintViolation<T>> violations) {

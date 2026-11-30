@@ -1,10 +1,10 @@
 @startuml component
 ' UML component diagram of the backend modules (com.campus.<module>).
-' Every "requires" arrow comes from a real import on main (545e334, 28 Nov 2026).
+' Every "requires" arrow comes from a real import on main (2f88be33, 30 Nov 2026).
 ' Verified via cross-module import grep in documentation/Necula_Matei/74-template-blueprint-report-runbook.md.
 ' Render from the repo root: java -jar plantuml.jar -tpng docs/diagrams/component.puml
 
-title Campus Equipment & Incident Hub: UML component diagram\n(backend modules, state of main at 545e334, 28 Nov 2026)
+title Campus Equipment & Incident Hub: UML component diagram\n(backend modules, state of main at 2f88be33, 30 Nov 2026)
 
 skinparam componentStyle uml2
 skinparam shadowing false
@@ -76,7 +76,7 @@ package "Spring Boot 4.1 application  (backend/, base package com.campus)" as ap
   interface "AuditService" as AuditService
 }
 
-database "PostgreSQL 18\n(12 tables, 18 Flyway migrations)" as pg <<external>>
+database "PostgreSQL 18\n(13 tables, 21 Flyway migrations)" as pg <<external>>
 component "Amazon SES" as ses <<external>>
 component "Amazon S3" as s3 <<external>>
 
@@ -109,7 +109,8 @@ reassignment ..> ReservationApi
 reassignment ..> CatalogApi
 reassignment ..> NotificationService
 incident ..> CatalogApi
-incident ..> ReservationApi : usedMinutesByAsset (#298)
+incident ..> ReservationApi : usedMinutesByAsset (#298)\nfindCurrentCheckout (#426)
+incident ..> NotificationService : tell reporter on resolve/reject (#420)
 incident ..> StorageService : photos (#210)
 incident ..> AuditService
 reservation ..> CatalogApi
@@ -118,9 +119,9 @@ reservation ..> UserApi : findActiveRole (#310) + seeder
 reservation ..> AuditService
 catalog ..> AuditService
 user ..> AuditService : pickup pass + user admin
-notification ..> UserApi : prod SES + SSE active check
+notification ..> UserApi : prod SES + SSE active check\nwantsEmailNotifications (#416)
 notification ..> config : AsyncConfig.MAIL_EXECUTOR (#366)
-config ..> UserApi : findActiveRole (#117/#312)
+config ..> UserApi : findActiveRoleForTokenVersion\n(disabled user / old token_version, #312/#422)
 
 ' ---- external systems ----
 app ..> pg : JDBC (Spring Data JPA, Flyway)
@@ -181,12 +182,14 @@ legend right
 
   <b>Notation</b>
   ()--  provided interface (module's api package)
-  ..>   requires / uses (verified against real imports on main 545e334)
+  ..>   requires / uses (verified against real imports on main 2f88be33)
   <<event>>  Spring application event (Observer pattern)
 
   <b>Not drawn as arrows</b> (shared across nearly every module):
   common.error, common.paging, CurrentUser (common.security),
   and the shared Clock bean (common.time, Europe/Bucharest).
+  config also holds AuthRateLimitFilter (login/register rate limit #388,
+  trusts X-Forwarded-For only with the CloudFront X-Origin-Verify header #417).
   messaging/ (SQS stretch goal) contains only package-info.java.
 endlegend
 

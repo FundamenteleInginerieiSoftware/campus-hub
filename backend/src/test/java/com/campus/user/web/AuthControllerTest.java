@@ -43,7 +43,8 @@ class AuthControllerTest {
 
     @Test
     void registerIsPublicAndReturns201() throws Exception {
-        when(authService.register(any())).thenReturn(new UserResponse(7L, "new@campus.test", "New One", Role.STUDENT));
+        when(authService.register(any()))
+                .thenReturn(new UserResponse(7L, "new@campus.test", "New One", Role.STUDENT, null));
 
         mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -71,7 +72,7 @@ class AuthControllerTest {
     void loginReturnsToken() throws Exception {
         when(authService.login(any()))
                 .thenReturn(new LoginResponse(
-                        "token-value", 28800, new UserResponse(1L, "admin@campus.test", "Admin", Role.ADMIN)));
+                        "token-value", 28800, new UserResponse(1L, "admin@campus.test", "Admin", Role.ADMIN, null)));
 
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

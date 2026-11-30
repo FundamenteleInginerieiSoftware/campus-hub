@@ -3,7 +3,9 @@ package com.campus.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,8 +23,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The rate limit through the real filter chain (SecurityConfig adds AuthRateLimitFilter), with the
- * real limits of application.yml: 10 failed logins and 60 logins in all per minute, 5 registrations
- * per 5 minutes.
+ * real limits of application.yml: 10 failed logins and 60 logins in all per minute (the same for
+ * password changes, counted apart), 5 registrations per 5 minutes, 20 forgot-password requests and
+ * 10 reset-password attempts per 15 minutes.
  *
  * <p>Bug fixed: a {@code @TestPropertySource} here made Spring build a second application context
  * with its own database pool, and CI's PostgreSQL ran out of connections (ReservationConcurrencyIT
@@ -105,6 +108,31 @@ class AuthRateLimitIT {
         assertTooManyRequests(login(ip, goodLogin), "/api/v1/auth/login");
     }
 
+    // A stolen token must not give unlimited guesses at the current password (doc 78): same 10 failed
+    // attempts per minute and IP as login, with its own count.
+    @Test
+    void blocksEleventhWrongCurrentPasswordWithTooManyRequests() throws Exception {
+        register("198.51.100.60", "ratelimit-change@campus.test");
+        String token = JsonPath.read(login("198.51.100.60", """
+                                {"email": "ratelimit-change@campus.test", "password": "strong-password-123"}
+                                """).getContentAsString(), "$.accessToken");
+        String ip = "198.51.100.61";
+        String wrongGuess = """
+                {"currentPassword": "wrong-guess-123", "newPassword": "brand-new-pass-456"}
+                """;
+
+        for (int attempt = 1; attempt <= 10; attempt++) {
+            MockHttpServletResponse response = changePassword(ip, token, wrongGuess);
+            assertThat(response.getStatus())
+                    .as(
+                            "wrong current password %d of 10 must reach UserService and get 400; see AuthRateLimitFilter / UserService.changePassword; body: %s",
+                            attempt, response.getContentAsString())
+                    .isEqualTo(400);
+        }
+
+        assertTooManyRequests(changePassword(ip, token, wrongGuess), "/api/v1/users/me/password");
+    }
+
     @Test
     void pingRemainsAllowedWhileSameIpIsRateLimitedOnLogin() throws Exception {
         String ip = "198.51.100.20";
@@ -183,9 +211,67 @@ class AuthRateLimitIT {
                 .isEqualTo("INVALID_CREDENTIALS");
     }
 
+    // Forgot password (#430): the real limit is 20 per 15 minutes per IP. An unknown e-mail still
+    // answers 204 (no enumeration), so the 21st is the first refusal.
+    @Test
+    void blocksTwentyFirstForgotPasswordRequest() throws Exception {
+        String ip = "198.51.100.60";
+        String body = """
+                {"email": "nobody-rate@campus.test"}
+                """;
+        for (int attempt = 1; attempt <= 20; attempt++) {
+            MockHttpServletResponse response = postJson("/api/v1/auth/forgot-password", ip, body);
+            assertThat(response.getStatus())
+                    .as(
+                            "forgot-password %d of 20 must reach PasswordResetController and get 204; see AuthRateLimitFilter; body: %s",
+                            attempt, response.getContentAsString())
+                    .isEqualTo(204);
+        }
+
+        assertTooManyRequests(postJson("/api/v1/auth/forgot-password", ip, body), "/api/v1/auth/forgot-password");
+    }
+
+    // Reset password: 10 per 15 minutes per IP, every attempt counted.
+    @Test
+    void blocksEleventhResetPasswordAttempt() throws Exception {
+        String ip = "198.51.100.61";
+        String body = """
+                {"token": "not-a-real-token", "newPassword": "newpass123"}
+                """;
+        for (int attempt = 1; attempt <= 10; attempt++) {
+            MockHttpServletResponse response = postJson("/api/v1/auth/reset-password", ip, body);
+            assertThat(response.getStatus())
+                    .as(
+                            "reset-password %d of 10 with a junk token must reach PasswordResetService and get 400; see AuthRateLimitFilter; body: %s",
+                            attempt, response.getContentAsString())
+                    .isEqualTo(400);
+        }
+
+        assertTooManyRequests(postJson("/api/v1/auth/reset-password", ip, body), "/api/v1/auth/reset-password");
+    }
+
+    private MockHttpServletResponse postJson(String path, String ip, String body) throws Exception {
+        return mockMvc.perform(post(path)
+                        .with(remoteAddr(ip))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andReturn()
+                .getResponse();
+    }
+
     private MockHttpServletResponse login(String ip, String body) throws Exception {
         return mockMvc.perform(post("/api/v1/auth/login")
                         .with(remoteAddr(ip))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andReturn()
+                .getResponse();
+    }
+
+    private MockHttpServletResponse changePassword(String ip, String token, String body) throws Exception {
+        return mockMvc.perform(put("/api/v1/users/me/password")
+                        .with(remoteAddr(ip))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andReturn()
