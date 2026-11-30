@@ -43,7 +43,7 @@ Every document has two parts:
 | 21 | [`21-link-report-to-checkout.md`](./21-link-report-to-checkout.md) | A report knows the booking it came from | #426 (Closes #394) | `findCurrentCheckout` after the asset lock, who gets the link and why not another student's booking, the frozen column finally used |
 | 22 | [`22-login-redirect-keeps-query.md`](./22-login-redirect-keeps-query.md) | Back to the same page after login | #421 (Closes #392) | `pathname + search` in router state, why it is not an open redirect |
 | 23 | [`23-keep-tab-logged-in-after-password-change.md`](./23-keep-tab-logged-in-after-password-change.md) | Staying logged in after a password change | #425 (Refs #422) | saving the token from the 200 answer, still working with 204, why `apiFetch` only clears the token it sent |
-| 24 | [`24-email-notifications-switch.md`](./24-email-notifications-switch.md) | E-mail notifications switch | Closes #408 | gear button, switch saved at once and put back on error, why no Save button, what local testing can and can't show |
+| 24 | [`24-email-notifications-switch.md`](./24-email-notifications-switch.md) | E-mail notifications switch | #427 (Closes #408) | gear button, switch saved at once and put back on error, why no Save button, what local testing can and can't show |
 
 ---
 

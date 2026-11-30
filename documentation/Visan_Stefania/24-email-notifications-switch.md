@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-11-30
 **Files:** `frontend/src/components/AccountSettingsModal.tsx` (new), `frontend/src/layout/AppLayout.tsx`, `frontend/src/api/auth.ts`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** (Closes #408)
+**PR:** #427 (Closes #408)
 
 ---
 
