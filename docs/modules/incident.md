@@ -27,4 +27,6 @@ One photo per incident (JPEG, PNG or WebP, max 5 MB), upload while `OPEN` or `IN
 ## Business rules
 - Max 3 `OPEN` reports per student, checked under a per-student lock (`IncidentQuotaConcurrencyIT`).
 - Every triage action and photo change is audited.
+- Resolve and reject notify the reporter through `NotificationService.notifyUser` **after the commit** (#395): a live toast in the open tab, plus an e-mail in prod unless the user turned e-mails off (#408). Not sent when the admin who closes it is also the reporter, nor for a repeated resolve/reject. A failing notification is logged and never fails the request.
 - Someone else's incident answers `404 INCIDENT_NOT_FOUND`, so ids are not revealed.
+- `incident_reports.reservation_id` links the report to the current check-out of the asset (Calin's `ReservationApi.findCurrentCheckout`), read after the asset row lock: when the student who has it reports, or when an admin reports (e.g. from the reservations desk, #415). A student reporting an item someone else has checked out gets no link, so the other student's booking id is not shown (#394).

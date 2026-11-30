@@ -1,4 +1,4 @@
-import { apiFetch } from './client.ts'
+import { apiFetch, tokenStorage } from './client.ts'
 
 // Shapes from api-contract §3 (Matei's auth endpoints).
 export type Role = 'STUDENT' | 'ADMIN'
@@ -28,10 +28,22 @@ export function fetchMe() {
   return apiFetch<User>('/api/v1/users/me')
 }
 
-// Self-service password change (Matei's #379, api-contract §3). 204 on success, so nothing comes back.
+// Self-service password change (Matei's #379, api-contract §3).
 // A wrong current password is 400 INVALID_CURRENT_PASSWORD, not 401: apiFetch logs out on any 401 with a token.
-export function changePassword(currentPassword: string, newPassword: string) {
-  return apiFetch<void>('/api/v1/users/me/password', { method: 'PUT', body: { currentPassword, newPassword } })
+//
+// Matei's #422 makes a password change cancel every token issued before it, this tab's too, and answers
+// 200 with a fresh token (same body as login). Saving it here keeps this tab logged in; without it the
+// next request would get 401 and land on the login page. Before #422 the answer is 204 with no body, so
+// nothing is saved and the old token keeps working: this works with both backends, whichever merges first.
+// The live stream (live.ts) and other tabs read the token from storage, so they pick the new one up.
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const response = await apiFetch<LoginResponse | undefined>('/api/v1/users/me/password', {
+    method: 'PUT',
+    body: { currentPassword, newPassword },
+  })
+  if (response?.accessToken) {
+    tokenStorage.set(response.accessToken)
+  }
 }
 
 // Same limits as the backend (api-contract §3): BCrypt reads at most 72 bytes, and letters like "ș"

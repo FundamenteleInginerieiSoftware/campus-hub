@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -31,6 +32,10 @@ import com.campus.incident.domain.IncidentReport.IncidentStatus;
 import com.campus.incident.repository.IncidentReportRepository;
 import com.campus.incident.web.CreateIncidentRequest;
 import com.campus.incident.web.IncidentResponse;
+import com.campus.notification.api.NotificationService;
+import com.campus.reservation.api.ReservationApi;
+import com.campus.reservation.api.ReservationStatus;
+import com.campus.reservation.api.ReservationSummary;
 import com.campus.storage.api.StorageService;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -72,6 +77,9 @@ class IncidentServiceTest {
     private CatalogApi catalogApi;
 
     @Mock
+    private ReservationApi reservationApi;
+
+    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     @Mock
@@ -79,6 +87,9 @@ class IncidentServiceTest {
 
     @Mock
     private StorageService storageService;
+
+    @Mock
+    private NotificationService notificationService;
 
     private Clock clock;
     private IncidentService incidentService;
@@ -90,7 +101,14 @@ class IncidentServiceTest {
         // 123 ms on purpose: the service must cut the time to whole seconds.
         clock = Clock.fixed(Instant.parse("2026-10-25T12:00:00.123Z"), ZoneId.of("UTC"));
         incidentService = new IncidentService(
-                incidentReportRepository, catalogApi, eventPublisher, auditService, storageService, clock);
+                incidentReportRepository,
+                catalogApi,
+                reservationApi,
+                eventPublisher,
+                auditService,
+                storageService,
+                notificationService,
+                clock);
     }
 
     private LocalDateTime nowInSeconds() {
@@ -591,6 +609,165 @@ class IncidentServiceTest {
     }
 
     // ---- audit log (#159) --------------------------------------------------------------------
+
+    // #394: a report is linked to the booking during which the problem was found, when that is safe to show.
+    @Nested
+    class LinkToTheCurrentCheckout {
+
+        private final CreateIncidentRequest lowReport =
+                new CreateIncidentRequest(ASSET_ID, "Loose knob", IncidentSeverity.LOW);
+
+        private void givenCheckoutBy(Long userId) {
+            when(reservationApi.findCurrentCheckout(ASSET_ID))
+                    .thenReturn(Optional.of(new ReservationSummary(
+                            500L,
+                            userId,
+                            ASSET_ID,
+                            nowInSeconds().minusHours(1),
+                            nowInSeconds().plusHours(1),
+                            ReservationStatus.CHECKED_OUT)));
+        }
+
+        @Test
+        void theStudentWhoHasTheItemGetsTheReportLinkedToTheirBooking() {
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset(AssetStatus.AVAILABLE));
+            givenSaveReturnsItsArgument();
+            givenCheckoutBy(reporterId);
+
+            IncidentResponse response = incidentService.reportIncident(lowReport, reporterId, false);
+
+            assertThat(response.reservationId())
+                    .as("own check-out is linked; see IncidentService.currentCheckoutToLink")
+                    .isEqualTo(500L);
+        }
+
+        @Test
+        void aStudentReportingSomeoneElsesCheckoutDoesNotSeeTheirBooking() {
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset(AssetStatus.AVAILABLE));
+            givenSaveReturnsItsArgument();
+            givenCheckoutBy(7L);
+
+            IncidentResponse response = incidentService.reportIncident(lowReport, reporterId, false);
+
+            assertThat(response.reservationId())
+                    .as("another student's booking id must not leak to the reporter; see currentCheckoutToLink")
+                    .isNull();
+        }
+
+        @Test
+        void anAdminReportGetsTheStudentsCheckoutLinked() {
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset(AssetStatus.AVAILABLE));
+            givenSaveReturnsItsArgument();
+            givenCheckoutBy(7L);
+
+            IncidentResponse response = incidentService.reportIncident(lowReport, adminId, true);
+
+            assertThat(response.reservationId())
+                    .as("desk report (#415): the admin links the student's check-out; see currentCheckoutToLink")
+                    .isEqualTo(500L);
+        }
+
+        @Test
+        void noCheckoutMeansNoLink() {
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset(AssetStatus.AVAILABLE));
+            givenSaveReturnsItsArgument();
+
+            IncidentResponse response = incidentService.reportIncident(lowReport, reporterId, false);
+
+            assertThat(response.reservationId())
+                    .as("nothing checked out on the asset")
+                    .isNull();
+        }
+    }
+
+    // #395: the reporter hears how their report ended. LOW + OPEN on purpose: closing it touches no asset,
+    // so these tests only need the incident itself.
+    @Nested
+    class NotifyReporter {
+
+        @Test
+        void resolveTellsTheReporterWithTheAdminNote() {
+            givenIncident(incident(1L, IncidentStatus.OPEN, IncidentSeverity.LOW));
+            givenSaveReturnsItsArgument();
+
+            incidentService.resolveIncident(1L, "  Replaced the probe  ", adminId);
+
+            verify(notificationService)
+                    .notifyUser(
+                            reporterId,
+                            "Your problem report #1 was resolved",
+                            "The problem was fixed. Admin note: Replaced the probe");
+        }
+
+        @Test
+        void rejectTellsTheReporterWithoutANoteWhenThereIsNone() {
+            givenIncident(incident(1L, IncidentStatus.OPEN, IncidentSeverity.LOW));
+            givenSaveReturnsItsArgument();
+
+            incidentService.rejectIncident(1L, null, adminId);
+
+            verify(notificationService)
+                    .notifyUser(
+                            reporterId,
+                            "Your problem report #1 was rejected",
+                            "An admin checked it and found no real problem.");
+        }
+
+        @Test
+        void aRepeatedResolveSendsNothingAgain() {
+            givenIncident(incident(1L, IncidentStatus.RESOLVED, IncidentSeverity.LOW));
+
+            incidentService.resolveIncident(1L, null, adminId);
+
+            verify(notificationService, never()).notifyUser(any(), any(), any());
+        }
+
+        @Test
+        void anAdminClosingTheirOwnReportGetsNothing() {
+            givenIncident(incident(1L, IncidentStatus.OPEN, IncidentSeverity.LOW));
+            givenSaveReturnsItsArgument();
+
+            incidentService.resolveIncident(1L, null, reporterId);
+
+            verify(notificationService, never()).notifyUser(any(), any(), any());
+        }
+
+        @ParameterizedTest(name = "commit {0} -> sent {1}")
+        @CsvSource({"true, true", "false, false"})
+        void insideATransaction_theMessageWaitsForTheCommit(boolean committed, boolean sent) {
+            givenIncident(incident(1L, IncidentStatus.OPEN, IncidentSeverity.LOW));
+            givenSaveReturnsItsArgument();
+
+            TransactionSynchronizationManager.initSynchronization();
+            try {
+                incidentService.resolveIncident(1L, null, adminId);
+                verify(notificationService, never()).notifyUser(any(), any(), any());
+                // Spring calls afterCommit only after a successful commit; a rollback skips it.
+                if (committed) {
+                    TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCommit());
+                }
+            } finally {
+                TransactionSynchronizationManager.clearSynchronization();
+            }
+
+            verify(notificationService, sent ? times(1) : never()).notifyUser(eq(reporterId), any(), any());
+        }
+
+        @Test
+        void aFailingNotificationDoesNotFailTheResolve() {
+            givenIncident(incident(1L, IncidentStatus.OPEN, IncidentSeverity.LOW));
+            givenSaveReturnsItsArgument();
+            doThrow(new IllegalStateException("SES down"))
+                    .when(notificationService)
+                    .notifyUser(any(), any(), any());
+
+            IncidentResponse response = incidentService.resolveIncident(1L, null, adminId);
+
+            assertThat(response.status())
+                    .as("the resolve is already committed; see IncidentService.notifyReporterAfterCommit")
+                    .isEqualTo(IncidentStatus.RESOLVED);
+        }
+    }
 
     @Nested
     class AuditLog {
