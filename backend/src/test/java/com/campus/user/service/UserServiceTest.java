@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.description;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -20,6 +21,7 @@ import com.campus.user.api.Role;
 import com.campus.user.api.UserSummary;
 import com.campus.user.domain.User;
 import com.campus.user.repository.ActiveAccount;
+import com.campus.user.repository.PasswordResetTokenRepository;
 import com.campus.user.repository.UserRepository;
 import com.campus.user.web.ChangePasswordRequest;
 import com.campus.user.web.LoginResponse;
@@ -27,10 +29,14 @@ import com.campus.user.web.UpdateProfileRequest;
 import com.campus.user.web.UpdateUserSettingsRequest;
 import com.campus.user.web.UserResponse;
 import com.campus.user.web.UserSettingsResponse;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -65,6 +71,14 @@ class UserServiceTest {
     // of changePassword runs as in production, without a database.
     @Spy
     private TransactionTemplate transaction = new TransactionTemplate(mock(PlatformTransactionManager.class));
+
+    // Forgot-password links (#430): a password change ends the user's unused ones.
+    @Mock
+    private PasswordResetTokenRepository resetTokenRepository;
+
+    // A fixed campus clock: "now" is 1 Dec 2026, 10:00 in Bucharest.
+    @Spy
+    private Clock clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneId.of("Europe/Bucharest"));
 
     @InjectMocks
     private UserService userService;
@@ -178,6 +192,24 @@ class UserServiceTest {
         assertThat(answer)
                 .as("the answer must carry a fresh token so this tab stays logged in; see UserService.changePassword")
                 .isSameAs(fresh);
+    }
+
+    // Bug fixed (#430 review): a reset link e-mailed before a password change stayed usable afterwards.
+    @Test
+    void changePasswordEndsTheUsersOpenResetLinks() {
+        User user = studentWithId(1L, "{bcrypt}old-hash");
+        when(currentUser.id()).thenReturn(1L);
+        when(userRepository.findPasswordHashById(1L)).thenReturn(Optional.of("{bcrypt}old-hash"));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("oldPass123", "{bcrypt}old-hash")).thenReturn(true);
+        when(passwordEncoder.encode("newPass123")).thenReturn("{bcrypt}new-hash");
+
+        userService.changePassword(new ChangePasswordRequest("oldPass123", "newPass123"));
+
+        // Locked row first, then the links: the same order as PasswordResetService.resetPassword.
+        InOrder order = inOrder(userRepository, resetTokenRepository);
+        order.verify(userRepository).findByIdForUpdate(1L);
+        order.verify(resetTokenRepository).markUnusedAsUsed(1L, LocalDateTime.now(clock));
     }
 
     // ---- findActiveRoleForTokenVersion: tokens issued before a password change ----------------

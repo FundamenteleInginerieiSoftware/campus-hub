@@ -3,6 +3,7 @@ package com.campus.user.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -246,6 +247,39 @@ class PasswordResetIT {
         assertThat(reset(second, "newPass456").getStatus())
                 .as("the newest link works")
                 .isEqualTo(204);
+    }
+
+    // Bug fixed (#430 review): a link e-mailed before a password change stayed usable afterwards, so
+    // whoever could read that e-mail could still take the account over. UserService.changePassword now
+    // ends every unused link of the user.
+    @Test
+    void passwordChangeEndsAnOpenResetLink() throws Exception {
+        TestUser user = register("oldPass123");
+        String token = requestLink(user);
+        String jwt = login(user, "oldPass123");
+        MockHttpServletResponse change = mockMvc.perform(put("/api/v1/users/me/password")
+                        .header("Authorization", "Bearer " + jwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(new ChangePasswordRequest("oldPass123", "changed123"))))
+                .andReturn()
+                .getResponse();
+        assertThat(change.getStatus())
+                .as("setup: the password change (body: %s)", change.getContentAsString())
+                .isEqualTo(200);
+
+        MockHttpServletResponse reset = reset(token, "attacker123");
+
+        assertThat(reset.getStatus())
+                .as(
+                        "a link from before a password change must be refused (body: %s); see UserService.changePassword (markUnusedAsUsed)",
+                        reset.getContentAsString())
+                .isEqualTo(400);
+        assertThat(codeOf(reset))
+                .as("the same generic code as any dead link; see PasswordResetService.invalidToken")
+                .isEqualTo("INVALID_RESET_TOKEN");
+        assertThat(loginStatus(user, "changed123"))
+                .as("the password chosen in the change stays; see UserService.changePassword")
+                .isEqualTo(200);
     }
 
     @Test

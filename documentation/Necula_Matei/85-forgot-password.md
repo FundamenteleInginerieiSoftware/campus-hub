@@ -15,7 +15,7 @@ Until now a student who forgot the password was stuck: only an admin could help,
 2. **The link is a one-time key:** the server makes a long random code (a secret nobody can guess), puts it in a link and e-mails it. In the database it keeps only a fingerprint of the code (a SHA-256 hash), never the code itself, so someone who reads the table can't use the links.
 3. **Short and single use:** the link works for 30 minutes and only once. Asking again makes the older links useless; only the newest one works.
 4. **The mail leaves only when everything is saved:** if saving fails, no mail goes out, so nobody gets a link that can't work.
-5. **No mail floods:** at most one mail a minute and five an hour per account, and each internet address may ask 5 times in 15 minutes and try 10 resets in 15 minutes.
+5. **No mail floods:** at most one mail a minute and five an hour per account, and each internet address may ask 20 times in 15 minutes (a whole class can share one campus address) and try 10 resets in 15 minutes.
 6. **Set the new password:** the link opens the "Set new password" page. The new password follows the same rules as at register (8 to 72 characters). After the change, every device that was logged in with the old password is logged out (the ticket number from #422 goes up), and the student signs in with the new password.
 7. **On my laptop:** no real e-mail is sent; the link shows up in the backend console (`Password reset link for ... : http://localhost:5173/reset-password?token=...`). On AWS the mail goes through Amazon SES (still in the sandbox, so only to verified addresses).
 
@@ -29,9 +29,10 @@ Until now a student who forgot the password was stuck: only an admin could help,
 
 | File | New / changed | What |
 |---|---|---|
-| `backend/src/main/resources/db/migration/V2026_12_01_0900__user_create_password_reset_tokens.sql` | new | `password_reset_tokens`: `user_id` FK (`ON DELETE CASCADE`), `token_hash VARCHAR(64) UNIQUE`, `expires_at`, `used_at`, `created_at`; index `(user_id, created_at)` |
+| `backend/src/main/resources/db/migration/V2026_11_30_2025__user_create_password_reset_tokens.sql` | new | `password_reset_tokens`: `user_id` FK (`ON DELETE CASCADE`), `token_hash VARCHAR(64) UNIQUE`, `expires_at`, `used_at`, `created_at`; index `(user_id, created_at)` |
 | `backend/src/main/java/com/campus/user/domain/PasswordResetToken.java` | new | Entity; constructor takes `now` + lifetime (whole seconds); `isUsableAt(now)` = not used and `now < expiresAt` |
 | `backend/src/main/java/com/campus/user/repository/PasswordResetTokenRepository.java` | new | `findUserIdByTokenHash` (scalar), `findByTokenHashForUpdate` (`PESSIMISTIC_WRITE`), `countByUserIdAndCreatedAtAfter`, `markUnusedAsUsed` (bulk update) |
+| `backend/src/main/java/com/campus/user/service/UserService.java` | changed | `changePassword` also ends the user's unused reset links (`markUnusedAsUsed`) under its row lock |
 | `backend/src/main/java/com/campus/user/repository/UserRepository.java` | changed | `findByEmailForUpdate` (row lock by lowercase e-mail) |
 | `backend/src/main/java/com/campus/user/service/PasswordResetService.java` | new | `requestReset` and `resetPassword`, `newToken` (32 bytes `SecureRandom`, base64url), `sha256Hex` |
 | `backend/src/main/java/com/campus/user/service/PasswordResetLinkRequested.java` | new | Event with the e-mail and raw token; `toString` hides the token |
@@ -42,7 +43,7 @@ Until now a student who forgot the password was stuck: only an admin could help,
 | `backend/src/main/java/com/campus/user/web/PasswordResetController.java` | new | `POST /api/v1/auth/forgot-password` and `/reset-password`, both 204, Swagger 204/400/429 |
 | `backend/src/main/java/com/campus/user/web/{ForgotPasswordRequest,ResetPasswordRequest}.java` | new | Request records; e-mail trimmed like `RegisterRequest`; new password 8–72 chars + 72-byte `@AssertTrue` like `ChangePasswordRequest`; token `@Size(max = 128)` |
 | `backend/src/main/java/com/campus/config/AuthRateLimitFilter.java`, `AuthRateLimiter.java`, `AuthRateLimitProperties.java` | changed | Two more limited endpoints (`tryPasswordReset`), every attempt counts; register now shares `tryEveryAttempt` |
-| `backend/src/main/resources/application.yml` | changed | `app.public-url: http://localhost:5173`; limits `max-forgot-password-requests: 5`, `max-reset-password-attempts: 10`, `password-reset-window: 15m` |
+| `backend/src/main/resources/application.yml` | changed | `app.public-url: http://localhost:5173`; limits `max-forgot-password-requests: 20`, `max-reset-password-attempts: 10`, `password-reset-window: 15m` |
 | `backend/src/main/resources/application-prod.yml` | changed | `app.public-url: ${APP_PUBLIC_URL:}` |
 | `infra/ssm.tf` | changed | `/campus/APP_PUBLIC_URL` = `https://<CloudFront domain>` (not applied) |
 | `frontend/src/api/passwordReset.ts` | new | `requestPasswordReset(email)`, `resetPassword(token, newPassword)` through `apiFetch` |
@@ -86,16 +87,17 @@ Until now a student who forgot the password was stuck: only an admin could help,
 
 ### How it was tested
 
-Full `./gradlew spotlessApply build` on PostgreSQL 18: **1635 tests, 0 failures** (147 test classes, after merging `main` `0a364cce`), JaCoCo gate, ArchUnit (28) and `DemoFlowIT` (13) green.
+Full `./gradlew spotlessApply build` on PostgreSQL 18: **1637 tests, 0 failures** (147 test classes, after merging `main` `0a364cce`), JaCoCo gate, ArchUnit (28) and `DemoFlowIT` (13) green.
 
 | Test class | Tests | What it proves |
 |---|---|---|
 | `PasswordResetServiceTest` (Mockito, fixed `Clock`) | 21 | Unknown and disabled e-mails save and send nothing; lowercase lookup; hash stored, not the token; 30 min expiry; older links ended before the new one; caps (2nd within 60 s, 6th within an hour); 43-char base64url token; SHA-256 test vector; event `toString` hides the token; unknown/used/expired link refused before BCrypt; BCrypt before any row lock; link expired or used between the two steps refused under the lock; disabled account refused; success raises `token_version` and ends every unused link |
 | `PasswordResetLinkSenderTest` | 4 | Link = public URL + `/reset-password?token=` (trailing slash dropped); empty URL sends nothing; a URL with a path, no scheme, `javascript:` or `user@` stops the startup; a failing mailer never throws |
-| `PasswordResetIT` (real app, PostgreSQL, real BCrypt) | 13 | Same empty `204` for unknown, disabled and known e-mails; the mailed link works once; only the hash in the table, no secrets in the audit rows; expired and unknown links get `INVALID_RESET_TOKEN`; an old JWT gets `401` after a reset; a newer link ends the older one; a 2nd request within a minute sends no mail; a disabled account can't reset; register's password rules apply and a rejected password doesn't use up the link; **two concurrent resets with one link: exactly one `204`** (both held on a row lock until PostgreSQL shows them queued); **the mail leaves only after the commit**, and a rolled-back request sends none |
+| `PasswordResetIT` (real app, PostgreSQL, real BCrypt) | 14 | Same empty `204` for unknown, disabled and known e-mails; the mailed link works once; only the hash in the table, no secrets in the audit rows; expired and unknown links get `INVALID_RESET_TOKEN`; an old JWT gets `401` after a reset; a newer link ends the older one; a 2nd request within a minute sends no mail; a disabled account can't reset; register's password rules apply and a rejected password doesn't use up the link; **two concurrent resets with one link: exactly one `204`** (both held on a row lock until PostgreSQL shows them queued); **the mail leaves only after the commit**, and a rolled-back request sends none; **a password change ends an open link** (`400 INVALID_RESET_TOKEN` afterwards) |
+| `UserServiceTest` (+1) | 33 | `changePasswordEndsTheUsersOpenResetLinks`: the links are ended after the row lock, with the shared `Clock` |
 | `AuthRateLimiterTest` (+1) | 11 | Forgot and reset have their own counts per IP and don't touch login/register |
 | `AuthRateLimitFilterTest` (+2) | 20 | A `204` still counts on forgot/reset; `Retry-After` = 900 s; GET isn't counted |
-| `AuthRateLimitIT` (+2) | 8 | Real filter chain: 6th forgot and 11th reset from one IP get `429 RATE_LIMIT_EXCEEDED` + `Retry-After`; the earlier rate-limit tests stay green |
+| `AuthRateLimitIT` (+2) | 8 | Real filter chain: 21st forgot and 11th reset from one IP get `429 RATE_LIMIT_EXCEEDED` + `Retry-After`; the earlier rate-limit tests stay green |
 
 Frontend: `npm ci && npm run lint && npm run build` clean (the two pages are type-checked by `tsc -b`, not yet routed).
 
@@ -111,8 +113,8 @@ Before the commit, a separate security review (opus `campus-security-reviewer`) 
 | Two resets with one link, reset vs forgot, vs admin disable, vs password change: lock order user → links, fresh re-read under `FOR UPDATE`, bulk update doesn't fight the managed entity | pass | – |
 | Comment said an exception in the after-commit listener would turn the `204` into a `500`; Spring 7 catches and logs it (checked in the spring-tx bytecode) | proved, wrong comment | Comment corrected in `PasswordResetLinkSender`; the catch stays so no ERROR line can quote the link |
 | Audit said "Reset link e-mailed" even when no mail can go out (no `APP_PUBLIC_URL`, SES down) | info | Details now "Reset link created" |
-| A password change (`UserService.changePassword`) or disable → re-enable doesn't end an open reset link | suspected, low | Follow-up: the link still only reaches the owner's inbox; listed in Known limits |
-| 5 forgot requests per 15 min per IP is low behind one campus NAT | suspected, low | Kept as specified ("like register"); can be raised in `application.yml` without code |
+| A password change (`UserService.changePassword`) or disable → re-enable doesn't end an open reset link | suspected, low | **Fixed for the password change** (below); disable → re-enable is Stefania's admin path, left as a known limit |
+| 5 forgot requests per 15 min per IP is low behind one campus NAT | suspected, low | Raised to **20** per 15 min (`application.yml`, `AuthRateLimitProperties`); inboxes stay capped per account (1 a minute, 5 an hour) |
 | Someone who knows an e-mail can ask once a minute and keep ending the owner's newest link (5 an hour) | suspected, low | Kept: "only the newest link works" is the agreed rule; listed in Known limits |
 | Rate-limit paths: trailing slash, case, `;`, `%2F`, GET all miss the controller or are rejected; `X-Forwarded-For` rules unchanged | pass | – |
 | Link base only from `app.public-url`; prod default empty, never localhost; Terraform has no cycle | pass | – |
@@ -123,6 +125,9 @@ Before the commit, a separate security review (opus `campus-security-reviewer`) 
 | Problem | Fix |
 |---|---|
 | A used or expired link still ran BCrypt (~100 ms) before the locked check refused it, so an old link from an inbox cost CPU and answered slower than a made-up one | Bug fixed: step 1 (`findUsableUserIdByTokenHash`) now also filters `used_at IS NULL AND expires_at > now`; the locked re-check stays for the race where the link is used or expires between the two steps (`PasswordResetServiceTest.linkUsedBeforeTheLockIsRefused`, `linkExpiredBeforeTheLockIsRefused`) |
+| A link e-mailed before a password change stayed usable for the rest of its 30 minutes, so whoever could read that e-mail could still set a password after the owner had chosen a new one | Bug fixed: `UserService.changePassword` calls `markUnusedAsUsed` in its transaction, after the user row lock (the lock a reset also takes first); `UserServiceTest.changePasswordEndsTheUsersOpenResetLinks`, `PasswordResetIT.passwordChangeEndsAnOpenResetLink` |
+| 5 forgot requests per 15 min per IP: one student behind a campus NAT could use up the whole class's budget | Raised to 20 per 15 min; the per-account caps (1 a minute, 5 an hour) still stop inbox flooding (`AuthRateLimitIT.blocksTwentyFirstForgotPasswordRequest`) |
+| The migration was dated the next morning (`V2026_12_01_0900`); a teammate migration stamped earlier but merged later would have made Flyway refuse to start on databases that already ran this one | Renamed to the real time of writing (`V2026_11_30_2025`) |
 | `/campus/APP_PUBLIC_URL` can't be in `compute.tf`'s `depends_on` (CloudFront needs the Elastic IP, which needs the server: a cycle) | The app starts without it and sends no reset mail (warning) until the next `campus-deploy`, which re-reads `/campus/*` |
 | The mail must not leave before the commit, but `@TransactionalEventListener` runs on the request thread | SES call is `@Async` on the `campus-ses-` pool, and the listener catches everything, so neither SES latency nor an SES error shows in the `204` |
 
@@ -134,7 +139,7 @@ Before the commit, a separate security review (opus `campus-security-reviewer`) 
 | SES sandbox | On AWS the mail reaches only verified addresses until AWS grants production access |
 | Old rows stay | Used and expired links are never deleted (a few rows per reset); a cleanup job is possible later |
 | First boot of a new server | Until the next `campus-deploy`, `APP_PUBLIC_URL` may be missing and no reset mail is sent (a warning is logged) |
-| A password change or a re-enable doesn't end an open reset link | The link still only reaches the owner's inbox and dies after 30 min; ending it in `changePassword` is a one-line follow-up |
+| Disable → re-enable doesn't end an open reset link | `AdminUserService` is Stefania's; a link sent before a disable works again after a re-enable within its 30 min. (A password change does end it, see Problems) |
 | Link griefing | Anyone who knows an e-mail can ask once a minute (5 an hour) and so keep ending the owner's newest link; the owner can still ask again a minute later |
 | An open live stream survives a reset | Same as for a password change (doc 78): Liviu's stream is checked when it opens and gets 401 on its next reconnect |
 

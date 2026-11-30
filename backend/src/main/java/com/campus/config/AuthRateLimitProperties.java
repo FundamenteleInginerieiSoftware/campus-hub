@@ -43,10 +43,11 @@ public class AuthRateLimitProperties {
     @DurationMin(seconds = 1)
     private Duration registerWindow = Duration.ofMinutes(5);
 
-    // Forgot password (#430), per client IP. Low, because each forgot request may send an e-mail and
-    // nobody needs more than a few; the reset limit leaves room for typos in the new password.
+    // Forgot password (#430), per client IP. 20, not 5 like register: a whole class behind one campus NAT
+    // shares this count. Inboxes are protected per account anyway (PasswordResetService: 1 mail a minute,
+    // 5 an hour); the reset limit leaves room for typos in the new password.
     @Min(1)
-    private int maxForgotPasswordRequests = 5;
+    private int maxForgotPasswordRequests = 20;
 
     @Min(1)
     private int maxResetPasswordAttempts = 10;

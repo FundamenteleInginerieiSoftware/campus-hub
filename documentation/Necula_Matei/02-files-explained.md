@@ -611,18 +611,19 @@ Result: `./gradlew build` → BUILD SUCCESSFUL, 32 tests (6 after #13, +2 for us
 
 | File | What it does |
 |---|---|
-| `backend/src/main/resources/db/migration/V2026_12_01_0900__user_create_password_reset_tokens.sql` | Table `password_reset_tokens`: the SHA-256 of each e-mailed reset token (never the token), its user, expiry, `used_at`; index `(user_id, created_at)`. |
+| `backend/src/main/resources/db/migration/V2026_11_30_2025__user_create_password_reset_tokens.sql` | Table `password_reset_tokens`: the SHA-256 of each e-mailed reset token (never the token), its user, expiry, `used_at`; index `(user_id, created_at)`. |
 | `backend/src/main/java/com/campus/user/domain/PasswordResetToken.java` | Entity of one reset link; `isUsableAt(now)` = not used and not expired. |
 | `backend/src/main/java/com/campus/user/repository/PasswordResetTokenRepository.java` | Usable-link lookup before BCrypt, locked re-read, per-account counts, "end every unused link of this user". |
 | `backend/src/main/java/com/campus/user/service/PasswordResetService.java` | `requestReset` (always quiet, caps, new token, event, audit) and `resetPassword` (BCrypt first, then a short locked transaction that sets the password and raises `token_version`). |
 | `backend/src/main/java/com/campus/user/service/PasswordResetLinkRequested.java` | Event carrying the e-mail and raw token to the after-commit sender; `toString` hides the token. |
 | `backend/src/main/java/com/campus/user/service/PasswordResetLinkSender.java` | After the commit, builds `<app.public-url>/reset-password?token=...` (base URL only from config, checked at startup) and hands it to the mailer; never throws. |
 | `backend/src/main/java/com/campus/user/service/PasswordResetMailer.java` | Interface of the reset mail, separate from Liviu's `NotificationService` on purpose. |
+| `backend/src/main/java/com/campus/user/service/UserService.java` (changed) | A password change also ends the user's unused reset links. |
 | `backend/src/main/java/com/campus/user/service/LoggingPasswordResetMailer.java` | Dev and tests (`!prod`): writes the link to the log. |
 | `backend/src/main/java/com/campus/user/service/SesPasswordResetMailer.java` | Prod: sends the link with Amazon SES from `MAIL_FROM` on the `campus-ses-` pool; never logs the link. |
 | `backend/src/main/java/com/campus/user/web/PasswordResetController.java` | `POST /api/v1/auth/forgot-password` and `/reset-password`, both `204`. |
 | `backend/src/main/java/com/campus/user/web/ForgotPasswordRequest.java`, `ResetPasswordRequest.java` | Request bodies: trimmed e-mail; token + new password with the register rules (8–72 characters, 72 UTF-8 bytes). |
-| `backend/src/main/java/com/campus/config/AuthRateLimitFilter.java`, `AuthRateLimiter.java`, `AuthRateLimitProperties.java` (changed) | Also limit forgot (5 / 15 min) and reset (10 / 15 min) per client IP, every attempt counted. |
+| `backend/src/main/java/com/campus/config/AuthRateLimitFilter.java`, `AuthRateLimiter.java`, `AuthRateLimitProperties.java` (changed) | Also limit forgot (20 / 15 min) and reset (10 / 15 min) per client IP, every attempt counted. |
 | `backend/src/main/resources/application.yml`, `application-prod.yml` (changed) | `app.public-url` (local `http://localhost:5173`, prod `APP_PUBLIC_URL`) and the two new limits. |
 | `infra/ssm.tf` (changed) | SSM `/campus/APP_PUBLIC_URL` = the CloudFront address, read into the container like every `/campus/*` parameter. |
 | `frontend/src/api/passwordReset.ts` | `requestPasswordReset(email)` and `resetPassword(token, newPassword)` through `apiFetch`. |

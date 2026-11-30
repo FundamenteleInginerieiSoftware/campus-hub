@@ -5,7 +5,7 @@ import { apiFetch } from './client.ts'
 
 /**
  * POST /api/v1/auth/forgot-password: always 204, whether the e-mail has an account or not, so the page
- * must show the same text either way. 429 RATE_LIMIT_EXCEEDED after 5 requests in 15 minutes.
+ * must show the same text either way. 429 RATE_LIMIT_EXCEEDED after 20 requests in 15 minutes.
  */
 export function requestPasswordReset(email: string): Promise<void> {
   return apiFetch<void>('/api/v1/auth/forgot-password', {

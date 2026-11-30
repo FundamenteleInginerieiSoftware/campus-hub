@@ -24,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The rate limit through the real filter chain (SecurityConfig adds AuthRateLimitFilter), with the
  * real limits of application.yml: 10 failed logins and 60 logins in all per minute (the same for
- * password changes, counted apart), 5 registrations per 5 minutes, 5 forgot-password requests and
+ * password changes, counted apart), 5 registrations per 5 minutes, 20 forgot-password requests and
  * 10 reset-password attempts per 15 minutes.
  *
  * <p>Bug fixed: a {@code @TestPropertySource} here made Spring build a second application context
@@ -211,19 +211,19 @@ class AuthRateLimitIT {
                 .isEqualTo("INVALID_CREDENTIALS");
     }
 
-    // Forgot password (#430): the real limit is 5 per 15 minutes per IP. An unknown e-mail still
-    // answers 204 (no enumeration), so the 6th is the first refusal.
+    // Forgot password (#430): the real limit is 20 per 15 minutes per IP. An unknown e-mail still
+    // answers 204 (no enumeration), so the 21st is the first refusal.
     @Test
-    void blocksSixthForgotPasswordRequest() throws Exception {
+    void blocksTwentyFirstForgotPasswordRequest() throws Exception {
         String ip = "198.51.100.60";
         String body = """
                 {"email": "nobody-rate@campus.test"}
                 """;
-        for (int attempt = 1; attempt <= 5; attempt++) {
+        for (int attempt = 1; attempt <= 20; attempt++) {
             MockHttpServletResponse response = postJson("/api/v1/auth/forgot-password", ip, body);
             assertThat(response.getStatus())
                     .as(
-                            "forgot-password %d of 5 must reach PasswordResetController and get 204; see AuthRateLimitFilter; body: %s",
+                            "forgot-password %d of 20 must reach PasswordResetController and get 204; see AuthRateLimitFilter; body: %s",
                             attempt, response.getContentAsString())
                     .isEqualTo(204);
         }
