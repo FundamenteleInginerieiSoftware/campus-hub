@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-11-30
-**Branch / PR:** `docs/w10-ops-results` (#PR), docs only, no code change
+**Branch / PR:** `docs/w10-ops-results` (#437), docs only, no code change
 **See also:** `docs/runbook.md` (§3 resume, §5 restore drill), `72-auth-rate-limiting.md`, `75-graceful-shutdown-timeout.md`, `76-demo-data-script.md`, `80-origin-verify-header.md`, `81-deploy-role-ecr-batchgetimage.md`
 
 ---
