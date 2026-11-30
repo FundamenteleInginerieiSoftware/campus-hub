@@ -1,22 +1,10 @@
 import { Anchor, Button, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
-import { register } from '../api/auth.ts'
+import { passwordProblem, register } from '../api/auth.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import AuthLayout from '../components/AuthLayout.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
-
-// Same limits as the backend (api-contract §3): BCrypt reads at most 72 bytes, and letters like "ș"
-// take 2 bytes, so the byte count is checked too. The backend checks again; this only saves a round trip.
-function passwordProblem(password: string): string | null {
-  if (password.length < 8) {
-    return 'At least 8 characters.'
-  }
-  if (new TextEncoder().encode(password).length > 72) {
-    return 'Too long: at most 72 bytes (letters like "ș" count as 2).'
-  }
-  return null
-}
 
 export default function RegisterPage() {
   const { user, login } = useAuth()

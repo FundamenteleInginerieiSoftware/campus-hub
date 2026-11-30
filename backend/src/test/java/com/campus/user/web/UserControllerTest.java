@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.campus.common.error.BadRequestException;
@@ -72,6 +73,86 @@ class UserControllerTest {
                         .asString())
                 .as("the 401 is our ProblemDetail JSON with a code; see SecurityErrorHandler")
                 .isEqualTo("UNAUTHORIZED");
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void settingsReturnsTheStoredFlag() throws Exception {
+        when(userService.mySettings()).thenReturn(new UserSettingsResponse(true));
+
+        MockHttpServletResponse response = mockMvc.perform(
+                        get("/api/v1/users/me/settings").with(jwt()))
+                .andReturn()
+                .getResponse();
+
+        assertThat(response.getStatus())
+                .as(
+                        "GET /users/me/settings with a token answers 200 (body: %s); see UserController.settings",
+                        response.getContentAsString())
+                .isEqualTo(200);
+        assertThat(response.getContentAsString())
+                .as("body is {\"emailNotifications\":true}; see UserSettingsResponse")
+                .isEqualTo("{\"emailNotifications\":true}");
+    }
+
+    @Test
+    void settingsWithoutATokenIs401() throws Exception {
+        MockHttpServletResponse response =
+                mockMvc.perform(get("/api/v1/users/me/settings")).andReturn().getResponse();
+        MockHttpServletResponse patched = mockMvc.perform(patch("/api/v1/users/me/settings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"emailNotifications\": false}"))
+                .andReturn()
+                .getResponse();
+
+        assertThat(response.getStatus())
+                .as("GET /users/me/settings without a token answers 401; see SecurityConfig.apiChain")
+                .isEqualTo(401);
+        assertThat(patched.getStatus())
+                .as("PATCH /users/me/settings without a token answers 401; see SecurityConfig.apiChain")
+                .isEqualTo(401);
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void patchingSettingsReturns200WithTheNewValue() throws Exception {
+        when(userService.updateMySettings(new UpdateUserSettingsRequest(false)))
+                .thenReturn(new UserSettingsResponse(false));
+
+        MockHttpServletResponse response = mockMvc.perform(patch("/api/v1/users/me/settings")
+                        .with(jwt())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"emailNotifications\": false}"))
+                .andReturn()
+                .getResponse();
+
+        assertThat(response.getStatus())
+                .as(
+                        "PATCH /users/me/settings answers 200 (body: %s); see UserController.updateSettings",
+                        response.getContentAsString())
+                .isEqualTo(200);
+        assertThat(response.getContentAsString())
+                .as("PATCH answers with the new settings; see UserController.updateSettings")
+                .isEqualTo("{\"emailNotifications\":false}");
+    }
+
+    @Test
+    void patchingSettingsWithoutTheFieldIs400ValidationFailed() throws Exception {
+        MockHttpServletResponse response = mockMvc.perform(patch("/api/v1/users/me/settings")
+                        .with(jwt())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"emailNotifications\": null}"))
+                .andReturn()
+                .getResponse();
+
+        assertThat(response.getStatus())
+                .as(
+                        "null emailNotifications must be 400 (body: %s); see UpdateUserSettingsRequest",
+                        response.getContentAsString())
+                .isEqualTo(400);
+        assertThat(codeOf(response))
+                .as("the 400 carries VALIDATION_FAILED; see GlobalExceptionHandler.handleValidation")
+                .isEqualTo("VALIDATION_FAILED");
         verifyNoInteractions(userService);
     }
 

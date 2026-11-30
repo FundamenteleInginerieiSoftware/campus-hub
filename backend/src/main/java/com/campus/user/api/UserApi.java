@@ -26,4 +26,11 @@ public interface UserApi {
      * counts at once instead of after the token expires (up to 8 h).
      */
     Optional<Role> findActiveRole(Long id);
+
+    /**
+     * {@code true} if this user wants e-mails (the default). {@code false} if they switched e-mails
+     * off, or if the user no longer exists (nobody to write to). Matei's {@code SesNotificationService}
+     * asks before every e-mail; live notifications in the browser are sent either way.
+     */
+    boolean wantsEmailNotifications(Long id);
 }

@@ -67,6 +67,12 @@ public class SesNotificationService implements NotificationService {
             // LoggingNotificationService and the API contract timestamp format.
             LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
             liveStreams.send(userId, LiveEvent.notification(subject, body, now));
+            // #408: a user who switched e-mails off still got the live push above, but no mail. A deleted
+            // user also answers false: nobody to write to. Only prod honours this; Liviu's dev logger always logs.
+            if (!userApi.wantsEmailNotifications(userId)) {
+                log.debug("E-mail skipped, user opted out or is gone: userId={}, subject={}", userId, subject);
+                return;
+            }
             // Bug fixed (#148): this lookup used to be outside the try, so an unknown user (e.g. deleted
             // meanwhile) threw out of notifyUser. Now it is one more failed e-mail, logged below.
             // UserApi.getById opens its own read-only transaction, so it also works on the background thread.
