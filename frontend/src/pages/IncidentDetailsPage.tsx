@@ -296,7 +296,12 @@ function IncidentDetails({ id }: { id: string | undefined }) {
                     reporterName
                   )}
                 </Row>
-                <Row label="Booking">{incident.reservationId !== null ? `#${incident.reservationId}` : '–'}</Row>
+                {/* #394: filled when the problem was reported during a check-out (by its student, or by an admin). */}
+                <Row label="Booking">
+                  {incident.reservationId !== null
+                    ? `Reported during booking #${incident.reservationId}`
+                    : 'Not reported during a check-out'}
+                </Row>
                 <Row label="Equipment use">
                   {open
                     ? incident.status === 'IN_REPAIR' || takesOutOfUseAtOnce(incident.severity)

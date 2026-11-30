@@ -15,6 +15,8 @@ import com.campus.incident.repository.IncidentReportRepository;
 import com.campus.incident.web.CreateIncidentRequest;
 import com.campus.incident.web.IncidentResponse;
 import com.campus.notification.api.NotificationService;
+import com.campus.reservation.api.ReservationApi;
+import com.campus.reservation.api.ReservationSummary;
 import com.campus.storage.api.StorageService;
 import java.io.InputStream;
 import java.time.Clock;
@@ -52,6 +54,7 @@ public class IncidentService {
 
     private final IncidentReportRepository incidentReportRepository;
     private final CatalogApi catalogApi;
+    private final ReservationApi reservationApi;
     private final ApplicationEventPublisher eventPublisher;
     private final AuditService auditService;
     private final StorageService storageService;
@@ -61,6 +64,7 @@ public class IncidentService {
     public IncidentService(
             IncidentReportRepository incidentReportRepository,
             CatalogApi catalogApi,
+            ReservationApi reservationApi,
             ApplicationEventPublisher eventPublisher,
             AuditService auditService,
             StorageService storageService,
@@ -68,6 +72,7 @@ public class IncidentService {
             Clock clock) {
         this.incidentReportRepository = incidentReportRepository;
         this.catalogApi = catalogApi;
+        this.reservationApi = reservationApi;
         this.eventPublisher = eventPublisher;
         this.auditService = auditService;
         this.storageService = storageService;
@@ -114,8 +119,9 @@ public class IncidentService {
             lockAndRefuseRetired(request.assetId());
         }
 
+        Long reservationId = currentCheckoutToLink(request.assetId(), reporterId, reporterIsAdmin);
         IncidentReport report = new IncidentReport(
-                request.assetId(), null, reporterId, request.description(), request.severity(), null, now());
+                request.assetId(), reservationId, reporterId, request.description(), request.severity(), null, now());
         IncidentReport saved = incidentReportRepository.save(report);
         audit(reporterId, "INCIDENT_REPORTED", saved, saved.getSeverity().name());
 
@@ -340,6 +346,25 @@ public class IncidentService {
                 }
             }
         });
+    }
+
+    /**
+     * #394: the frozen column {@code incident_reports.reservation_id} was always null. Now a report is linked to
+     * the booking during which the problem was found: Calin's {@code ReservationApi.findCurrentCheckout} gives
+     * the CHECKED_OUT or OVERDUE booking on the asset, if any.
+     *
+     * <p>Linked when the student who has the item reports it, or when an admin reports it (e.g. from the
+     * reservations desk, Matei's #415, while the student is returning it). Not linked when a student reports
+     * an item someone else has checked out: the incident's {@code reservationId} would then tell them about
+     * another student's booking. Called after the asset row lock above, so the check-out can't be returned
+     * halfway through the report by a concurrent request on the same asset.
+     */
+    private Long currentCheckoutToLink(Long assetId, Long reporterId, boolean reporterIsAdmin) {
+        return reservationApi
+                .findCurrentCheckout(assetId)
+                .filter(checkout -> reporterIsAdmin || checkout.userId().equals(reporterId))
+                .map(ReservationSummary::id)
+                .orElse(null);
     }
 
     /**
