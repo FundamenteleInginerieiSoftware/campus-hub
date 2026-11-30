@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-11-30
-**Branch / PR:** `fix/infra-deploy-ecr-batchgetimage` (#PR)
+**Branch / PR:** `fix/infra-deploy-ecr-batchgetimage` (#434)
 **See also:** `59-deploy-workflow.md` (the deploy role and `deploy.yml`), `54-terraform-deploy.md` (ECR repo and server)
 
 ---

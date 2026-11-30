@@ -51,12 +51,12 @@
 | Sid | Actions | Resource | Why |
 |---|---|---|---|
 | `EcrLogin` | `ecr:GetAuthorizationToken` | `*` (AWS allows nothing else) | `docker login` to ECR |
-| `EcrPush` | `BatchCheckLayerAvailability`, `InitiateLayerUpload`, `UploadLayerPart`, `CompleteLayerUpload`, `PutImage`, `DescribeImages`, `BatchGetImage` | repo `campus-hub` only | Push; `DescribeImages` skips the build when the commit's image already exists (tags are immutable); `BatchGetImage` is needed because the runner's newer Docker checks the pushed manifest by digest (`81-deploy-role-ecr-batchgetimage.md`, #PR) |
+| `EcrPush` | `BatchCheckLayerAvailability`, `InitiateLayerUpload`, `UploadLayerPart`, `CompleteLayerUpload`, `PutImage`, `DescribeImages`, `BatchGetImage` | repo `campus-hub` only | Push; `DescribeImages` skips the build when the commit's image already exists (tags are immutable); `BatchGetImage` is needed because the runner's newer Docker checks the pushed manifest by digest (`81-deploy-role-ecr-batchgetimage.md`, #434) |
 | `FindServer` | `ec2:DescribeInstances` | `*` (no resource-level support) | Skip when the server is stopped |
 | `RunDeployScript` | `ssm:SendCommand` | document `AWS-RunShellScript` + our instance ARN | Run `campus-deploy <sha>` on our server only |
 | `ReadDeployResult` | `ssm:GetCommandInvocation` | `*` (no resource-level support) | Wait for the script and print its output |
 
-Checked with the IAM policy simulator: allowed for our server, `ecr:BatchGetImage` and `ecr:DescribeImages` on our repo (BatchGetImage was `implicitDeny` before #PR), the shell document and our repo; denied for another instance, another document, another repo, `ecr:BatchDeleteImage`, `ssm:GetParameter` on `/campus/*`, `ec2:StopInstances`.
+Checked with the IAM policy simulator: allowed for our server, `ecr:BatchGetImage` and `ecr:DescribeImages` on our repo (BatchGetImage was `implicitDeny` before #434), the shell document and our repo; denied for another instance, another document, another repo, `ecr:BatchDeleteImage`, `ssm:GetParameter` on `/campus/*`, `ec2:StopInstances`.
 Accepted risk: `SendCommand` runs as root on the server, so a run on `main` could read the server's secrets. That is why the trust is limited to `main` (reviewed code only).
 
 ### The workflow, step by step
