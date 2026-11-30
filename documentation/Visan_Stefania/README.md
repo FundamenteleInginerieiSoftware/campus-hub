@@ -39,6 +39,7 @@ Every document has two parts:
 | 17 | [`17-has-photo-and-manual-maintenance.md`](./17-has-photo-and-manual-maintenance.md) | `hasPhoto` instead of `photoKey`, manual maintenance decision | #412 (Closes #269, points 3 and 5) | API change + `photoVersion` in the photo panel, why manual maintenance cannot happen today, new `docs/modules/incident.md` |
 | 18 | [`18-change-password-ui.md`](./18-change-password-ui.md) | Change password window | #413 (Closes #380) | key button in the side menu, `ChangePasswordModal`, why a wrong current password must be 400 and not 401, shared `passwordProblem`, 3 new error texts |
 | 19 | [`19-phone-photos-and-bulk-catalog-read.md`](./19-phone-photos-and-bulk-catalog-read.md) | Phone photos and one catalog query | #419 (Closes #396) | `shrinkPhoto` with a canvas, EXIF orientation, why two buttons instead of `capture`, 5 MB checked after shrinking, `findAssetsByIds` in `ReliabilityService` |
+| 20 | [`20-notify-reporter.md`](./20-notify-reporter.md) | The reporter hears how the report ended | #420 (Closes #395) | `notifyUser` after commit, why not before, own report skipped, failure only logged, e-mail opt-out from #416 |
 
 ---
 
