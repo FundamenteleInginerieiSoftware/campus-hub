@@ -112,7 +112,11 @@ async function toApiError(response: Response, token: string | null): Promise<Api
   const problem = await response.json().catch(() => null)
   // An expired or invalid token: forget it and send the user back to the login page.
   // Login itself also answers 401 (wrong password), but then no token was sent, so we skip this.
-  if (response.status === 401 && token) {
+  //
+  // Bug fixed: a request sent with the old token just before a password change (#422) comes back 401 after
+  // changePassword has already saved the new one. Clearing then would throw the fresh token away and log the
+  // user out. Only a 401 for the token we still hold logs out; an old token's 401 just fails that request.
+  if (response.status === 401 && token && tokenStorage.get() === token) {
     tokenStorage.clear()
     onUnauthorized()
   }

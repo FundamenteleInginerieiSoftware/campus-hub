@@ -110,6 +110,7 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 | W9 | ~~#396 phone photos~~ (✅ #419, shrunk to 1600 px JPEG before upload, **Take photo** / **Choose file**, `PhotoPicker`) · ~~#396 (b) one `findAssetsByIds` in `ReliabilityService`~~ (✅, missing asset → warning in the log) | – |
 | W9 | ~~#395 notify the reporter on resolve / reject~~ (✅ #420, after commit, through `NotificationService`, not for an admin's own report) · #394 link a report to the current check-out | – |
 | W9 | ~~#392 query string lost on the login redirect~~ (✅ #421, `RequireAuth` keeps `pathname + search`) | – |
+| W9 | ~~Frontend for Matei's #422 (old tokens rejected after a password change)~~ (✅ #425, `changePassword` saves the new token, 204 still accepted; `apiFetch` clears only the token it sent) | – |
 | W9 | Full flow locally and on AWS · responsive layout · give Matei the prod build command and output folder | Matei's deploy |
 | W10–W12 | Coverage ≥ 70% (`incident.service`, user admin) · **manual E2E checklist** · final use case + incident state diagrams · **Observer doc** · **user manual** with screenshots · **demo script** + 2 rehearsals + video backup (you lead the demo) | – |
 
