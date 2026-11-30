@@ -70,6 +70,8 @@ Checks that run **before** the rules above (the token checks only when a token i
 | `POST /api/v1/auth/login` | public | `{"email","password"}` | `200` + `LoginResponse` |
 | `GET /api/v1/users/me` | logged in | – | `200` + `UserResponse` of the token's user (`401 UNAUTHORIZED` without a token, or if the account was disabled or deleted: the token check runs before the controller since #128) |
 | `PUT /api/v1/users/me/password` | logged in | `{"currentPassword","newPassword"}` | `204` No Content (+ audit row `USER_PASSWORD_CHANGED`, entity `USER`). Wrong current password → `400 INVALID_CURRENT_PASSWORD` (400, not 401: the frontend logs out on any 401); same password → `409 PASSWORD_UNCHANGED`; invalid new password (not 8–72 chars or > 72 UTF-8 bytes) → `400 VALIDATION_FAILED` |
+| `GET /api/v1/users/me/settings` | logged in | – | `200 {"emailNotifications": true}` (default `true`). `401 UNAUTHORIZED` without a token |
+| `PATCH /api/v1/users/me/settings` | logged in | `{"emailNotifications": false}` | `200 {"emailNotifications": false}`. Field missing or `null` → `400 VALIDATION_FAILED`; not a boolean (e.g. `"yes"`) → `400 MALFORMED_REQUEST`. Audit row `USER_SETTINGS_CHANGED` (entity `USER`, details `emailNotifications=false`) only when the value really changes. Only prod (SES) honours it: with `false` no e-mail is sent, live toasts still arrive; locally the value is stored but Liviu's logger ignores it |
 
 ```json
 // LoginResponse
