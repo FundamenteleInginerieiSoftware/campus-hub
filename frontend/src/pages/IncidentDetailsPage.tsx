@@ -4,7 +4,6 @@ import {
   Badge,
   Button,
   Center,
-  FileInput,
   Grid,
   Group,
   Image,
@@ -16,7 +15,7 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core'
-import { IconArrowLeft, IconCheck, IconFlag, IconPhoto, IconTool, IconUpload, IconX } from '@tabler/icons-react'
+import { IconArrowLeft, IconCheck, IconFlag, IconTool, IconUpload, IconX } from '@tabler/icons-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { fetchAdminUser, type AdminUser } from '../api/adminUsers.ts'
@@ -25,7 +24,6 @@ import {
   fetchIncidentPhoto,
   formatCampusDateTime,
   photoProblem,
-  PHOTO_TYPES,
   severityColor,
   SEVERITIES,
   startRepair,
@@ -38,6 +36,7 @@ import {
 import { fetchAssetSummary, type AssetSummary } from '../api/reservations.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import CloseIncidentModal from '../components/CloseIncidentModal.tsx'
+import PhotoPicker from '../components/PhotoPicker.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 
@@ -483,19 +482,12 @@ function PhotoPanel({
       {canChange && (
         <Stack gap="xs" mt="sm">
           <ErrorAlert error={uploadError} />
-          <FileInput
-            aria-label={hasPhoto ? 'Replace the photo' : 'Add a photo'}
-            placeholder={
-              hasPhoto
-                ? 'Replace the photo (JPEG, PNG or WebP, max 5 MB)'
-                : 'Pick a photo (JPEG, PNG or WebP, max 5 MB)'
-            }
-            accept={PHOTO_TYPES.join(',')}
-            leftSection={<IconPhoto size={16} />}
+          <PhotoPicker
+            label={hasPhoto ? 'Replace the photo' : 'Add a photo'}
             value={file}
             onChange={setFile}
             error={problem}
-            clearable
+            disabled={uploading}
           />
           <Button
             leftSection={<IconUpload size={16} />}

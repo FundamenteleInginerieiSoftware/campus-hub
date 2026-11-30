@@ -1,10 +1,9 @@
-import { Alert, Button, FileInput, Group, Modal, Select, Stack, Text, Textarea } from '@mantine/core'
+import { Alert, Button, Group, Modal, Select, Stack, Text, Textarea } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { IconCheck, IconPhoto } from '@tabler/icons-react'
+import { IconCheck } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import {
   MAX_DESCRIPTION_LENGTH,
-  PHOTO_TYPES,
   photoProblem,
   SEVERITIES,
   takesOutOfUseAtOnce,
@@ -16,6 +15,7 @@ import {
 } from '../api/incidents.ts'
 import { fetchAssetSummary, type AssetSummary } from '../api/reservations.ts'
 import ErrorAlert from './ErrorAlert.tsx'
+import PhotoPicker from './PhotoPicker.tsx'
 
 // Mounted only while open ({open && <ReportIncidentModal />}), so every opening starts with an empty form.
 type Props = {
@@ -209,16 +209,7 @@ export default function ReportIncidentModal({ onClose, onReported, initialAssetI
           error={touched && severity === null ? 'Pick a severity' : null}
         />
 
-        <FileInput
-          label="Photo (optional)"
-          placeholder="JPEG, PNG or WebP, max 5 MB"
-          accept={PHOTO_TYPES.join(',')}
-          clearable
-          leftSection={<IconPhoto size={16} />}
-          value={photo}
-          onChange={setPhoto}
-          error={photoError}
-        />
+        <PhotoPicker label="Photo (optional)" value={photo} onChange={setPhoto} error={photoError} disabled={submitting} />
 
         <Text size="sm" c="dimmed">
           {severity === null
