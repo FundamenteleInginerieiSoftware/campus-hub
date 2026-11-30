@@ -5,8 +5,8 @@
 
 One story, two browsers, every module on screen: a student books, the equipment breaks while another booking is coming up, the engine moves that booking by itself, the student is told, and the admin can see what happened and why.
 
-> **Depends on PRs that are not on `main` yet** (29–30 Nov). Re-check before each rehearsal and drop or adapt the step if its PR did not land:
-> desk **Report damage** (#415, Matei) · reporter notified on resolve (#420, Stefania) · report linked to the check-out (#394, Stefania) · phone photo shrink + **Take photo** (#419, Stefania) · My reservations refreshing by itself on a notification (#398, Calin). Until #398 lands, the student presses **F5** in step 6.
+> **On `main` since 30 Nov:** desk **Report damage** (#415, Matei) · reporter notified on resolve (#420) · report linked to the check-out (#426, Closes #394) · phone photo shrink + **Take photo** (#419) · tab stays logged in after a password change (#425).
+> **Still open (re-check before each rehearsal):** My reservations refreshing by itself on a notification (#398, Calin). Until it lands, the student presses **F5** in step 6.
 
 ---
 
