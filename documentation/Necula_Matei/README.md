@@ -107,6 +107,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 79 | [79-email-notification-settings.md](79-email-notification-settings.md) | Per-user e-mail opt-out: `users.email_notifications`, `GET`/`PATCH /api/v1/users/me/settings`, `UserApi.wantsEmailNotifications`, `SesNotificationService` skips the mail but still pushes live | #408 |
 | 80 | [80-origin-verify-header.md](80-origin-verify-header.md) | Secret `X-Origin-Verify` header from our CloudFront distribution (`random_password` → SSM `/campus/ORIGIN_VERIFY_SECRET` → `cdn.tf` `custom_header` → `ORIGIN_VERIFY_SECRET`); `AuthRateLimitFilter` trusts `X-Forwarded-For` only when it matches (constant-time) | #417 |
 | 81 | [81-deploy-role-ecr-batchgetimage.md](81-deploy-role-ecr-batchgetimage.md) | Deploy role gets `ecr:BatchGetImage` on the `campus-hub` repo: the runner's newer Docker checks the pushed manifest by digest, ECR answered 403, no image after 22 Nov reached AWS; first live `deploy.yml` run green | #434 |
+| 86 | [86-w10-ops-results.md](86-w10-ops-results.md) | W10 checks on AWS (30 Nov): load smoke test, 429 and origin-header checks, graceful stop, RDS restore drill, cost check, demo data; runbook §5 fixed | #PR |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals

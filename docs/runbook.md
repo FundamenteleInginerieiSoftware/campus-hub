@@ -65,6 +65,8 @@ aws ec2 wait instance-running --region eu-central-1 --instance-ids "$INSTANCE_ID
 curl -fsS "$APP_URL/actuator/health" && echo
 ```
 
+**429 checks and logins:** the login limiter counts per client IP, not per e-mail. After the 429 checks (doc 72/80), wait 60 s before logging in from the same IP, or a demo login still gets 429.
+
 If new commits landed on `main` while AWS was paused, deploy the latest `main` immediately:
 
 ```bash
@@ -134,7 +136,7 @@ curl -fsS "$APP_URL/actuator/health" && echo
 
 ## 5. RDS Daily Snapshot Restore Drill (W10)
 
-`infra/rds.tf` keeps `backup_retention_period = 1` (one daily automated snapshot). Run this **non-destructive** drill into a temporary instance so the live `campus-hub` database is untouched:
+`infra/rds.tf` keeps `backup_retention_period = 1` (one daily automated snapshot). Run this **non-destructive** drill into a temporary instance so the live `campus-hub` database is untouched. The restore takes about 7 minutes (the instance goes through `creating`, then `backing-up`, before `available`; 428 s on 30 Nov).
 
 ```bash
 # 1. Find the latest automated snapshot
@@ -163,18 +165,17 @@ DRILL_HOST=$(aws rds describe-db-instances --region eu-central-1 \
 echo "Drill endpoint: $DRILL_HOST"
 ```
 
-Verify data integrity from an EC2 SSM shell (`aws ssm start-session --target "$INSTANCE_ID"`):
+Verify data integrity from the EC2 server. `$DRILL_HOST` is **not** set inside an SSM shell (a variable of your laptop's shell is empty on the server), so print the endpoint above and paste it into the command, or send the command non-interactively with the host written in:
 
 ```bash
-# Inside the SSM shell on EC2 (reads DB_PASSWORD from /etc/campus.env; never echo the password)
-sudo bash -c '
-  source /etc/campus.env
-  docker run --rm -e PGPASSWORD="$DB_PASSWORD" postgres:18 \
-    psql "host='"$DRILL_HOST"' port=5432 dbname=campus user=campus sslmode=require" \
-    -c "SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 5;" \
-    -c "SELECT count(*) AS users FROM users; SELECT count(*) AS assets FROM assets; SELECT count(*) AS reservations FROM reservations;"
-'
+# On your laptop: run it on the server without a shell; the host is inlined, DB_PASSWORD never leaves the server
+aws ssm send-command --region eu-central-1 --instance-ids "$INSTANCE_ID" \
+  --document-name AWS-RunShellScript \
+  --parameters commands="set -a; source /etc/campus.env; set +a; docker run --rm -e PGPASSWORD=\"\$DB_PASSWORD\" postgres:18 psql \"host=$DRILL_HOST port=5432 dbname=campus user=campus sslmode=require\" -c \"SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 5;\" -c \"SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM assets) AS assets, (SELECT count(*) FROM reservations) AS reservations;\""
+# then read the output with: aws ssm get-command-invocation --command-id <id from above> --instance-id "$INSTANCE_ID"
 ```
+
+Notes: `set -a; source /etc/campus.env; set +a` exports `DB_PASSWORD` (a plain `source` leaves it unexported, so `docker run -e` gets nothing); never echo it. The first run pulls `postgres:18` (10 to 20 s). The counts are the snapshot's, not today's: a snapshot older than the demo data shows `assets 0`.
 
 **Always delete the temporary drill instance immediately afterward** so it stops billing:
 
@@ -182,6 +183,9 @@ sudo bash -c '
 aws rds delete-db-instance --region eu-central-1 \
   --db-instance-identifier campus-hub-restore-drill \
   --skip-final-snapshot
+
+aws rds wait db-instance-deleted --region eu-central-1 \
+  --db-instance-identifier campus-hub-restore-drill
 ```
 
 ---
