@@ -18,11 +18,13 @@ import { useEffect, useRef, useState } from 'react'
 import { fetchAdminUser, type AdminUser } from '../api/adminUsers.ts'
 import { errorMessage } from '../api/errorMessages.ts'
 import { checkOutReservation, returnReservation, searchReservations } from '../api/reservationDesk.ts'
+import { takesOutOfUseAtOnce, type Incident } from '../api/incidents.ts'
 import type { VerifiedStudent } from '../api/pickupPass.ts'
 import { fetchAssetSummary, type AssetSummary, type Reservation, type ReservationStatus } from '../api/reservations.ts'
 import type { PageResponse } from '../api/types.ts'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
+import ReportIncidentModal from '../components/ReportIncidentModal.tsx'
 import PagedTable, { type Column } from '../components/PagedTable.tsx'
 import { VerifiedMark, VerifyStudentDialog } from './ReservationsDeskParts.tsx'
 
@@ -86,6 +88,8 @@ export default function ReservationsDeskPage() {
   const [busyId, setBusyId] = useState<number | null>(null)
   const [actionError, setActionError] = useState<{ title: string; error: unknown } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // The asset whose "Report damage" form is open (Stefania's modal, pre-filled with this asset).
+  const [reportAssetId, setReportAssetId] = useState<number | null>(null)
 
   // Students whose pickup code was checked at the desk, by user id (kept until the page is left).
   const [verified, setVerified] = useState<Record<number, VerifiedStudent>>({})
@@ -307,6 +311,21 @@ export default function ReservationsDeskPage() {
     }
   }
 
+  // Stefania's modal sends the report as the admin (admins have no limit of open reports). A HIGH or
+  // CRITICAL report takes the asset out of use at once and Calin's reassignment engine may move its
+  // bookings, so the rows are reloaded.
+  function handleReported(incident: Incident, photoSaved: boolean) {
+    setReportAssetId(null)
+    setActionError(null)
+    setNotice(
+      `Incident #${incident.id} reported${photoSaved ? '' : ' without a photo'}. ` +
+        (takesOutOfUseAtOnce(incident.severity)
+          ? 'The equipment is out of use; its upcoming bookings are being moved (press Refresh in a moment).'
+          : 'It stays in use until you start the repair in the Incident queue.'),
+    )
+    reload()
+  }
+
   const columns: Column<Reservation>[] = [
     {
       header: 'Time',
@@ -367,9 +386,22 @@ export default function ReservationsDeskPage() {
     {
       header: 'Action',
       render: (r) => {
+        const reportButton = (
+          <Button
+            size="xs"
+            variant="light"
+            color="red"
+            // Every row has the same button text, so a screen reader needs the asset to tell them apart.
+            aria-label={`Report damage for ${assets[r.assetId]?.name ?? `asset #${r.assetId}`}`}
+            onClick={() => setReportAssetId(r.assetId)}
+          >
+            Report damage
+          </Button>
+        )
         if (r.status === 'CONFIRMED') {
           return (
             <Group gap="xs" justify="flex-end" wrap="nowrap">
+              {reportButton}
               {!verified[r.userId] && (
                 <Button size="xs" variant="default" onClick={() => setVerifyTarget({ kind: 'student', userId: r.userId })}>
                   Verify
@@ -388,15 +420,18 @@ export default function ReservationsDeskPage() {
         }
         if (r.status === 'CHECKED_OUT' || r.status === 'OVERDUE') {
           return (
-            <Button
-              size="xs"
-              color="teal"
-              loading={busyId === r.id}
-              disabled={busyId !== null && busyId !== r.id}
-              onClick={() => runAction(r, 'return')}
-            >
-              Return
-            </Button>
+            <Group gap="xs" justify="flex-end" wrap="nowrap">
+              {reportButton}
+              <Button
+                size="xs"
+                color="teal"
+                loading={busyId === r.id}
+                disabled={busyId !== null && busyId !== r.id}
+                onClick={() => runAction(r, 'return')}
+              >
+                Return
+              </Button>
+            </Group>
           )
         }
         return null
@@ -501,6 +536,14 @@ export default function ReservationsDeskPage() {
           onPageChange={changePage}
           loading={loading}
           emptyText={emptyText}
+        />
+      )}
+
+      {reportAssetId !== null && (
+        <ReportIncidentModal
+          initialAssetId={reportAssetId}
+          onClose={() => setReportAssetId(null)}
+          onReported={handleReported}
         />
       )}
 

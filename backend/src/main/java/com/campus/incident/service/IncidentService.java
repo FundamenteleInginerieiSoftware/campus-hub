@@ -14,6 +14,9 @@ import com.campus.incident.domain.IncidentReport.IncidentStatus;
 import com.campus.incident.repository.IncidentReportRepository;
 import com.campus.incident.web.CreateIncidentRequest;
 import com.campus.incident.web.IncidentResponse;
+import com.campus.notification.api.NotificationService;
+import com.campus.reservation.api.ReservationApi;
+import com.campus.reservation.api.ReservationSummary;
 import com.campus.storage.api.StorageService;
 import java.io.InputStream;
 import java.time.Clock;
@@ -51,23 +54,29 @@ public class IncidentService {
 
     private final IncidentReportRepository incidentReportRepository;
     private final CatalogApi catalogApi;
+    private final ReservationApi reservationApi;
     private final ApplicationEventPublisher eventPublisher;
     private final AuditService auditService;
     private final StorageService storageService;
+    private final NotificationService notificationService;
     private final Clock clock;
 
     public IncidentService(
             IncidentReportRepository incidentReportRepository,
             CatalogApi catalogApi,
+            ReservationApi reservationApi,
             ApplicationEventPublisher eventPublisher,
             AuditService auditService,
             StorageService storageService,
+            NotificationService notificationService,
             Clock clock) {
         this.incidentReportRepository = incidentReportRepository;
         this.catalogApi = catalogApi;
+        this.reservationApi = reservationApi;
         this.eventPublisher = eventPublisher;
         this.auditService = auditService;
         this.storageService = storageService;
+        this.notificationService = notificationService;
         this.clock = clock;
     }
 
@@ -110,8 +119,9 @@ public class IncidentService {
             lockAndRefuseRetired(request.assetId());
         }
 
+        Long reservationId = currentCheckoutToLink(request.assetId(), reporterId, reporterIsAdmin);
         IncidentReport report = new IncidentReport(
-                request.assetId(), null, reporterId, request.description(), request.severity(), null, now());
+                request.assetId(), reservationId, reporterId, request.description(), request.severity(), null, now());
         IncidentReport saved = incidentReportRepository.save(report);
         audit(reporterId, "INCIDENT_REPORTED", saved, saved.getSeverity().name());
 
@@ -178,6 +188,7 @@ public class IncidentService {
             releaseAssetIfNoOtherIncident(updated.getAssetId());
         }
         audit(adminId, "INCIDENT_RESOLVED", updated, resolutionNotes);
+        notifyReporterAfterCommit(updated, adminId, "resolved", "The problem was fixed.");
 
         return toResponse(updated);
     }
@@ -201,6 +212,7 @@ public class IncidentService {
             releaseAssetIfNoOtherIncident(updated.getAssetId());
         }
         audit(adminId, "INCIDENT_REJECTED", updated, resolutionNotes);
+        notifyReporterAfterCommit(updated, adminId, "rejected", "An admin checked it and found no real problem.");
 
         return toResponse(updated);
     }
@@ -332,6 +344,66 @@ public class IncidentService {
                                 oldKey == null ? "none, first photo" : oldKey,
                                 newKey);
                 }
+            }
+        });
+    }
+
+    /**
+     * #394: the frozen column {@code incident_reports.reservation_id} was always null. Now a report is linked to
+     * the booking during which the problem was found: Calin's {@code ReservationApi.findCurrentCheckout} gives
+     * the CHECKED_OUT or OVERDUE booking on the asset, if any.
+     *
+     * <p>Linked when the student who has the item reports it, or when an admin reports it (e.g. from the
+     * reservations desk, Matei's #415, while the student is returning it). Not linked when a student reports
+     * an item someone else has checked out: the incident's {@code reservationId} would then tell them about
+     * another student's booking. Called after the asset row lock above, so the check-out can't be returned
+     * halfway through the report by a concurrent request on the same asset.
+     */
+    private Long currentCheckoutToLink(Long assetId, Long reporterId, boolean reporterIsAdmin) {
+        return reservationApi
+                .findCurrentCheckout(assetId)
+                .filter(checkout -> reporterIsAdmin || checkout.userId().equals(reporterId))
+                .map(ReservationSummary::id)
+                .orElse(null);
+    }
+
+    /**
+     * #395: tells the student who reported the problem how it ended. In dev it shows up as a live toast
+     * (Liviu's LoggingNotificationService), in prod also as an e-mail unless the user turned e-mails off.
+     *
+     * <p>Sent only after the commit, with the same pattern as {@link #cleanUpFilesAfterTransaction}: a
+     * rolled-back resolve must not tell anyone "fixed". A failing notification is only logged, so it can never
+     * turn an already committed resolve into a 500. An admin closing a report they made themselves (e.g. from
+     * the reservations desk) gets nothing: they already know. The early return for a repeated resolve or
+     * reject happens before this, so a double click sends one message, not two.
+     */
+    private void notifyReporterAfterCommit(IncidentReport report, Long adminId, String outcome, String explanation) {
+        if (report.getReportedById().equals(adminId)) {
+            return;
+        }
+        Long reporterId = report.getReportedById();
+        String subject = "Your problem report #" + report.getId() + " was " + outcome;
+        String notes = report.getResolutionNotes();
+        String body = explanation + (notes == null || notes.isBlank() ? "" : " Admin note: " + notes.strip());
+        Runnable send = () -> {
+            try {
+                notificationService.notifyUser(reporterId, subject, body);
+            } catch (RuntimeException ex) {
+                log.warn(
+                        "Could not notify the reporter {} of incident {}: {}",
+                        reporterId,
+                        report.getId(),
+                        ex.getMessage());
+            }
+        };
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            send.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                send.run();
             }
         });
     }

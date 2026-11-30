@@ -7,6 +7,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.Inet6Address;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
@@ -72,12 +74,10 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
         }
     }
 
-    // Who is calling. On AWS every request reaches Spring through CloudFront: infra/security_groups.tf
-    // opens port 8080 only to CloudFront's global origin-facing prefix list, i.e. to any CloudFront
-    // distribution, not only ours (a secret origin header that proves "our" distribution is a
-    // planned follow-up in infra). So getRemoteAddr() is a CloudFront server shared by many
-    // students. CloudFront adds the real client IP as the LAST entry of X-Forwarded-For; the entries
-    // before it are whatever the client sent and can be faked, so only the last one counts.
+    // Who is calling. On AWS every request reaches Spring through CloudFront, so getRemoteAddr() is
+    // a CloudFront server shared by many students. CloudFront adds the real client IP as the LAST
+    // entry of X-Forwarded-For; the entries before it are whatever the client sent and can be
+    // faked, so only the last one counts.
     // Not server.forward-headers-strategy: Tomcat trusts that header only from private IPs, and
     // CloudFront's are public, so it would change nothing.
     String clientOf(HttpServletRequest request) {
@@ -86,11 +86,39 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
         // its own extra line could pick any IP and dodge the limit. Fix: take the last line, the one
         // closest to us, and in it the last comma entry.
         List<String> forwardedFor = Collections.list(request.getHeaders("X-Forwarded-For"));
-        if (properties.isTrustForwardedFor() && !forwardedFor.isEmpty()) {
+        if (properties.isTrustForwardedFor() && fromOurCloudFront(request) && !forwardedFor.isEmpty()) {
             String lastLine = forwardedFor.getLast();
             ip = lastLine.substring(lastLine.lastIndexOf(',') + 1).trim();
         }
         return networkOf(ip);
+    }
+
+    // Bug fixed (#388 follow-up): infra/security_groups.tf opens port 8080 to CloudFront's global
+    // origin-facing prefix list, i.e. to EVERY CloudFront distribution, not only ours. Someone could
+    // put their own distribution in front of our server, write any "last" X-Forwarded-For entry
+    // they like and so get a fresh limit on every try, or use up a real student's. Fix: our
+    // distribution adds a secret X-Origin-Verify header (infra/cdn.tf) that no other one knows;
+    // CloudFront overwrites a header of that name sent by the browser, so it can't be smuggled in.
+    // Without it, the client is getRemoteAddr(), the CloudFront server, like any direct caller.
+    // Not a 403: a missing env var, a secret rotation or CloudFront still rolling out would then
+    // lock everyone out of login; counting by the CloudFront server IP is enough.
+    // MessageDigest.isEqual takes the same time however many characters match (for values of the
+    // same length; ours is always 64), so the secret can't be guessed one character at a time by
+    // timing the answers. The value is never logged.
+    private boolean fromOurCloudFront(HttpServletRequest request) {
+        String secret = properties.getOriginVerifySecret();
+        if (secret == null || secret.isBlank()) {
+            return true; // locally, or on AWS before the infra change is applied: as in #388
+        }
+        byte[] expected = secret.getBytes(StandardCharsets.UTF_8);
+        // Every line, not only the first: even if a browser's own line ever got through next to
+        // ours, it couldn't hide the real one.
+        for (String sent : Collections.list(request.getHeaders("X-Origin-Verify"))) {
+            if (MessageDigest.isEqual(expected, sent.getBytes(StandardCharsets.UTF_8))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // IPv6 (CloudFront has it on): one home or phone network gets a whole /64 block, billions of

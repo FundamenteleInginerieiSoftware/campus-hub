@@ -33,6 +33,9 @@ resource "aws_instance" "app" {
     aws_ssm_parameter.mail_from,
     aws_ssm_parameter.admin_email,
     aws_ssm_parameter.admin_password,
+    # Without it a server replaced in the same apply could start with no secret, and the login
+    # rate limit would trust any X-Forwarded-For until the next deploy (AuthRateLimitFilter).
+    aws_ssm_parameter.origin_verify_secret,
   ]
 
   # "standard": a t3 that stays busy slows down instead of buying extra CPU time on the bill
