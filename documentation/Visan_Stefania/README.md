@@ -42,6 +42,7 @@ Every document has two parts:
 | 20 | [`20-notify-reporter.md`](./20-notify-reporter.md) | The reporter hears how the report ended | #420 (Closes #395) | `notifyUser` after commit, why not before, own report skipped, failure only logged, e-mail opt-out from #416 |
 | 21 | [`21-link-report-to-checkout.md`](./21-link-report-to-checkout.md) | A report knows the booking it came from | #426 (Closes #394) | `findCurrentCheckout` after the asset lock, who gets the link and why not another student's booking, the frozen column finally used |
 | 22 | [`22-login-redirect-keeps-query.md`](./22-login-redirect-keeps-query.md) | Back to the same page after login | #421 (Closes #392) | `pathname + search` in router state, why it is not an open redirect |
+| 23 | [`23-keep-tab-logged-in-after-password-change.md`](./23-keep-tab-logged-in-after-password-change.md) | Staying logged in after a password change | #425 (Refs #422) | saving the token from the 200 answer, still working with 204, why `apiFetch` only clears the token it sent |
 
 ---
 
