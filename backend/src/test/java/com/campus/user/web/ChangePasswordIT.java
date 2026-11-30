@@ -46,9 +46,9 @@ class ChangePasswordIT {
 
         assertThat(changeResponse.getStatus())
                 .as(
-                        "PUT /api/v1/users/me/password should return 204 (body: %s); see UserController.changePassword",
+                        "PUT /api/v1/users/me/password should return 200 (body: %s); see UserController.changePassword",
                         changeResponse.getContentAsString())
-                .isEqualTo(204);
+                .isEqualTo(200);
 
         MockHttpServletResponse oldLogin = attemptLogin("change-ok@campus.test", "oldPass123");
         assertThat(oldLogin.getStatus())

@@ -103,3 +103,16 @@ resource "aws_ssm_parameter" "origin_verify_secret" {
   type  = "SecureString"
   value = random_password.origin_verify.result
 }
+
+# The address students open the app at (CloudFront), the base of the forgot-password link in the e-mail
+# (#430, PasswordResetLinkSender). The app reads it as APP_PUBLIC_URL (application-prod.yml) and never
+# builds the link from a request's Host header, which an attacker controls.
+# Not in compute.tf's depends_on, and not in campus-deploy's required list: the distribution needs the
+# server's Elastic IP, so the server can't wait for this parameter (a cycle). A brand-new server boots
+# without it and only sends no reset e-mails (the app logs a warning) until the next campus-deploy run,
+# which re-reads /campus/*.
+resource "aws_ssm_parameter" "app_public_url" {
+  name  = "/campus/APP_PUBLIC_URL"
+  type  = "String"
+  value = "https://${aws_cloudfront_distribution.app.domain_name}"
+}
