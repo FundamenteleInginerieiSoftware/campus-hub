@@ -16,7 +16,7 @@ Every command below uses region **`eu-central-1`** (ADR-005) and matches the liv
 | RDS Instance ID | `campus-hub` (PostgreSQL 18, `db.t4g.micro`, DB/user `campus`) | `infra/rds.tf` |
 | ECR Repository | `campus-hub` (immutable commit-SHA tags, keep last 10) | `infra/storage.tf` |
 | CloudWatch Log Group | `/campus-hub/app` (7-day retention) | `infra/storage.tf` |
-| SSM Parameter Prefix | `/campus/` (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `AWS_REGION`, `PHOTO_BUCKET`, `MAIL_FROM`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`) | `infra/ssm.tf` |
+| SSM Parameter Prefix | `/campus/` (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `AWS_REGION`, `PHOTO_BUCKET`, `MAIL_FROM`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ORIGIN_VERIFY_SECRET`: the secret our CloudFront sends to EC2 as `X-Origin-Verify`, so the login rate limit trusts `X-Forwarded-For` only from our distribution, doc 80) | `infra/ssm.tf` |
 | SNS Alert Topic | `campus-hub-alerts` (RDS 7-day auto-start alert `RDS-EVENT-0154`) | `infra/alerts.tf` |
 | GitHub Actions Deploy | `.github/workflows/deploy.yml` (OIDC role `campus-hub-github-deploy`) | `infra/github-deploy.tf` |
 
@@ -71,6 +71,15 @@ If new commits landed on `main` while AWS was paused, deploy the latest `main` i
 gh workflow run deploy
 gh run watch
 ```
+
+**Demo data (empty database, or before a rehearsal).** After a DB wipe the catalog is empty. Fill it with the committed, idempotent script (6 categories, 3 lab rooms, 35 assets with several units per model, one demo student); it reads the URL and admin login from `terraform output` / SSM, and running it again creates nothing:
+
+```bash
+DEMO_STUDENT_EMAIL=<an inbox you can read> infra/scripts/demo-data.sh --dry-run   # preview, no network
+DEMO_STUDENT_EMAIL=<an inbox you can read> infra/scripts/demo-data.sh
+```
+
+The last lines name the asset to book and break in the rehearsal (`RIGOL-DS1054Z-001`) and its substitute. Details: `documentation/Necula_Matei/76-demo-data-script.md`.
 
 ---
 
@@ -189,6 +198,12 @@ terraform -chdir=infra apply -replace=random_password.jwt
 
 # OR rotate DB_PASSWORD (updates both RDS master password via apply_immediately=true and /campus/DB_PASSWORD)
 terraform -chdir=infra apply -replace=random_password.db
+
+# OR rotate ORIGIN_VERIFY_SECRET (CloudFront's X-Origin-Verify + SSM; until the redeploy below the
+# app sees a mismatch and counts login attempts per CloudFront server IP instead of per student)
+terraform -chdir=infra apply -replace=random_password.origin_verify
+# First rollout of ORIGIN_VERIFY_SECRET (doc 80): same as a rotation, the app learns it only on the
+# next deploy. Check on EC2 without printing it: sudo grep -c '^ORIGIN_VERIFY_SECRET=' /etc/campus.env  -> 1
 
 # Apply the new /etc/campus.env and restart the container on EC2
 gh workflow run deploy && gh run watch

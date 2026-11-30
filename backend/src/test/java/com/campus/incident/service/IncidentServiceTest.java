@@ -889,13 +889,16 @@ class IncidentServiceTest {
 
         @Test
         void firstPhoto_isStored_saved_andAuditedAsAdded() {
-            givenIncident(incident(1L, IncidentStatus.OPEN));
+            IncidentReport report = incident(1L, IncidentStatus.OPEN);
+            givenIncident(report);
             givenStoreReturns(NEW_KEY);
             givenSaveReturnsItsArgument();
 
             IncidentResponse response = incidentService.attachPhoto(1L, content, 3, "image/png", reporterId, false);
 
-            assertThat(response.photoKey()).isEqualTo(NEW_KEY);
+            // #269 point 5: the response only says a photo exists; the key stays on the entity.
+            assertThat(response.hasPhoto()).isTrue();
+            assertThat(report.getPhotoKey()).isEqualTo(NEW_KEY);
             // The client's file name is never passed on: the extension comes from the checked type.
             verify(storageService).store(content, 3, "image/png", null);
             verify(storageService, never()).delete(any());
@@ -906,13 +909,15 @@ class IncidentServiceTest {
         // transaction: insideATransaction_theCleanupFollowsTheOutcome).
         @Test
         void replacingAPhoto_deletesTheOldFile_andIsAuditedAsReplaced() {
-            givenIncident(withPhoto(1L, IncidentStatus.IN_REPAIR, OLD_KEY));
+            IncidentReport report = withPhoto(1L, IncidentStatus.IN_REPAIR, OLD_KEY);
+            givenIncident(report);
             givenStoreReturns(NEW_KEY);
             givenSaveReturnsItsArgument();
 
             IncidentResponse response = incidentService.attachPhoto(1L, content, 3, "image/png", adminId, true);
 
-            assertThat(response.photoKey()).isEqualTo(NEW_KEY);
+            assertThat(response.hasPhoto()).isTrue();
+            assertThat(report.getPhotoKey()).isEqualTo(NEW_KEY);
             verify(storageService).delete(OLD_KEY);
             verify(storageService, never()).delete(NEW_KEY);
             verify(auditService).record(adminId, "INCIDENT_PHOTO_REPLACED", "INCIDENT", 1L, "Asset 10");
@@ -955,7 +960,8 @@ class IncidentServiceTest {
 
         @Test
         void aFailedDeleteOfTheOldFile_doesNotFailTheUpload() {
-            givenIncident(withPhoto(1L, IncidentStatus.OPEN, OLD_KEY));
+            IncidentReport report = withPhoto(1L, IncidentStatus.OPEN, OLD_KEY);
+            givenIncident(report);
             givenStoreReturns(NEW_KEY);
             givenSaveReturnsItsArgument();
             doThrow(new IllegalStateException("disk error"))
@@ -964,8 +970,9 @@ class IncidentServiceTest {
 
             assertThat(incidentService
                             .attachPhoto(1L, content, 3, "image/png", reporterId, false)
-                            .photoKey())
-                    .isEqualTo(NEW_KEY);
+                            .hasPhoto())
+                    .isTrue();
+            assertThat(report.getPhotoKey()).isEqualTo(NEW_KEY);
         }
 
         @ParameterizedTest

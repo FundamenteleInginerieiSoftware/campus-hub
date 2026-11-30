@@ -37,4 +37,11 @@ public interface UserApi {
      *     existed); it must equal the account's current token version, which every password change raises
      */
     Optional<Role> findActiveRoleForTokenVersion(Long id, int tokenVersion);
+
+    /**
+     * {@code true} if this user wants e-mails (the default). {@code false} if they switched e-mails
+     * off, or if the user no longer exists (nobody to write to). Matei's {@code SesNotificationService}
+     * asks before every e-mail; live notifications in the browser are sent either way.
+     */
+    boolean wantsEmailNotifications(Long id);
 }

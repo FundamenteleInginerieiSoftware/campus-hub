@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -44,5 +45,25 @@ public class UserController {
     @ApiResponse(responseCode = "409", description = "New password matches the current password (PASSWORD_UNCHANGED)")
     public LoginResponse changePassword(@Valid @RequestBody ChangePasswordRequest request) {
         return userService.changePassword(request);
+    }
+
+    @GetMapping("/me/settings")
+    @Operation(summary = "The logged-in user's settings")
+    @ApiResponse(responseCode = "200", description = "The current settings")
+    @ApiResponse(responseCode = "401", description = "Missing or invalid token (UNAUTHORIZED)")
+    public UserSettingsResponse settings() {
+        return userService.mySettings();
+    }
+
+    @PatchMapping("/me/settings")
+    @Operation(
+            summary = "Turn e-mail notifications on or off",
+            description =
+                    "Live notifications in the browser are not affected. A real change writes a USER_SETTINGS_CHANGED audit entry.")
+    @ApiResponse(responseCode = "200", description = "The new settings")
+    @ApiResponse(responseCode = "400", description = "emailNotifications missing or not a boolean (VALIDATION_FAILED)")
+    @ApiResponse(responseCode = "401", description = "Missing or invalid token (UNAUTHORIZED)")
+    public UserSettingsResponse updateSettings(@Valid @RequestBody UpdateUserSettingsRequest request) {
+        return userService.updateMySettings(request);
     }
 }

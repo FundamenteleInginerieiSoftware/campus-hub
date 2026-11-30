@@ -4,7 +4,6 @@ import {
   Badge,
   Button,
   Center,
-  FileInput,
   Grid,
   Group,
   Image,
@@ -16,7 +15,7 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core'
-import { IconArrowLeft, IconCheck, IconFlag, IconPhoto, IconTool, IconUpload, IconX } from '@tabler/icons-react'
+import { IconArrowLeft, IconCheck, IconFlag, IconTool, IconUpload, IconX } from '@tabler/icons-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { fetchAdminUser, type AdminUser } from '../api/adminUsers.ts'
@@ -25,7 +24,6 @@ import {
   fetchIncidentPhoto,
   formatCampusDateTime,
   photoProblem,
-  PHOTO_TYPES,
   severityColor,
   SEVERITIES,
   startRepair,
@@ -38,6 +36,7 @@ import {
 import { fetchAssetSummary, type AssetSummary } from '../api/reservations.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import CloseIncidentModal from '../components/CloseIncidentModal.tsx'
+import PhotoPicker from '../components/PhotoPicker.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 
@@ -400,38 +399,40 @@ function PhotoPanel({
   canChange: boolean
   onChanged: (updated: Incident) => void
 }) {
-  // Each result remembers which photoKey it belongs to, so after a replacement the old (already freed)
-  // image is never shown while the new one loads.
-  const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null)
-  const [failed, setFailed] = useState<{ key: string; error: unknown } | null>(null)
+  // The API only says whether a photo exists (#269 point 5), so a replacement does not change anything we
+  // get back. photoVersion goes up after every successful upload; each result remembers the version it
+  // belongs to, so after a replacement the old (already freed) image is never shown while the new one loads.
+  const [photoVersion, setPhotoVersion] = useState(0)
+  const [loaded, setLoaded] = useState<{ version: number; url: string } | null>(null)
+  const [failed, setFailed] = useState<{ version: number; error: unknown } | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<unknown>(null)
 
-  // A new photoKey (first upload or a replacement) loads the new image.
-  const photoKey = incident.photoKey
+  // A first upload or a replacement loads the new image.
+  const hasPhoto = incident.hasPhoto
   useEffect(() => {
-    if (!photoKey) return
+    if (!hasPhoto) return
     let objectUrl: string | null = null
     let ignore = false
     fetchIncidentPhoto(incident.id)
       .then((blob) => {
         if (ignore) return
         objectUrl = URL.createObjectURL(blob)
-        setLoaded({ key: photoKey, url: objectUrl })
+        setLoaded({ version: photoVersion, url: objectUrl })
       })
       .catch((err) => {
-        if (!ignore) setFailed({ key: photoKey, error: err })
+        if (!ignore) setFailed({ version: photoVersion, error: err })
       })
     return () => {
       ignore = true
       // Frees the old image when it is replaced or the page is left.
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [incident.id, photoKey])
+  }, [incident.id, hasPhoto, photoVersion])
 
-  const url = loaded && loaded.key === photoKey ? loaded.url : null
-  const photoError = failed && failed.key === photoKey ? failed.error : null
+  const url = loaded && loaded.version === photoVersion ? loaded.url : null
+  const photoError = failed && failed.version === photoVersion ? failed.error : null
   const problem = photoProblem(file)
 
   async function handleUpload() {
@@ -440,6 +441,7 @@ function PhotoPanel({
     setUploadError(null)
     try {
       onChanged(await uploadIncidentPhoto(incident.id, file))
+      setPhotoVersion((v) => v + 1)
       setFile(null)
     } catch (err) {
       setUploadError(err)
@@ -448,7 +450,7 @@ function PhotoPanel({
     }
   }
 
-  if (!photoKey && !canChange) {
+  if (!hasPhoto && !canChange) {
     return null
   }
 
@@ -457,7 +459,7 @@ function PhotoPanel({
       <Title order={4} mb="sm">
         Photo
       </Title>
-      {photoKey ? (
+      {hasPhoto ? (
         <>
           <ErrorAlert error={photoError} />
           {!photoError && !url && (
@@ -480,19 +482,12 @@ function PhotoPanel({
       {canChange && (
         <Stack gap="xs" mt="sm">
           <ErrorAlert error={uploadError} />
-          <FileInput
-            aria-label={photoKey ? 'Replace the photo' : 'Add a photo'}
-            placeholder={
-              photoKey
-                ? 'Replace the photo (JPEG, PNG or WebP, max 5 MB)'
-                : 'Pick a photo (JPEG, PNG or WebP, max 5 MB)'
-            }
-            accept={PHOTO_TYPES.join(',')}
-            leftSection={<IconPhoto size={16} />}
+          <PhotoPicker
+            label={hasPhoto ? 'Replace the photo' : 'Add a photo'}
             value={file}
             onChange={setFile}
             error={problem}
-            clearable
+            disabled={uploading}
           />
           <Button
             leftSection={<IconUpload size={16} />}
@@ -500,7 +495,7 @@ function PhotoPanel({
             loading={uploading}
             onClick={handleUpload}
           >
-            {photoKey ? 'Replace photo' : 'Upload photo'}
+            {hasPhoto ? 'Replace photo' : 'Upload photo'}
           </Button>
         </Stack>
       )}

@@ -16,6 +16,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 class AuthRateLimitFilterTest {
 
+    // Same shape as the real one (64 letters and digits, infra/ssm.tf), made up for the test.
+    private static final String SECRET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01";
+
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final AtomicInteger passedThrough = new AtomicInteger();
     // What the rest of the chain (AuthController) answers. 401 = wrong password, the only login
@@ -197,6 +200,113 @@ class AuthRateLimitFilterTest {
     }
 
     @Test
+    void behindOurCloudFrontWithTheSecretTheLastForwardedForEntryCounts() {
+        limits.setTrustForwardedFor(true);
+        limits.setOriginVerifySecret(SECRET);
+        MockHttpServletRequest request = fromCloudFront("10.0.0.1, 203.0.113.5");
+        request.addHeader("X-Origin-Verify", SECRET);
+
+        assertThat(filter.clientOf(request))
+                .as("X-Origin-Verify matches: the request came through our distribution, so its last"
+                        + " X-Forwarded-For entry is the real client; see AuthRateLimitFilter.fromOurCloudFront")
+                .isEqualTo("203.0.113.5");
+    }
+
+    @Test
+    void anotherDistributionWithoutTheSecretCantChooseItsIp() {
+        limits.setTrustForwardedFor(true);
+        limits.setOriginVerifySecret(SECRET);
+        MockHttpServletRequest missing = fromCloudFront("203.0.113.5");
+        MockHttpServletRequest wrong = fromCloudFront("203.0.113.5");
+        wrong.addHeader("X-Origin-Verify", "guess");
+        // Same length, last character changed: MessageDigest.isEqual must compare every byte.
+        MockHttpServletRequest oneCharOff = fromCloudFront("203.0.113.5");
+        oneCharOff.addHeader("X-Origin-Verify", SECRET.substring(0, SECRET.length() - 1) + "X");
+
+        assertThat(filter.clientOf(missing))
+                .as("no X-Origin-Verify: any CloudFront distribution can reach port 8080, so its"
+                        + " X-Forwarded-For is ignored (getRemoteAddr); see AuthRateLimitFilter.fromOurCloudFront")
+                .isEqualTo("130.176.0.1");
+        assertThat(filter.clientOf(wrong))
+                .as("wrong X-Origin-Verify: X-Forwarded-For ignored; see AuthRateLimitFilter.fromOurCloudFront")
+                .isEqualTo("130.176.0.1");
+        assertThat(filter.clientOf(oneCharOff))
+                .as("X-Origin-Verify one character off: X-Forwarded-For ignored; see"
+                        + " AuthRateLimitFilter.fromOurCloudFront")
+                .isEqualTo("130.176.0.1");
+    }
+
+    @Test
+    void theSecretCountsOnAnyXOriginVerifyLine() {
+        limits.setTrustForwardedFor(true);
+        limits.setOriginVerifySecret(SECRET);
+        MockHttpServletRequest withOurs = fromCloudFront("203.0.113.5");
+        withOurs.addHeader("X-Origin-Verify", "browser-sent");
+        withOurs.addHeader("X-Origin-Verify", SECRET);
+        MockHttpServletRequest onlyFakes = fromCloudFront("203.0.113.5");
+        onlyFakes.addHeader("X-Origin-Verify", "fake-1");
+        onlyFakes.addHeader("X-Origin-Verify", "fake-2");
+
+        assertThat(filter.clientOf(withOurs))
+                .as("an extra line before ours must not hide our secret; see AuthRateLimitFilter.fromOurCloudFront")
+                .isEqualTo("203.0.113.5");
+        assertThat(filter.clientOf(onlyFakes))
+                .as("several wrong lines are still no secret; see AuthRateLimitFilter.fromOurCloudFront")
+                .isEqualTo("130.176.0.1");
+    }
+
+    @Test
+    void anotherDistributionStillGetsLimitedNotRejected() throws Exception {
+        limits.setTrustForwardedFor(true);
+        limits.setOriginVerifySecret(SECRET);
+        send(fromCloudFront("203.0.113.5"));
+        MockHttpServletResponse blocked = send(fromCloudFront("203.0.113.77"));
+
+        assertThat(passedThrough.get())
+                .as("without the secret the first login still goes through (not a 403), counted by"
+                        + " getRemoteAddr; see AuthRateLimitFilter.fromOurCloudFront")
+                .isEqualTo(1);
+        assertThat(blocked.getStatus())
+                .as("a new forged X-Forwarded-For entry must not give a fresh limit without the secret; see"
+                        + " AuthRateLimitFilter.clientOf")
+                .isEqualTo(429);
+    }
+
+    @Test
+    void withoutAConfiguredSecretForwardedForIsTrustedAsBefore() {
+        limits.setTrustForwardedFor(true);
+        limits.setOriginVerifySecret("");
+
+        assertThat(filter.clientOf(fromCloudFront("10.0.0.1, 203.0.113.5")))
+                .as("blank ORIGIN_VERIFY_SECRET (infra not applied yet): keep #388's behaviour, last"
+                        + " X-Forwarded-For entry; see AuthRateLimitFilter.fromOurCloudFront")
+                .isEqualTo("203.0.113.5");
+    }
+
+    @Test
+    void aNullSecretCountsAsNotConfigured() {
+        limits.setTrustForwardedFor(true);
+        limits.setOriginVerifySecret(null);
+
+        assertThat(filter.clientOf(fromCloudFront("203.0.113.5")))
+                .as("origin-verify-secret set to null (e.g. an empty YAML value) behaves like blank, no"
+                        + " NullPointerException; see AuthRateLimitFilter.fromOurCloudFront")
+                .isEqualTo("203.0.113.5");
+    }
+
+    @Test
+    void theSecretAloneDoesNotTurnOnForwardedFor() {
+        limits.setOriginVerifySecret(SECRET);
+        MockHttpServletRequest request = fromCloudFront("203.0.113.5");
+        request.addHeader("X-Origin-Verify", SECRET);
+
+        assertThat(filter.clientOf(request))
+                .as("trust-forwarded-for=false (everywhere but prod) wins even with a matching secret; see"
+                        + " AuthRateLimitFilter.clientOf")
+                .isEqualTo("130.176.0.1");
+    }
+
+    @Test
     void ipv6AddressesOfOneNetworkShareACount() {
         assertThat(AuthRateLimitFilter.networkOf("2001:db8:1:2::1"))
                 .as("a client could pick a new address in its /64 for every attempt; see"
@@ -216,6 +326,13 @@ class AuthRateLimitFilterTest {
             ((HttpServletResponse) res).setStatus(chainStatus);
         });
         return response;
+    }
+
+    // A login reaching the server from a CloudFront server (ours or anybody's).
+    private static MockHttpServletRequest fromCloudFront(String forwardedFor) {
+        MockHttpServletRequest request = post("/api/v1/auth/login", "130.176.0.1");
+        request.addHeader("X-Forwarded-For", forwardedFor);
+        return request;
     }
 
     private static MockHttpServletRequest changePassword(String remoteAddr) {

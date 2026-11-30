@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.jayway.jsonpath.JsonPath;
+import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +41,9 @@ class IncidentFlowIT {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    EntityManager entityManager;
 
     @Autowired
     PasswordEncoder passwordEncoder;
@@ -264,13 +268,23 @@ class IncidentFlowIT {
     @Test
     void theReporterAddsAPhoto_andOnlyTheReporterAndAdminsCanSeeIt() throws Exception {
         long incidentId = report(studentA, "Screen cracked");
+        assertThat(hasPhoto(getAs(studentA, "/api/v1/incidents/" + incidentId)))
+                .as("hasPhoto: false before any upload; see IncidentService.toResponse")
+                .isFalse();
 
         MvcResult uploaded = uploadAs(studentA, incidentId, "image/png", PNG);
         assertThat(uploaded.getResponse().getStatus()).as(body(uploaded)).isEqualTo(200);
-        String key = field(uploaded, "$.photoKey");
-        assertThat(key).endsWith(".png");
-        assertThat(field(getAs(studentA, "/api/v1/incidents/" + incidentId), "$.photoKey"))
-                .isEqualTo(key);
+        // #269 point 5: the API says only that a photo exists; the storage key stays in the database.
+        assertThat(uploaded.getResponse().getContentAsString())
+                .as("the storage key must not leave the server (#269 point 5); see IncidentResponse")
+                .doesNotContain("photoKey");
+        assertThat(hasPhoto(getAs(studentA, "/api/v1/incidents/" + incidentId)))
+                .as("hasPhoto: true after upload; see IncidentService.attachPhoto / toResponse")
+                .isTrue();
+        assertThat(storedPhotoKey(incidentId))
+                .as(
+                        "the key is stored in incident_reports.photo_key with the file type; see IncidentService.attachPhoto")
+                .endsWith(".png");
 
         MvcResult mine = getAs(studentA, "/api/v1/incidents/" + incidentId + "/photo");
         assertThat(mine.getResponse().getStatus()).isEqualTo(200);
@@ -292,12 +306,20 @@ class IncidentFlowIT {
     @Test
     void anAdminReplacesThePhoto_andTheNewOneIsServed() throws Exception {
         long incidentId = report(studentA, "Screen cracked");
-        String firstKey = field(uploadAs(studentA, incidentId, "image/png", PNG), "$.photoKey");
+        uploadAs(studentA, incidentId, "image/png", PNG);
+        String firstKey = storedPhotoKey(incidentId);
 
         MvcResult replaced = uploadAs(admin, incidentId, "image/jpeg", JPEG);
 
         assertThat(replaced.getResponse().getStatus()).as(body(replaced)).isEqualTo(200);
-        assertThat(field(replaced, "$.photoKey")).isNotEqualTo(firstKey).endsWith(".jpg");
+        assertThat(hasPhoto(replaced))
+                .as("hasPhoto stays true after a replace; see IncidentService.attachPhoto")
+                .isTrue();
+        assertThat(storedPhotoKey(incidentId))
+                .as(
+                        "a replace stores a new key (the old file is cleaned up after commit); see IncidentService.attachPhoto")
+                .isNotEqualTo(firstKey)
+                .endsWith(".jpg");
         MvcResult served = getAs(studentA, "/api/v1/incidents/" + incidentId + "/photo");
         assertThat(served.getResponse().getContentType()).isEqualTo("image/jpeg");
         assertThat(served.getResponse().getContentAsByteArray()).isEqualTo(JPEG);
@@ -459,6 +481,19 @@ class IncidentFlowIT {
 
     private static String field(MvcResult result, String path) throws Exception {
         return JsonPath.read(body(result), path);
+    }
+
+    private static boolean hasPhoto(MvcResult result) throws Exception {
+        Boolean value = JsonPath.read(body(result), "$.hasPhoto");
+        return value;
+    }
+
+    // The storage key is no longer in the API (#269 point 5), so the tests read it from the row.
+    // The test is @Transactional, so Hibernate has not written the new key yet: flush before reading the row.
+    private String storedPhotoKey(long incidentId) {
+        entityManager.flush();
+        return jdbcTemplate.queryForObject(
+                "SELECT photo_key FROM incident_reports WHERE id = ?", String.class, incidentId);
     }
 
     private MvcResult getAs(String token, String path) throws Exception {

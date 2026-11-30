@@ -22,7 +22,9 @@ import com.campus.user.repository.ActiveAccount;
 import com.campus.user.repository.UserRepository;
 import com.campus.user.web.ChangePasswordRequest;
 import com.campus.user.web.LoginResponse;
+import com.campus.user.web.UpdateUserSettingsRequest;
 import com.campus.user.web.UserResponse;
+import com.campus.user.web.UserSettingsResponse;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -375,6 +377,84 @@ class UserServiceTest {
                 .extracting("code")
                 .isEqualTo("USER_NOT_FOUND");
         verifyNoInteractions(passwordEncoder, auditService);
+    }
+
+    @Test
+    void newUsersWantEmailsByDefault() {
+        assertThat(studentWithId(1L, "h").isEmailNotifications())
+                .as("e-mails are on by default (migration DEFAULT TRUE too); see User constructor")
+                .isTrue();
+    }
+
+    @Test
+    void mySettingsReadsTheTokensUser() {
+        User user = studentWithId(7L, "h");
+        user.setEmailNotifications(false);
+        when(currentUser.id()).thenReturn(7L);
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user));
+
+        assertThat(userService.mySettings())
+                .as("GET settings returns the stored flag of the token's user; see UserService.mySettings")
+                .isEqualTo(new UserSettingsResponse(false));
+    }
+
+    @Test
+    void updatingSettingsChangesTheFlagAndWritesOneAuditRow() {
+        User user = studentWithId(7L, "h");
+        when(currentUser.id()).thenReturn(7L);
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user));
+
+        UserSettingsResponse result = userService.updateMySettings(new UpdateUserSettingsRequest(false));
+
+        assertThat(result)
+                .as("PATCH answers with the new value; see UserService.updateMySettings")
+                .isEqualTo(new UserSettingsResponse(false));
+        assertThat(user.isEmailNotifications())
+                .as("the entity holds the new value; see UserService.updateMySettings")
+                .isFalse();
+        verify(auditService).record(7L, "USER_SETTINGS_CHANGED", "USER", 7L, "emailNotifications=false");
+    }
+
+    @Test
+    void updatingSettingsToTheSameValueWritesNoAuditRow() {
+        User user = studentWithId(7L, "h");
+        when(currentUser.id()).thenReturn(7L);
+        when(userRepository.findById(7L)).thenReturn(Optional.of(user));
+
+        userService.updateMySettings(new UpdateUserSettingsRequest(true));
+
+        verifyNoInteractions(auditService);
+    }
+
+    @Test
+    void updatingSettingsOfAMissingAccountIs404() {
+        when(currentUser.id()).thenReturn(42L);
+        when(userRepository.findById(42L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.updateMySettings(new UpdateUserSettingsRequest(false)))
+                .as("missing user row must throw 404 USER_NOT_FOUND; see UserService.findCurrentUser")
+                .isInstanceOf(NotFoundException.class)
+                .extracting("code")
+                .isEqualTo("USER_NOT_FOUND");
+    }
+
+    @Test
+    void wantsEmailNotificationsFollowsTheFlagAndIsFalseForAMissingUser() {
+        User optedOut = studentWithId(1L, "h");
+        optedOut.setEmailNotifications(false);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(optedOut));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(studentWithId(2L, "h")));
+        when(userRepository.findById(3L)).thenReturn(Optional.empty());
+
+        assertThat(userService.wantsEmailNotifications(1L))
+                .as("opted-out user: no e-mail; see UserService.wantsEmailNotifications")
+                .isFalse();
+        assertThat(userService.wantsEmailNotifications(2L))
+                .as("default user: e-mail; see UserService.wantsEmailNotifications")
+                .isTrue();
+        assertThat(userService.wantsEmailNotifications(3L))
+                .as("missing user: no e-mail; see UserService.wantsEmailNotifications")
+                .isFalse();
     }
 
     private static User studentWithId(Long id, String passwordHash) {

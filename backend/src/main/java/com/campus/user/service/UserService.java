@@ -14,7 +14,9 @@ import com.campus.user.repository.ActiveAccount;
 import com.campus.user.repository.UserRepository;
 import com.campus.user.web.ChangePasswordRequest;
 import com.campus.user.web.LoginResponse;
+import com.campus.user.web.UpdateUserSettingsRequest;
 import com.campus.user.web.UserResponse;
+import com.campus.user.web.UserSettingsResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -56,6 +58,14 @@ public class UserService implements UserApi {
         return userRepository.existsById(id);
     }
 
+    // A missing user answers false (no e-mail to a deleted account) instead of throwing, so the
+    // notification code needs no try/catch just for this question.
+    @Override
+    @Transactional(readOnly = true)
+    public boolean wantsEmailNotifications(Long id) {
+        return userRepository.findById(id).map(User::isEmailNotifications).orElse(false);
+    }
+
     // One primary-key lookup per request with a token (see SecurityConfig).
     // Bug fixed: this used findById, which inside the caller's transaction returned the User that was
     // already loaded, so Calin's re-check after the per-user quota lock (ReservationService, HoldService,
@@ -88,6 +98,33 @@ public class UserService implements UserApi {
         return userRepository
                 .findById(id)
                 .map(UserResponse::from)
+                .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User " + id + " not found"));
+    }
+
+    // GET /api/v1/users/me/settings. Id from the token only, like me().
+    @Transactional(readOnly = true)
+    public UserSettingsResponse mySettings() {
+        return new UserSettingsResponse(findCurrentUser().isEmailNotifications());
+    }
+
+    // PATCH /api/v1/users/me/settings. Audited only when the value really changes, so a client that
+    // re-sends the same toggle does not fill the audit log.
+    @Transactional
+    public UserSettingsResponse updateMySettings(UpdateUserSettingsRequest request) {
+        User user = findCurrentUser();
+        boolean wanted = request.emailNotifications();
+        if (user.isEmailNotifications() != wanted) {
+            user.setEmailNotifications(wanted);
+            auditService.record(
+                    user.getId(), "USER_SETTINGS_CHANGED", "USER", user.getId(), "emailNotifications=" + wanted);
+        }
+        return new UserSettingsResponse(wanted);
+    }
+
+    private User findCurrentUser() {
+        Long id = currentUser.id();
+        return userRepository
+                .findById(id)
                 .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User " + id + " not found"));
     }
 

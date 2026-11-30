@@ -271,8 +271,8 @@ class DemoFlowIT {
     @Order(11)
     void step11_studentAddsAPhotoToTheIncident() throws Exception {
         requirePassed(10);
-        String step = "Step 11 (incident photo, Stefania): POST /api/v1/incidents/{id}/photo should return 200 with a"
-                + " photoKey and GET should give the same bytes back; see IncidentController.uploadPhoto/getPhoto,"
+        String step = "Step 11 (incident photo, Stefania): POST /api/v1/incidents/{id}/photo should return 200 with"
+                + " hasPhoto = true and GET should give the same bytes back; see IncidentController.uploadPhoto/getPhoto,"
                 + " IncidentService.attachPhoto and LocalStorageService";
         byte[] png = tinyPng();
         String body = call(
@@ -281,10 +281,14 @@ class DemoFlowIT {
                 multipart("/api/v1/incidents/{id}/photo", incidentId)
                         .file(new MockMultipartFile("file", "lens.png", "image/png", png))
                         .header("Authorization", student));
-        photoKey = JsonPath.read(body, "$.photoKey");
-        assertThat(photoKey)
-                .as("%s: the incident should now have a photoKey, body: %s", step, body)
-                .isNotBlank();
+        // #269 point 5: the API only says a photo exists; the storage key (needed for cleanup) is read
+        // from the row. This test commits, so the row is already written.
+        assertThat((Boolean) JsonPath.read(body, "$.hasPhoto"))
+                .as("%s: the incident should now have a photo, body: %s", step, body)
+                .isTrue();
+        photoKey = jdbcTemplate.queryForObject(
+                "SELECT photo_key FROM incident_reports WHERE id = ?", String.class, incidentId);
+        assertThat(photoKey).as("%s: the stored photo key should be set", step).isNotBlank();
 
         MvcResult view = mockMvc.perform(
                         get("/api/v1/incidents/{id}/photo", incidentId).header("Authorization", student))

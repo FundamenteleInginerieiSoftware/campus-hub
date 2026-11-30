@@ -1,7 +1,10 @@
 package com.campus.incident.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -9,7 +12,6 @@ import static org.mockito.Mockito.when;
 import com.campus.catalog.api.AssetStatus;
 import com.campus.catalog.api.AssetSummary;
 import com.campus.catalog.api.CatalogApi;
-import com.campus.common.error.NotFoundException;
 import com.campus.incident.domain.IncidentReport;
 import com.campus.incident.domain.IncidentReport.IncidentSeverity;
 import com.campus.incident.repository.IncidentReportRepository;
@@ -22,6 +24,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -152,14 +156,13 @@ class ReliabilityServiceTest {
                 .containsExactly(1L, 3L);
         assertThat(items.get(0).vsModel()).as("#2's hours are in #1's baseline").isEqualTo(new BigDecimal("6.0"));
         assertThat(items.get(0).level()).as("lemon").isEqualTo(ReliabilityLevel.INSPECT);
-        verify(catalogApi).getAsset(2L);
+        verify(catalogApi).findAssetsByIds(argThat((Collection<Long> ids) -> ids.contains(2L)));
     }
 
     @Test
     void unknownAssetIsSkipped() {
         givenWindow(List.of(incident(99L, IncidentSeverity.HIGH), incident(1L, IncidentSeverity.LOW)), Map.of());
-        when(catalogApi.getAsset(99L)).thenThrow(new NotFoundException("ASSET_NOT_FOUND", "Asset not found"));
-        givenAsset(1L, "DS1054Z");
+        givenAsset(1L, "DS1054Z"); // #99 is not in the catalog
 
         List<AssetReliabilityItem> items = service.report(180).items();
 
@@ -170,18 +173,22 @@ class ReliabilityServiceTest {
     }
 
     @Test
-    void asksTheCatalogOncePerUnit() {
+    void asksTheCatalogInOneQueryForAllUnits() {
         givenWindow(
                 List.of(
                         incident(1L, IncidentSeverity.LOW),
                         incident(1L, IncidentSeverity.LOW),
-                        incident(1L, IncidentSeverity.LOW)),
-                Map.of(1L, 600L));
+                        incident(2L, IncidentSeverity.LOW)),
+                Map.of(1L, 600L, 3L, 600L));
         givenAsset(1L, "DS1054Z");
+        givenAsset(2L, "DS1054Z");
+        givenAsset(3L, "DS1054Z");
 
         service.report(180);
 
-        verify(catalogApi, times(1)).getAsset(anyLong());
+        // #396: one findAssetsByIds for units 1, 2, 3 instead of one getAsset each (see ReliabilityService.report)
+        verify(catalogApi, times(1)).findAssetsByIds(any());
+        verify(catalogApi, never()).getAsset(anyLong());
     }
 
     @Test
@@ -191,14 +198,23 @@ class ReliabilityServiceTest {
         assertThat(service.report(180).items()).as("nothing to rank").isEmpty();
     }
 
+    // The catalog the test talks to: givenAsset puts units in it, and findAssetsByIds answers like the real one
+    // (only the ids it knows, a missing id is simply absent from the map).
+    private final Map<Long, AssetSummary> catalog = new HashMap<>();
+
     private void givenWindow(List<IncidentReport> reports, Map<Long, Long> usedMinutes) {
         when(incidentReportRepository.findByCreatedAtGreaterThanEqual(FROM_180)).thenReturn(reports);
         when(reservationApi.usedMinutesByAsset(FROM_180, NOW)).thenReturn(usedMinutes);
+        when(catalogApi.findAssetsByIds(any())).thenAnswer(call -> {
+            Collection<Long> ids = call.getArgument(0);
+            Map<Long, AssetSummary> found = new HashMap<>();
+            ids.stream().filter(catalog::containsKey).forEach(id -> found.put(id, catalog.get(id)));
+            return found;
+        });
     }
 
     private void givenAsset(long id, String model) {
-        when(catalogApi.getAsset(id))
-                .thenReturn(new AssetSummary(id, model + " #" + id, model, 1L, 1L, AssetStatus.AVAILABLE));
+        catalog.put(id, new AssetSummary(id, model + " #" + id, model, 1L, 1L, AssetStatus.AVAILABLE));
     }
 
     private static IncidentReport incident(long assetId, IncidentSeverity severity) {
