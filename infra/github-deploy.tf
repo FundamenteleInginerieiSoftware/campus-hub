@@ -72,6 +72,11 @@ resource "aws_iam_role_policy" "github_deploy" {
           "ecr:CompleteLayerUpload",
           "ecr:PutImage",
           "ecr:DescribeImages",
+          # Bug fixed: since the GitHub runner's Docker update (late Nov 2026) docker push sends a
+          # HEAD for the pushed manifest by digest; ECR checks that against ecr:BatchGetImage, so
+          # the push ended in 403 and no image after 22 Nov reached ECR. Fix: allow BatchGetImage
+          # on our repo only (read access to our own images, nothing else).
+          "ecr:BatchGetImage",
         ]
         Resource = aws_ecr_repository.app.arn
       },
