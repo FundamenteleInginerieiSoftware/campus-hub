@@ -107,6 +107,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 79 | [79-email-notification-settings.md](79-email-notification-settings.md) | Per-user e-mail opt-out: `users.email_notifications`, `GET`/`PATCH /api/v1/users/me/settings`, `UserApi.wantsEmailNotifications`, `SesNotificationService` skips the mail but still pushes live | #408 |
 | 80 | [80-origin-verify-header.md](80-origin-verify-header.md) | Secret `X-Origin-Verify` header from our CloudFront distribution (`random_password` → SSM `/campus/ORIGIN_VERIFY_SECRET` → `cdn.tf` `custom_header` → `ORIGIN_VERIFY_SECRET`); `AuthRateLimitFilter` trusts `X-Forwarded-For` only when it matches (constant-time) | #417 |
 | 81 | [81-deploy-role-ecr-batchgetimage.md](81-deploy-role-ecr-batchgetimage.md) | Deploy role gets `ecr:BatchGetImage` on the `campus-hub` repo: the runner's newer Docker checks the pushed manifest by digest, ECR answered 403, no image after 22 Nov reached AWS; first live `deploy.yml` run green | #434 |
+| 82 | [82-diagrams-refresh-w11.md](82-diagrams-refresh-w11.md) | Component + AWS deployment diagrams re-verified against the code and re-rendered with pinned PlantUML: new arrows (`incident` to `NotificationService`, `findCurrentCheckout`, `wantsEmailNotifications`, `findActiveRoleForTokenVersion`), `X-Origin-Verify` header, CloudWatch alarms, graceful stop | #433 |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
