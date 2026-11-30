@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-11-30
-**Branch / PR:** `feat/user-account-profile` (this PR), refs issue #431
+**Branch / PR:** `feat/user-account-profile` (#436), refs issue #431
 **See also:** `79-email-notification-settings.md` (the pattern copied here), `70-change-password-endpoint.md`, `docs/api-contract.md` §3
 
 ---

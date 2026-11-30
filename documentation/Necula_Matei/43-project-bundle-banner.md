@@ -11,7 +11,7 @@
 
 1. **The problem.** After "Reserve all" on a project page, the student landed on My reservations with no message. A single booking from the calendar shows a green "Booking confirmed!" banner there, so the kit felt like it was missing a confirmation.
 2. **Calin's part (#246, merged).** My reservations can now show "Bundle booking confirmed! N items have been added…", but only if the page that sends the student there says which kit was booked and how many items it has.
-3. **My part (this PR).** The project page now passes those two facts (the kit's bundle id and the number of booked units) when it opens My reservations.
+3. **My part (#436).** The project page now passes those two facts (the kit's bundle id and the number of booked units) when it opens My reservations.
 
 **Result:** on the real app, student1 booked the oscilloscope kit and saw "Bundle booking confirmed! 2 items have been added to your upcoming bookings." After a page reload the banner is gone, as it should be.
 
