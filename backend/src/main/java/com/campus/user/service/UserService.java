@@ -109,9 +109,22 @@ public class UserService implements UserApi {
 
     // PATCH /api/v1/users/me/settings. Audited only when the value really changes, so a client that
     // re-sends the same toggle does not fill the audit log.
+    //
+    // Bug fixed: this read the row with a plain findById. Hibernate's UPDATE writes every column, not
+    // only the changed one, so a password change (changePassword below) or Stefania's admin disable or
+    // role change that committed while this request was running was undone by the stale values: the
+    // old password hash and token version (old tokens worked again), enabled = true, the old role.
+    // Fix: the same row lock as changePassword (findByIdForUpdate, held until commit). Those writers
+    // lock the row too, so whoever comes second waits, then reads what the first one committed.
+    // A lock rather than @DynamicUpdate (UPDATE only the changed columns): that would also stop this
+    // overwrite, but the audit decision would still use a stale read, and the lock keeps one rule for
+    // every write to users. We hold only this one row lock, so no deadlock with Stefania's admin locks.
+    // No enabled / token-version re-check after the lock (unlike changePassword): a request that got in
+    // just before a disable can only flip its own e-mail flag, nothing an attacker gains from.
     @Transactional
     public UserSettingsResponse updateMySettings(UpdateUserSettingsRequest request) {
-        User user = findCurrentUser();
+        Long id = currentUser.id();
+        User user = userRepository.findByIdForUpdate(id).orElseThrow(() -> userNotFound(id));
         boolean wanted = request.emailNotifications();
         if (user.isEmailNotifications() != wanted) {
             user.setEmailNotifications(wanted);
@@ -121,11 +134,10 @@ public class UserService implements UserApi {
         return new UserSettingsResponse(wanted);
     }
 
+    // For reads only: a method that changes the User must load it with findByIdForUpdate (see updateMySettings).
     private User findCurrentUser() {
         Long id = currentUser.id();
-        return userRepository
-                .findById(id)
-                .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User " + id + " not found"));
+        return userRepository.findById(id).orElseThrow(() -> userNotFound(id));
     }
 
     // PUT /api/v1/users/me/password. The id always comes from the token (CurrentUser), never from the

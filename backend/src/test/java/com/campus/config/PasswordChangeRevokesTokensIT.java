@@ -2,6 +2,7 @@ package com.campus.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -334,6 +335,51 @@ class PasswordChangeRevokesTokensIT {
                 .isZero();
     }
 
+    // #416 x #422: the e-mail settings PATCH used a plain findById, and Hibernate's UPDATE writes every
+    // column, so a password change that committed while the PATCH ran was written back over: old hash,
+    // old token version, so the stolen token worked again. Made deterministic: the PATCH waits on the
+    // row while the lock holder changes the password the way UserService.changePassword does.
+    // Without the lock the PATCH does not wait at its read but at its UPDATE, and this test fails.
+    @Test
+    void passwordChangeDuringASettingsSaveIsNotReverted() throws Exception {
+        TestUser user = register("oldPass123");
+        String oldToken = login(user, "oldPass123");
+        CompletableFuture<MockHttpServletResponse> settings;
+        try (RowLock lock = lockRow(user)) {
+            settings = async(() -> mockMvc.perform(patch(ME + "/settings")
+                            .header("Authorization", "Bearer " + oldToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"emailNotifications\": false}"))
+                    .andReturn()
+                    .getResponse());
+            lock.awaitBlocked(1);
+            lock.changePassword(user.id(), passwordEncoder.encode("newPass456"));
+        }
+        MockHttpServletResponse saved = settings.get(20, TimeUnit.SECONDS);
+
+        assertThat(saved.getStatus())
+                .as("setup: the settings PATCH must succeed (body: %s)", saved.getContentAsString())
+                .isEqualTo(200);
+        assertThat(versionOf(user))
+                .as(
+                        "a settings save must not write back the token version from before a password change; see UserService.updateMySettings (findByIdForUpdate)")
+                .isEqualTo(1);
+        assertThat(me(oldToken).getStatus())
+                .as(
+                        "the token from before the change must stay dead after the settings save; see UserService.updateMySettings")
+                .isEqualTo(401);
+        assertThat(loginResponse(user, "oldPass123").getStatus())
+                .as("the old password must not come back with the settings save; see UserService.updateMySettings")
+                .isEqualTo(401);
+        assertThat(loginResponse(user, "newPass456").getStatus())
+                .as("the new password must still log in; see UserService.updateMySettings")
+                .isEqualTo(200);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT email_notifications FROM users WHERE id = ?", Boolean.class, user.id()))
+                .as("the settings change itself must be saved; see UserService.updateMySettings")
+                .isFalse();
+    }
+
     // ---- helpers --------------------------------------------------------------------------------
 
     private record TestUser(long id, String email) {}
@@ -471,6 +517,16 @@ class PasswordChangeRevokesTokensIT {
             try (PreparedStatement update =
                     connection.prepareStatement("UPDATE users SET enabled = false WHERE id = ?")) {
                 update.setLong(1, userId);
+                update.executeUpdate();
+            }
+        }
+
+        // The two columns User.changePassword writes, inside the lock holder's transaction.
+        void changePassword(long userId, String passwordHash) throws Exception {
+            try (PreparedStatement update = connection.prepareStatement(
+                    "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?")) {
+                update.setString(1, passwordHash);
+                update.setLong(2, userId);
                 update.executeUpdate();
             }
         }

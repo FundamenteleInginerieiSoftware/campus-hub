@@ -3,6 +3,7 @@ package com.campus.user.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.description;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -402,7 +403,7 @@ class UserServiceTest {
     void updatingSettingsChangesTheFlagAndWritesOneAuditRow() {
         User user = studentWithId(7L, "h");
         when(currentUser.id()).thenReturn(7L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
 
         UserSettingsResponse result = userService.updateMySettings(new UpdateUserSettingsRequest(false));
 
@@ -415,11 +416,30 @@ class UserServiceTest {
         verify(auditService).record(7L, "USER_SETTINGS_CHANGED", "USER", 7L, "emailNotifications=false");
     }
 
+    // Bug fixed: a plain findById let this save write back a stale password hash, token version,
+    // enabled flag and role over a change committed meanwhile (Hibernate's UPDATE writes every column).
+    @Test
+    void updatingSettingsLocksTheRowLikeEveryOtherWrite() {
+        when(currentUser.id()).thenReturn(7L);
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(studentWithId(7L, "h")));
+
+        userService.updateMySettings(new UpdateUserSettingsRequest(false));
+
+        // Mockito's description() is the message when a verify fails, like .as() for assertThat.
+        verify(userRepository, description("settings save must lock the row; see UserService.updateMySettings"))
+                .findByIdForUpdate(7L);
+        verify(
+                        userRepository,
+                        never().description(
+                                        "settings save must not use the unlocked findById; see UserService.updateMySettings"))
+                .findById(any());
+    }
+
     @Test
     void updatingSettingsToTheSameValueWritesNoAuditRow() {
         User user = studentWithId(7L, "h");
         when(currentUser.id()).thenReturn(7L);
-        when(userRepository.findById(7L)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
 
         userService.updateMySettings(new UpdateUserSettingsRequest(true));
 
@@ -429,10 +449,10 @@ class UserServiceTest {
     @Test
     void updatingSettingsOfAMissingAccountIs404() {
         when(currentUser.id()).thenReturn(42L);
-        when(userRepository.findById(42L)).thenReturn(Optional.empty());
+        when(userRepository.findByIdForUpdate(42L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> userService.updateMySettings(new UpdateUserSettingsRequest(false)))
-                .as("missing user row must throw 404 USER_NOT_FOUND; see UserService.findCurrentUser")
+                .as("missing user row must throw 404 USER_NOT_FOUND; see UserService.updateMySettings")
                 .isInstanceOf(NotFoundException.class)
                 .extracting("code")
                 .isEqualTo("USER_NOT_FOUND");

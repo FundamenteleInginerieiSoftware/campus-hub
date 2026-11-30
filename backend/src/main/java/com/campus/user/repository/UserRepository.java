@@ -37,8 +37,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u.passwordHash from User u where u.id = :id")
     Optional<String> findPasswordHashById(@Param("id") Long id);
 
-    // Password change, step 2: a row lock held until the change commits (PostgreSQL: FOR NO KEY UPDATE, so
-    // inserts that only reference the user, like a booking, are not blocked). Stefania's disable, enable
+    // Every write to a user row (password change step 2, e-mail settings): a row lock held until the
+    // change commits (PostgreSQL: FOR NO KEY UPDATE, so inserts that only reference the user, like a
+    // booking, are not blocked). Stefania's disable, enable
     // and role change take the same lock (AdminUserRepository.findByIdForUpdate), so they wait for each
     // other instead of one overwriting the other.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
