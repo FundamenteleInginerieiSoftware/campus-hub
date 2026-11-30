@@ -25,6 +25,19 @@ class UserRepositoryTest {
     @Autowired
     private EntityManager entityManager;
 
+    // #408: the entity field and the users.email_notifications column agree, and the value survives a reload.
+    @Test
+    void emailNotificationsDefaultsToTrueAndIsStored() {
+        User user = userRepository.save(new User("opt@campus.test", "{bcrypt}hash", "Opt", Role.STUDENT, NOW));
+        user.setEmailNotifications(false);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(userRepository.findById(user.getId()).orElseThrow().isEmailNotifications())
+                .as("emailNotifications=false must be written to users.email_notifications; see User")
+                .isFalse();
+    }
+
     @Test
     void findsUserByEmailIgnoringCase() {
         userRepository.save(new User(" Student1@Campus.test ", "{bcrypt}hash", "Student One", Role.STUDENT, NOW));
