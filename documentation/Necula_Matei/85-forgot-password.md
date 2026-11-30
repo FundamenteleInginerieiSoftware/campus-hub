@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-11-30
-**Branch / PR:** `feat/user-forgot-password` (#PR, Refs #430)
+**Branch / PR:** `feat/user-forgot-password` (#438, Refs #430)
 **See also:** `78-revoke-tokens-on-password-change.md` (token version, lock order, BCrypt before the lock), `72-auth-rate-limiting.md` and `80-origin-verify-header.md` (the per-IP limit reused here), `70-change-password-endpoint.md` (password rules), `docs/api-contract.md` §2, §3, §5, `docs/report/security.md` §2
 
 ---
@@ -86,7 +86,7 @@ Until now a student who forgot the password was stuck: only an admin could help,
 
 ### How it was tested
 
-Full `./gradlew spotlessApply build` on PostgreSQL 18: **1624 tests, 0 failures** (147 test classes), JaCoCo gate, ArchUnit (28) and `DemoFlowIT` (13) green.
+Full `./gradlew spotlessApply build` on PostgreSQL 18: **1635 tests, 0 failures** (147 test classes, after merging `main` `0a364cce`), JaCoCo gate, ArchUnit (28) and `DemoFlowIT` (13) green.
 
 | Test class | Tests | What it proves |
 |---|---|---|
