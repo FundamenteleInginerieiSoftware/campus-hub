@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.util.DisconnectedClientHelper;
 
 /**
  * Converts exceptions thrown across all modules into RFC 9457 {@link ProblemDetail} JSON responses
@@ -142,6 +143,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception ex) {
+        // Closed browser tabs / aborted SSE connections are normal client disconnects, not server
+        // errors; returning null avoids logging ERROR lines that trip CloudWatch alarms (#402).
+        if (DisconnectedClientHelper.isClientDisconnectedException(ex)) {
+            log.debug("Client disconnected before response completed: {}", ex.getMessage());
+            return null;
+        }
         if (ex instanceof ErrorResponse spring) {
             HttpStatus status = HttpStatus.valueOf(spring.getStatusCode().value());
             return buildProblem(status, status.name(), spring.getBody().getDetail());
