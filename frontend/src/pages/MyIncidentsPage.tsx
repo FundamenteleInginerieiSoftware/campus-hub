@@ -173,7 +173,7 @@ export default function MyIncidentsPage() {
     {
       header: 'Photo',
       render: (i) =>
-        i.photoKey ? (
+        i.hasPhoto ? (
           <Tooltip label="View photo">
             <ActionIcon variant="subtle" aria-label={`View photo of incident #${i.id}`} onClick={() => setPhotoOf(i.id)}>
               <IconPhoto size={18} />

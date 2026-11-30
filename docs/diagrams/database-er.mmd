@@ -38,6 +38,7 @@ erDiagram
 
     reservations {
         BIGINT id PK
+        UUID bundle_id
         BIGINT user_id FK
         BIGINT asset_id FK
         BIGINT original_asset_id FK
@@ -103,6 +104,49 @@ erDiagram
         BIGINT version
     }
 
+    reservation_transfers {
+        BIGINT id PK
+        BIGINT reservation_id FK
+        BIGINT from_user_id FK
+        BIGINT to_user_id FK
+        VARCHAR_32 status
+        TIMESTAMP created_at
+        TIMESTAMP responded_at
+        BIGINT version
+    }
+
+    reservation_holds {
+        BIGINT id PK
+        BIGINT asset_id FK
+        BIGINT user_id FK
+        TIMESTAMP start_time
+        TIMESTAMP end_time
+        VARCHAR_32 status
+        TIMESTAMP expires_at
+        TIMESTAMP created_at
+        BIGINT version
+    }
+
+    calendar_feeds {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR_64 token_hash UK
+        TIMESTAMP created_at
+    }
+
+    idempotency_records {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR_128 idempotency_key
+        VARCHAR_64 request_hash
+        VARCHAR_32 status
+        INTEGER response_status
+        TEXT response_body
+        TIMESTAMP created_at
+        TIMESTAMP updated_at
+        TIMESTAMP expires_at
+    }
+
     categories ||--o{ assets : "category_id"
     lab_rooms ||--o{ assets : "lab_room_id"
     users ||--o{ reservations : "user_id"
@@ -116,3 +160,9 @@ erDiagram
     assets ||--o{ waitlist_entries : "asset_id"
     users ||--o{ waitlist_entries : "user_id"
     reservations |o--o{ waitlist_entries : "promoted_reservation_id"
+    reservations ||--o{ reservation_transfers : "reservation_id"
+    users ||--o{ reservation_transfers : "from_user_id / to_user_id"
+    assets ||--o{ reservation_holds : "asset_id"
+    users ||--o{ reservation_holds : "user_id"
+    users ||--o| calendar_feeds : "user_id"
+    users ||--o{ idempotency_records : "user_id"

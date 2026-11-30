@@ -97,7 +97,7 @@ public class IncidentController {
     @PostMapping(path = "/{id}/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Add or replace the photo of an incident (JPEG, PNG or WebP, max 5 MB); reporter or admin")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Photo stored; the incident comes back with its photoKey"),
+        @ApiResponse(responseCode = "200", description = "Photo stored; the incident comes back with hasPhoto = true"),
         @ApiResponse(
                 responseCode = "400",
                 description = "INVALID_PHOTO_TYPE (not JPEG/PNG/WebP, empty, or the bytes are not an image), "
