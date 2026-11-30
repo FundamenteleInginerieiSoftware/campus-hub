@@ -40,6 +40,9 @@ management:
 
 app:
   time-zone: Europe/Bucharest
+  # Where the React app runs, for links in e-mails (forgot password: <public-url>/reset-password?token=...).
+  # Locally the Vite dev server; prod sets APP_PUBLIC_URL (the CloudFront address, infra/ssm.tf).
+  public-url: http://localhost:5173
   jwt:
     expiration: 8h
   auth:
@@ -50,6 +53,9 @@ app:
       login-window: 1m
       max-register-attempts: 5
       register-window: 5m
+      max-forgot-password-requests: 5    # forgot password (#430): each may send an e-mail
+      max-reset-password-attempts: 10    # reset password with the e-mailed link
+      password-reset-window: 15m
       max-tracked-clients: 10000   # memory cap
       trust-forwarded-for: false   # true only behind CloudFront (application-prod.yml)
   messaging:

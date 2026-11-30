@@ -45,4 +45,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") Long id);
+
+    // Forgot password (PasswordResetService.requestReset): the account by e-mail, locked like above, so
+    // two requests for the same account at once queue and the "one e-mail a minute" check holds.
+    // Emails are stored lowercase (User's constructor), so the caller passes a lowercased value.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.email = :email")
+    Optional<User> findByEmailForUpdate(@Param("email") String email);
 }

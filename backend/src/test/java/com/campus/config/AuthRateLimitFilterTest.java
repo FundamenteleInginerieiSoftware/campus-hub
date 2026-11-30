@@ -319,6 +319,49 @@ class AuthRateLimitFilterTest {
                 .isEqualTo("invalid");
     }
 
+    // Forgot password (#430): a 204 still counts (unlike a login that worked), because it may have
+    // sent an e-mail; a reset counts whatever it answers.
+    @Test
+    void forgotAndResetPasswordCountEveryAttemptEvenA204() throws Exception {
+        limits.setMaxForgotPasswordRequests(1);
+        limits.setMaxResetPasswordAttempts(1);
+        chainStatus = 204;
+
+        send(post("/api/v1/auth/forgot-password", "198.51.100.40"));
+        MockHttpServletResponse secondForgot = send(post("/api/v1/auth/forgot-password", "198.51.100.40"));
+        send(post("/api/v1/auth/reset-password", "198.51.100.40"));
+        MockHttpServletResponse secondReset = send(post("/api/v1/auth/reset-password", "198.51.100.40"));
+
+        assertThat(secondForgot.getStatus())
+                .as(
+                        "2nd forgot-password with max 1 must get 429 even though the 1st answered 204; see AuthRateLimitFilter.doFilterInternal (everyAttemptCounts)")
+                .isEqualTo(429);
+        assertThat(secondReset.getStatus())
+                .as(
+                        "reset-password has its own count: its 1st passes, its 2nd gets 429; see AuthRateLimiter.tryPasswordReset")
+                .isEqualTo(429);
+        assertThat(secondReset.getHeader("Retry-After"))
+                .as("max 1 per 15 min: wait the whole window; see AuthRateLimitProperties.passwordResetWindow")
+                .isEqualTo("900");
+        assertThat(passedThrough.get())
+                .as("only the first forgot and the first reset reach the controller; see AuthRateLimitFilter")
+                .isEqualTo(2);
+    }
+
+    @Test
+    void getOnTheResetPathsIsNotCounted() throws Exception {
+        limits.setMaxForgotPasswordRequests(1);
+        for (int i = 0; i < 3; i++) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/auth/forgot-password");
+            request.setRemoteAddr("198.51.100.41");
+            send(request);
+        }
+
+        assertThat(passedThrough.get())
+                .as("only POST is limited, like the other auth endpoints; see AuthRateLimitFilter.endpointOf")
+                .isEqualTo(3);
+    }
+
     private MockHttpServletResponse send(MockHttpServletRequest request) throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
         filter.doFilter(request, response, (req, res) -> {
