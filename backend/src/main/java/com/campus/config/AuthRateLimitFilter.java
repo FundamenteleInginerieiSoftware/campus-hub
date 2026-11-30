@@ -20,8 +20,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Answers 429 to a client that fails {@code POST /api/v1/auth/login} or {@code PUT
- * /api/v1/users/me/password}, calls either of them or {@code /register} too often, so passwords
- * can't be guessed at full speed, BCrypt can't be kept busy and accounts can't be created in bulk.
+ * /api/v1/users/me/password}, calls either of them, {@code /register}, {@code /forgot-password} or
+ * {@code /reset-password} too often, so passwords can't be guessed at full speed, BCrypt can't be kept
+ * busy, accounts can't be created in bulk and reset e-mails can't be sent in bulk.
  * Every other request passes through untouched. SecurityConfig adds it to its filter chain.
  *
  * <p>Not a {@code @Component} on purpose: Spring Boot would also register a Filter bean as a
@@ -40,6 +41,12 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
     // the password, the one thing that throws the thief out.
     private static final RequestMatcher CHANGE_PASSWORD =
             PathPatternRequestMatcher.pathPattern(HttpMethod.PUT, "/api/v1/users/me/password");
+    // Forgot password (#430): every request counts, like register. Each one can send an e-mail, and a
+    // reset runs BCrypt on the new password.
+    private static final RequestMatcher FORGOT_PASSWORD =
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/forgot-password");
+    private static final RequestMatcher RESET_PASSWORD =
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/reset-password");
 
     private final AuthRateLimiter limiter;
     private final AuthRateLimitProperties properties;
@@ -60,9 +67,14 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
             return;
         }
         String client = clientOf(request);
-        boolean register = endpoint.equals("register");
-        AuthRateLimiter.Attempt attempt =
-                register ? limiter.tryRegister(client) : limiter.tryPasswordCheck(endpoint, client);
+        // Login and password change give a slot back when the password was right (below); the others
+        // count every attempt.
+        boolean everyAttemptCounts = !endpoint.equals("login") && !endpoint.equals("password-change");
+        AuthRateLimiter.Attempt attempt = switch (endpoint) {
+            case "register" -> limiter.tryRegister(client);
+            case "forgot-password", "reset-password" -> limiter.tryPasswordReset(endpoint, client);
+            default -> limiter.tryPasswordCheck(endpoint, client);
+        };
         long waitSeconds = attempt.waitSeconds();
         if (waitSeconds > 0) {
             // DEBUG, not WARN: an attacker hammering us would otherwise fill the log with one line
@@ -80,7 +92,7 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
         // rejected new password costs no BCrypt, so counting it too is harmless).
         int wrongPassword =
                 endpoint.equals("login") ? HttpServletResponse.SC_UNAUTHORIZED : HttpServletResponse.SC_BAD_REQUEST;
-        if (!register && response.getStatus() != wrongPassword) {
+        if (!everyAttemptCounts && response.getStatus() != wrongPassword) {
             limiter.passwordCheckSucceeded(endpoint, client, attempt.time());
         }
     }
@@ -92,6 +104,12 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
         }
         if (CHANGE_PASSWORD.matches(request)) {
             return "password-change";
+        }
+        if (FORGOT_PASSWORD.matches(request)) {
+            return "forgot-password";
+        }
+        if (RESET_PASSWORD.matches(request)) {
+            return "reset-password";
         }
         return REGISTER.matches(request) ? "register" : null;
     }

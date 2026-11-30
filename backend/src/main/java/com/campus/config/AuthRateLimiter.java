@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
  * (60 per minute, so one client can't keep the CPU busy with BCrypt by logging in with a correct
  * password in a loop). {@code PUT /api/v1/users/me/password} also checks a password with BCrypt, so
  * it gets the same two limits with its own counts. Register has one: every attempt (5 per 5 minutes).
+ * Forgot password and reset password (#430) count every attempt too, each with its own count.
  *
  * <p>In memory only: right for our single EC2 server, and a restart forgets every count. With
  * several servers each would count on its own (known limitation, docs/report/security.md).
@@ -38,8 +39,8 @@ class AuthRateLimiter {
     private final AuthRateLimitProperties properties;
 
     // "login 203.0.113.7" -> times of that client's recent attempts, oldest first. One client uses up
-    // to five entries: "login" (failed logins), "login-all" (every login), the same two for
-    // "password-change", and "register". Blocked
+    // to seven entries: "login" (failed logins), "login-all" (every login), the same two for
+    // "password-change", "register", "forgot-password" and "reset-password". Blocked
     // attempts are not added, so a list never holds more than its limit.
     // Bug fixed: when the map was full, every new client got a 429, so a few thousand IPv6 networks
     // could fill it and lock everyone else out of login. Fix: a LinkedHashMap in access order (the
@@ -95,10 +96,27 @@ class AuthRateLimiter {
 
     /** Checks the register limit. Every registration counts, also the ones that work. */
     synchronized Attempt tryRegister(String client) {
+        return tryEveryAttempt(
+                "register " + client, properties.getMaxRegisterAttempts(), properties.getRegisterWindow());
+    }
+
+    /**
+     * Checks the limit of {@code "forgot-password"} or {@code "reset-password"}, each with its own
+     * count. Every attempt counts: a forgot request that answers 204 may have sent an e-mail, and a
+     * reset that fails still ran BCrypt.
+     */
+    synchronized Attempt tryPasswordReset(String endpoint, String client) {
+        int max = endpoint.equals("forgot-password")
+                ? properties.getMaxForgotPasswordRequests()
+                : properties.getMaxResetPasswordAttempts();
+        return tryEveryAttempt(endpoint + " " + client, max, properties.getPasswordResetWindow());
+    }
+
+    // One count where every attempt stays counted until it leaves the window.
+    private Attempt tryEveryAttempt(String key, int max, Duration window) {
         Instant now = clock.instant();
-        Duration window = properties.getRegisterWindow();
-        ArrayDeque<Instant> times = recent("register " + client, window, now);
-        long wait = waitSeconds(times, properties.getMaxRegisterAttempts(), window, now);
+        ArrayDeque<Instant> times = recent(key, window, now);
+        long wait = waitSeconds(times, max, window, now);
         if (wait == 0) {
             times.addLast(now);
         }

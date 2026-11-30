@@ -11,6 +11,7 @@ import com.campus.user.api.UserApi;
 import com.campus.user.api.UserSummary;
 import com.campus.user.domain.User;
 import com.campus.user.repository.ActiveAccount;
+import com.campus.user.repository.PasswordResetTokenRepository;
 import com.campus.user.repository.UserRepository;
 import com.campus.user.web.ChangePasswordRequest;
 import com.campus.user.web.LoginResponse;
@@ -19,6 +20,9 @@ import com.campus.user.web.UpdateUserSettingsRequest;
 import com.campus.user.web.UserResponse;
 import com.campus.user.web.UserSettingsResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -41,6 +45,8 @@ public class UserService implements UserApi {
     private final AuditService auditService;
     private final AuthService authService;
     private final TransactionTemplate transaction; // Spring Boot's default one (REQUIRED)
+    private final PasswordResetTokenRepository resetTokenRepository;
+    private final Clock clock;
 
     // The entity is turned into a UserSummary inside the transaction: open-in-view is off, so the
     // User must not be used after this method returns.
@@ -211,6 +217,11 @@ public class UserService implements UserApi {
                 throw invalidCurrentPassword();
             }
             user.changePassword(newHash);
+            // Bug fixed (#430 review): a forgot-password link e-mailed before this change stayed usable for
+            // the rest of its 30 minutes, so whoever could read that e-mail could still set a password after
+            // the owner had chosen a new one. Fix: a password change ends every unused reset link of the
+            // user, in this transaction and under the same row lock, the lock a reset takes first too.
+            resetTokenRepository.markUnusedAsUsed(id, LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS));
             // Never record passwords or hashes in details: admins can read the audit log.
             auditService.record(id, "USER_PASSWORD_CHANGED", "USER", id, "Password changed");
             // The token carries the raised version. The commit happens when execute returns, before

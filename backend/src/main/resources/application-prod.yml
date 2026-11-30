@@ -13,6 +13,10 @@ spring:
 
 app:
   aws-region: ${AWS_REGION}
+  # The CloudFront address (SSM /campus/APP_PUBLIC_URL), the base of the forgot-password link. Never taken
+  # from the request's Host header. ":" = empty default: the app still starts without it, and just sends
+  # no reset e-mails (PasswordResetLinkSender logs a warning) until the parameter reaches the server.
+  public-url: ${APP_PUBLIC_URL:}
   jwt:
     secret: ${JWT_SECRET}
   auth:

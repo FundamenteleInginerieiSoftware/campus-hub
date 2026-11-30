@@ -85,6 +85,39 @@ class AuthRateLimiterTest {
                 .isEqualTo(1);
     }
 
+    // Forgot password (#430): every attempt counts, each endpoint and client on its own, and the other
+    // limits are not touched.
+    @Test
+    void forgotAndResetPasswordCountEveryAttemptSeparately() {
+        limits.setMaxForgotPasswordRequests(2);
+        limits.setMaxResetPasswordAttempts(1);
+        limits.setPasswordResetWindow(Duration.ofSeconds(900));
+
+        assertThat(limiter.tryPasswordReset("forgot-password", IP).waitSeconds())
+                .isZero();
+        assertThat(limiter.tryPasswordReset("forgot-password", IP).waitSeconds())
+                .isZero();
+        assertThat(limiter.tryPasswordReset("forgot-password", IP).waitSeconds())
+                .as(
+                        "3rd forgot-password within 900 s when max is 2: wait the full 900 s; see AuthRateLimiter.tryPasswordReset")
+                .isEqualTo(900);
+        assertThat(limiter.tryPasswordReset("reset-password", IP).waitSeconds())
+                .as("reset-password has its own count, not forgot-password's; see AuthRateLimiter.tryPasswordReset")
+                .isZero();
+        assertThat(limiter.tryPasswordReset("reset-password", IP).waitSeconds())
+                .as("2nd reset-password when max is 1 must wait; see AuthRateLimiter.tryPasswordReset")
+                .isEqualTo(900);
+        assertThat(limiter.tryPasswordReset("forgot-password", "198.51.100.2").waitSeconds())
+                .as("another IP has its own forgot-password count; see AuthRateLimiter.tryPasswordReset")
+                .isZero();
+        assertThat(limiter.tryRegister(IP).waitSeconds())
+                .as("the reset limits must not block register for the same IP; see AuthRateLimiter.tryRegister")
+                .isZero();
+        assertThat(limiter.tryPasswordCheck("login", IP).waitSeconds())
+                .as("the reset limits must not block login for the same IP; see AuthRateLimiter.tryPasswordCheck")
+                .isZero();
+    }
+
     @Test
     void loginAndRegisterAndDifferentClientsCountSeparately() {
         for (int i = 0; i < 3; i++) {

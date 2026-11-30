@@ -63,7 +63,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // Rules are checked top to bottom and the first match wins: specific paths go first.
                 .authorizeHttpRequests(auth -> auth.requestMatchers("/api/v1/auth/**")
-                        .permitAll() // ping, register, login
+                        .permitAll() // ping, register, login, forgot/reset password (#430)
                         .requestMatchers("/actuator/health/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
                         .permitAll() // AWS load balancer health check + Swagger UI
                         .requestMatchers("/error")

@@ -24,7 +24,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The rate limit through the real filter chain (SecurityConfig adds AuthRateLimitFilter), with the
  * real limits of application.yml: 10 failed logins and 60 logins in all per minute (the same for
- * password changes, counted apart), 5 registrations per 5 minutes.
+ * password changes, counted apart), 5 registrations per 5 minutes, 20 forgot-password requests and
+ * 10 reset-password attempts per 15 minutes.
  *
  * <p>Bug fixed: a {@code @TestPropertySource} here made Spring build a second application context
  * with its own database pool, and CI's PostgreSQL ran out of connections (ReservationConcurrencyIT
@@ -208,6 +209,54 @@ class AuthRateLimitIT {
                         .asString())
                 .as("second client IP reaches AuthService and gets INVALID_CREDENTIALS; see AuthService.login")
                 .isEqualTo("INVALID_CREDENTIALS");
+    }
+
+    // Forgot password (#430): the real limit is 20 per 15 minutes per IP. An unknown e-mail still
+    // answers 204 (no enumeration), so the 21st is the first refusal.
+    @Test
+    void blocksTwentyFirstForgotPasswordRequest() throws Exception {
+        String ip = "198.51.100.60";
+        String body = """
+                {"email": "nobody-rate@campus.test"}
+                """;
+        for (int attempt = 1; attempt <= 20; attempt++) {
+            MockHttpServletResponse response = postJson("/api/v1/auth/forgot-password", ip, body);
+            assertThat(response.getStatus())
+                    .as(
+                            "forgot-password %d of 20 must reach PasswordResetController and get 204; see AuthRateLimitFilter; body: %s",
+                            attempt, response.getContentAsString())
+                    .isEqualTo(204);
+        }
+
+        assertTooManyRequests(postJson("/api/v1/auth/forgot-password", ip, body), "/api/v1/auth/forgot-password");
+    }
+
+    // Reset password: 10 per 15 minutes per IP, every attempt counted.
+    @Test
+    void blocksEleventhResetPasswordAttempt() throws Exception {
+        String ip = "198.51.100.61";
+        String body = """
+                {"token": "not-a-real-token", "newPassword": "newpass123"}
+                """;
+        for (int attempt = 1; attempt <= 10; attempt++) {
+            MockHttpServletResponse response = postJson("/api/v1/auth/reset-password", ip, body);
+            assertThat(response.getStatus())
+                    .as(
+                            "reset-password %d of 10 with a junk token must reach PasswordResetService and get 400; see AuthRateLimitFilter; body: %s",
+                            attempt, response.getContentAsString())
+                    .isEqualTo(400);
+        }
+
+        assertTooManyRequests(postJson("/api/v1/auth/reset-password", ip, body), "/api/v1/auth/reset-password");
+    }
+
+    private MockHttpServletResponse postJson(String path, String ip, String body) throws Exception {
+        return mockMvc.perform(post(path)
+                        .with(remoteAddr(ip))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andReturn()
+                .getResponse();
     }
 
     private MockHttpServletResponse login(String ip, String body) throws Exception {

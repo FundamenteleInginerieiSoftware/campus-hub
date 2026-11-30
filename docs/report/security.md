@@ -77,6 +77,17 @@ Login, register (#388) and the password change (#422) are rate limited per clien
 | Password not trimmed | Spaces can be part of a password |
 | `AdminBootstrap` checks the same limits | A bad `ADMIN_PASSWORD` stops startup instead of creating an un-loggable admin |
 
+### Forgot password (`#430`)
+
+| Step | What happens | Why |
+|---|---|---|
+| Ask | `POST /api/v1/auth/forgot-password {email}` answers **`204` for every e-mail** (unknown, disabled, capped or real) | No account enumeration |
+| Link | 32 bytes `SecureRandom` (256 bits), base64url; the table keeps only its **SHA-256**; valid **30 min**, **single use**; a new link, a reset or a password change ends the older unused ones | A database leak gives no working link; a stale e-mail in the inbox is useless |
+| Mail | Sent by an `AFTER_COMMIT` listener through Matei's own `PasswordResetMailer` (SES in `prod`, a log line in dev), never through `NotificationService` | A rollback never mails a dead link; the #416 opt-out can't block a reset, and the link never reaches the live stream a token thief may hold open |
+| Link base | Only from `app.public-url` (`APP_PUBLIC_URL`, the CloudFront address), checked at startup; never from the request's `Host` | Prevents reset-link poisoning |
+| Reset | `POST /api/v1/auth/reset-password {token,newPassword}`: an unknown, used or expired link stops before BCrypt; otherwise BCrypt first, then one short transaction that locks the user row and the link row and re-checks them; raises `token_version` (every older JWT gets `401`, `#422`); `204`, then the user logs in | Two resets with one link: exactly one wins. Unknown, expired, used or disabled: one `400 INVALID_RESET_TOKEN` (no `404`/`410` oracle) |
+| Limits | Per IP (`AuthRateLimitFilter`): 20 forgot requests and 10 resets per 15 min, `429` + `Retry-After`; per account: 1 mail a minute, 5 an hour | Stops guessing and inbox flooding |
+
 ### The token (JWT)
 
 | Property | Value | Where |
