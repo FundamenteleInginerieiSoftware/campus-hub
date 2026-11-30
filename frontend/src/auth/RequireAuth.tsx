@@ -37,7 +37,11 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
   }
   if (!user) {
     // Remember where the user wanted to go, so the login page can send them back there.
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    // Bug fixed (#392): only the path was kept, so /incidents?assetId=7 came back as /incidents and the
+    // "Report a problem" links (My reservations, asset details) lost the asset after an expired session.
+    // The query string is kept too. It travels in router state, not in the URL, so a link can't use it to
+    // send someone to another site after login.
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }
   return children
 }
