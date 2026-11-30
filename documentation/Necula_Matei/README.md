@@ -109,6 +109,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 81 | [81-deploy-role-ecr-batchgetimage.md](81-deploy-role-ecr-batchgetimage.md) | Deploy role gets `ecr:BatchGetImage` on the `campus-hub` repo: the runner's newer Docker checks the pushed manifest by digest, ECR answered 403, no image after 22 Nov reached AWS; first live `deploy.yml` run green | #434 |
 | 82 | [82-diagrams-refresh-w11.md](82-diagrams-refresh-w11.md) | Component + AWS deployment diagrams re-verified against the code and re-rendered with pinned PlantUML: new arrows (`incident` to `NotificationService`, `findCurrentCheckout`, `wantsEmailNotifications`, `findActiveRoleForTokenVersion`), `X-Origin-Verify` header, CloudWatch alarms, graceful stop | #433 |
 | 83 | [83-decision-forgot-password-account-contact.md](83-decision-forgot-password-account-contact.md) | Team decision of 30 Nov (#418): forgot password, My account page and admin contact are in before 6 Dec; who builds what, Matei's parts (#430, #431, #432) |
+| 84 | [84-account-profile-endpoint.md](84-account-profile-endpoint.md) | `PATCH /api/v1/users/me` (full name, trimmed, max 100, audit `USER_PROFILE_UPDATED` only on change) and `createdAt` in `UserResponse` for Stefania's `/account` page (#431) |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals

@@ -74,7 +74,7 @@ class AuthServiceTest {
 
         UserResponse response = authService.register(new RegisterRequest(" New@Campus.test ", "secret123", "New One"));
 
-        assertThat(response).isEqualTo(new UserResponse(7L, "new@campus.test", "New One", Role.STUDENT));
+        assertThat(response).isEqualTo(new UserResponse(7L, "new@campus.test", "New One", Role.STUDENT, now()));
         verify(userRepository)
                 .saveAndFlush(argThat(saved -> saved.getPasswordHash().startsWith("{bcrypt}")
                         && passwordEncoder.matches("secret123", saved.getPasswordHash())));
@@ -111,7 +111,7 @@ class AuthServiceTest {
         LoginResponse response = authService.login(new LoginRequest("Admin@Campus.test", "password"));
 
         assertThat(response.expiresIn()).isEqualTo(28800);
-        assertThat(response.user()).isEqualTo(new UserResponse(1L, "admin@campus.test", "Admin", Role.ADMIN));
+        assertThat(response.user()).isEqualTo(new UserResponse(1L, "admin@campus.test", "Admin", Role.ADMIN, now()));
         Jwt token = decode(response.accessToken());
         assertThat(token.getSubject()).isEqualTo("1");
         assertThat(token.getClaimAsString("email")).isEqualTo("admin@campus.test");
