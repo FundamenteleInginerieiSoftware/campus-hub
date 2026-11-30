@@ -13,9 +13,10 @@ import {
   useMantineColorScheme,
 } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { IconFlask, IconLogout, IconMoon, IconSun } from '@tabler/icons-react'
+import { IconFlask, IconKey, IconLogout, IconMoon, IconSun } from '@tabler/icons-react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth.ts'
+import ChangePasswordModal from '../components/ChangePasswordModal.tsx'
 import LiveToasts from '../live/LiveToasts.tsx'
 import { menuFor, titleFor } from './navigation.ts'
 
@@ -34,6 +35,7 @@ export default function AppLayout() {
   const { user, logout } = useAuth()
   const location = useLocation()
   const [menuOpen, { toggle: toggleMenu, close: closeMenu }] = useDisclosure(false)
+  const [passwordOpen, { open: openPassword, close: closePassword }] = useDisclosure(false)
   const { setColorScheme } = useMantineColorScheme()
   const colorScheme = useComputedColorScheme('light')
 
@@ -124,6 +126,11 @@ export default function AppLayout() {
                 {user.role === 'ADMIN' ? 'Administrator' : 'Student'}
               </Text>
             </div>
+            <Tooltip label="Change password">
+              <ActionIcon variant="subtle" color="gray" onClick={openPassword} aria-label="Change password">
+                <IconKey size={16} />
+              </ActionIcon>
+            </Tooltip>
             <Tooltip label="Log out">
               <ActionIcon variant="subtle" color="gray" onClick={logout} aria-label="Log out">
                 <IconLogout size={16} />
@@ -139,6 +146,9 @@ export default function AppLayout() {
 
       {/* Live notifications (#290): mounted here once, so the stream opens after login and closes on logout. */}
       <LiveToasts />
+
+      {/* Mounted only while open, so the fields are empty every time it opens (#380). */}
+      {passwordOpen && <ChangePasswordModal onClose={closePassword} />}
     </AppShell>
   )
 }
