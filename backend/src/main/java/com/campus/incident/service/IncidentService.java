@@ -363,6 +363,11 @@ public class IncidentService {
      * <p>Bug fixed (#146): an asset retired while its incident was open stays RETIRED. markAvailable throws
      * 409 ASSET_RETIRED for it, which rolled back the resolve, so the incident could never be closed. Only an
      * asset that is still UNDER_MAINTENANCE goes back to AVAILABLE.
+     *
+     * <p>Decision (#269 point 3): every UNDER_MAINTENANCE today comes from an incident (only this module calls
+     * markUnderMaintenance; an admin cannot set the status by hand), so "no incident keeps it out of use"
+     * means the maintenance is over. If a manual maintenance status is ever added, this check must also ask
+     * whether that manual reason still holds (see docs/modules/incident.md).
      */
     private void releaseAssetIfNoOtherIncident(Long assetId) {
         catalogApi.lockForBooking(assetId);
@@ -408,7 +413,7 @@ public class IncidentService {
                 report.getDescription(),
                 report.getSeverity(),
                 report.getStatus(),
-                report.getPhotoKey(),
+                report.getPhotoKey() != null,
                 report.getCreatedAt(),
                 report.getResolvedAt(),
                 report.getResolvedById(),
