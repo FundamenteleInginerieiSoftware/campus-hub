@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-11-30 (reworked twice after security reviews)
-**Branch / PR:** `feat/auth-revoke-tokens-on-password-change` (#PR)
+**Branch / PR:** `feat/auth-revoke-tokens-on-password-change` (#422)
 **See also:** `70-change-password-endpoint.md` (the endpoint, #379), `22-token-account-check.md` (account check on every request, #117/#128), `57-active-role-fresh-read.md` (fresh read, #312), `docs/report/security.md` §2 and §9, `docs/api-contract.md` §2, §3
 
 ---
