@@ -17,11 +17,14 @@ app:
     secret: ${JWT_SECRET}
   auth:
     rate-limit:
-      # Port 8080 is open only to CloudFront's origin-facing IPs (infra/security_groups.tf), i.e. any
-      # CloudFront distribution, not only ours; a secret origin header is a planned infra follow-up.
       # CloudFront writes the real client IP as the last X-Forwarded-For entry. Without this every
       # student would share CloudFront's IP.
       trust-forwarded-for: true
+      # Port 8080 is open to every CloudFront distribution (infra/security_groups.tf), not only ours,
+      # so X-Forwarded-For counts only on requests that carry our distribution's secret
+      # X-Origin-Verify header (infra/cdn.tf, SSM /campus/ORIGIN_VERIFY_SECRET). ":" = empty default:
+      # until the infra change is applied the app starts and trusts the header as before.
+      origin-verify-secret: ${ORIGIN_VERIFY_SECRET:}
   storage:
     photo-bucket: ${PHOTO_BUCKET}
   messaging:

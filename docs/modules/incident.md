@@ -22,9 +22,10 @@ Today **only this module** puts an asset in `UNDER_MAINTENANCE`: `CatalogApi.mar
 If a manual maintenance status is ever added (e.g. calibration), resolving an old incident would make that asset bookable too early. That change must then also record **why** the asset is in maintenance (incident vs manual) and `releaseAssetIfNoOtherIncident` must keep a manually maintained asset as it is.
 
 ## Photo
-One photo per incident (JPEG, PNG or WebP, max 5 MB), upload while `OPEN` or `IN_REPAIR`, reporter or admin. The responses say only **whether** a photo exists (`hasPhoto`); the image comes from `GET /api/v1/incidents/{id}/photo`, which runs the owner check. The storage key stays on the server (#269 point 5). A replaced photo is deleted after the commit; on an unknown commit outcome both files are kept (#269 point 4).
+One photo per incident (JPEG, PNG or WebP, max 5 MB), upload while `OPEN` or `IN_REPAIR`, reporter or admin. The responses say only **whether** a photo exists (`hasPhoto`); the image comes from `GET /api/v1/incidents/{id}/photo`, which runs the owner check. The storage key stays on the server (#269 point 5). A replaced photo is deleted after the commit; on an unknown commit outcome both files are kept (#269 point 4). The frontend shrinks large photos before upload (`frontend/src/api/photoResize.ts`: at most 1600 px, JPEG 0.85) and offers **Take photo** (camera) and **Choose file** buttons, so a phone photo from the demo fits the 5 MB limit (#396).
 
 ## Business rules
 - Max 3 `OPEN` reports per student, checked under a per-student lock (`IncidentQuotaConcurrencyIT`).
 - Every triage action and photo change is audited.
+- Resolve and reject notify the reporter through `NotificationService.notifyUser` **after the commit** (#395): a live toast in the open tab, plus an e-mail in prod unless the user turned e-mails off (#408). Not sent when the admin who closes it is also the reporter, nor for a repeated resolve/reject. A failing notification is logged and never fails the request.
 - Someone else's incident answers `404 INCIDENT_NOT_FOUND`, so ids are not revealed.
