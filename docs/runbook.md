@@ -165,14 +165,16 @@ DRILL_HOST=$(aws rds describe-db-instances --region eu-central-1 \
 echo "Drill endpoint: $DRILL_HOST"
 ```
 
-Verify data integrity from the EC2 server. `$DRILL_HOST` is **not** set inside an SSM shell (a variable of your laptop's shell is empty on the server), so print the endpoint above and paste it into the command, or send the command non-interactively with the host written in:
+Verify data integrity from the EC2 server. Run this on the laptop (`jq` is needed). `$DRILL_HOST` and `$INSTANCE_ID` expand on the laptop, `\$DB_PASSWORD` stays literal and expands on the server (it is never printed). The JSON is built with `jq` because the CLI shorthand `--parameters commands="..."` breaks on the commas and quotes in the SQL.
 
 ```bash
-# On your laptop: run it on the server without a shell; the host is inlined, DB_PASSWORD never leaves the server
-aws ssm send-command --region eu-central-1 --instance-ids "$INSTANCE_ID" \
-  --document-name AWS-RunShellScript \
-  --parameters commands="set -a; source /etc/campus.env; set +a; docker run --rm -e PGPASSWORD=\"\$DB_PASSWORD\" postgres:18 psql \"host=$DRILL_HOST port=5432 dbname=campus user=campus sslmode=require\" -c \"SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 5;\" -c \"SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM assets) AS assets, (SELECT count(*) FROM reservations) AS reservations;\""
-# then read the output with: aws ssm get-command-invocation --command-id <id from above> --instance-id "$INSTANCE_ID"
+CMD="set -a; source /etc/campus.env; set +a; docker run --rm -e PGPASSWORD=\"\$DB_PASSWORD\" postgres:18 psql \"host=$DRILL_HOST port=5432 dbname=campus user=campus sslmode=require\" -c \"SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 5;\" -c \"SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM assets) AS assets, (SELECT count(*) FROM reservations) AS reservations;\""
+CID=$(aws ssm send-command --region eu-central-1 --instance-ids "$INSTANCE_ID" \
+  --document-name AWS-RunShellScript --parameters "$(jq -n --arg c "$CMD" '{commands:[$c]}')" \
+  --query 'Command.CommandId' --output text)
+sleep 20   # the first run also pulls postgres:18
+aws ssm get-command-invocation --region eu-central-1 --command-id "$CID" --instance-id "$INSTANCE_ID" \
+  --query '[Status,StandardOutputContent]' --output text
 ```
 
 Notes: `set -a; source /etc/campus.env; set +a` exports `DB_PASSWORD` (a plain `source` leaves it unexported, so `docker run -e` gets nothing); never echo it. The first run pulls `postgres:18` (10 to 20 s). The counts are the snapshot's, not today's: a snapshot older than the demo data shows `assets 0`.

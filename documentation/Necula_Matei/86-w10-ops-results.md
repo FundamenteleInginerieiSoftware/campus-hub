@@ -67,6 +67,7 @@ EC2 CPU max 5.7% (health run) and 1.9% (the other two); RDS CPU max 6.0%; all 5 
 |---|---|
 | The restore wait was not stated | Says about 7 min (`creating`, then `backing-up`) |
 | `$DRILL_HOST` was empty on the server: the runbook spliced it into a single-quoted `bash -c`, and a variable of the laptop's shell does not exist inside the SSM shell | Print the endpoint and paste it, or use `aws ssm send-command --document-name AWS-RunShellScript` with the host inlined |
+| The first runbook fix used the CLI shorthand `--parameters commands="..."`; the review ran it and it failed to parse (`Expected: ',', received: '"'`: commas and quotes in the SQL) | JSON built with `jq` (`--parameters "$(jq -n --arg c "$CMD" '{commands:[$c]}')"`), proved on the live server (Flyway rows + counts printed) |
 | `source /etc/campus.env` did not export `DB_PASSWORD` to `docker run -e` | `set -a; source /etc/campus.env; set +a` |
 | Three separate count queries printed three tables | One row: `SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM assets) AS assets, (SELECT count(*) FROM reservations) AS reservations;` |
 | First run looked stuck | Note: it pulls `postgres:18` (10 to 20 s) |

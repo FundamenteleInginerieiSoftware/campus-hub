@@ -149,7 +149,7 @@ void lockForBooking(Long assetId);
 **End of every task (the agent does this, in the same PR, before asking for review):** the docs travel with the code, so `main` always says what is really done and nobody has to write the status for you.
 1. **Personal doc:** add `documentation/<Surname_Name>/NN-<topic>.md` (Part 1 + Part 2, section 6), or update this PR's doc if it already has one.
 2. **Your section of `docs/whats-left.md`** (the one with your name): mark what this PR finishes, add what it leaves open or what it now waits for.
-3. **Your area in section 7 (Status) of this file:** append `<what, in a few words> (#437)` to the bullet of your module. Add the PR number with a second push right after `gh pr create`.
+3. **Your area in section 7 (Status) of this file:** append `<what, in a few words> (#PR)` to the bullet of your module. Add the PR number with a second push right after `gh pr create`.
 4. **Shared docs this change touches:** `docs/api-contract.md` (API changed), `docs/modules/<module>.md` (public API or how to test changed), `docs/diagrams/` (entity or migration changed), `docs/decisions.md` (a team decision was made).
 
 Edit only the lines of your own area. The shared lines (the date line of section 7, the "Open PRs" table and milestones in `whats-left.md`, PROGRESS.md and the README status) are refreshed by Matei once a week: those are the lines every open PR would fight over in merge conflicts.
