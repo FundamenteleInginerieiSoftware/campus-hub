@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-12-03
 **Files:** `frontend/src/pages/AccountPage.tsx`, `frontend/src/components/ChangePasswordForm.tsx`, `frontend/src/components/EmailNotificationsSwitch.tsx`, `frontend/src/layout/AppLayout.tsx`, `frontend/src/layout/navigation.ts`, `frontend/src/App.tsx`, `frontend/src/api/auth.ts`, `frontend/src/auth/AuthProvider.tsx`, `frontend/src/auth/useAuth.ts`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** #TBD (Closes #431)
+**PR:** #441 (Closes #431)
 
 ---
 
