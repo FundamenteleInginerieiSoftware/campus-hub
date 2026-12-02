@@ -116,25 +116,27 @@ export default function AppLayout() {
             wrap="nowrap"
             style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 'var(--mantine-radius-md)' }}
           >
-            <UnstyledButton
-              component={Link}
-              to="/account"
-              onClick={closeMenu}
-              aria-label="My account"
-              style={{ display: 'flex', alignItems: 'center', gap: 'var(--mantine-spacing-xs)', minWidth: 0, flex: 1 }}
-            >
-              <Avatar radius="xl" size={32} color="campus">
-                {initials(user.fullName)}
-              </Avatar>
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <Text size="sm" fw={600} truncate>
-                  {user.fullName}
-                </Text>
-                <Text size="xs" c="dimmed" truncate>
-                  {user.role === 'ADMIN' ? 'Administrator' : 'Student'} · My account
-                </Text>
-              </div>
-            </UnstyledButton>
+            <Tooltip label="My account" position="top-start">
+              <UnstyledButton
+                component={Link}
+                to="/account"
+                onClick={closeMenu}
+                aria-label="My account"
+                style={{ display: 'flex', alignItems: 'center', gap: 'var(--mantine-spacing-xs)', minWidth: 0, flex: 1 }}
+              >
+                <Avatar radius="xl" size={32} color="campus">
+                  {initials(user.fullName)}
+                </Avatar>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <Text size="sm" fw={600} truncate>
+                    {user.fullName}
+                  </Text>
+                  <Text size="xs" c="dimmed" truncate>
+                    {user.role === 'ADMIN' ? 'Administrator' : 'Student'}
+                  </Text>
+                </div>
+              </UnstyledButton>
+            </Tooltip>
             <Tooltip label="Log out">
               <ActionIcon variant="subtle" color="gray" onClick={logout} aria-label="Log out">
                 <IconLogout size={16} />

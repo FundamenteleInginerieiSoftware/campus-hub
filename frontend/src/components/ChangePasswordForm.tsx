@@ -1,12 +1,17 @@
-import { Alert, Button, Group, PasswordInput, Stack } from '@mantine/core'
-import { IconCheck } from '@tabler/icons-react'
+import { Button, Group, PasswordInput, Stack } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
 import { changePassword, passwordProblem } from '../api/auth.ts'
 import ErrorAlert from './ErrorAlert.tsx'
 
-// The "Password" section of the My account page (#431). It was the Change password window (#380);
-// the form and its checks are the same, only the window around it is gone.
-export default function ChangePasswordForm() {
+type Props = {
+  // Called after a successful change; the My account page closes the form and shows a green notice.
+  onChanged: () => void
+  onCancel: () => void
+}
+
+// Opened by the "Change password" button of the My account page (#431). It was the Change password window
+// (#380); the form and its checks are the same. The page mounts it only while open, so the fields start empty.
+export default function ChangePasswordForm({ onChanged, onCancel }: Props) {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -14,7 +19,6 @@ export default function ChangePasswordForm() {
   const [confirmError, setConfirmError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const [done, setDone] = useState(false)
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -30,18 +34,14 @@ export default function ChangePasswordForm() {
 
     setSubmitting(true)
     setError(null)
-    setDone(false)
     try {
       await changePassword(currentPassword, newPassword)
       // The old password no longer works. This tab stays logged in: changePassword saved the new token
       // (#422); logins on other devices and tabs that kept the old token have to sign in again.
-      setCurrentPassword('')
-      setNewPassword('')
-      setConfirmPassword('')
-      setDone(true)
+      // The page closes (unmounts) the form now, so submitting is only reset on an error.
+      onChanged()
     } catch (err) {
       setError(err)
-    } finally {
       setSubmitting(false)
     }
   }
@@ -50,12 +50,8 @@ export default function ChangePasswordForm() {
     <form onSubmit={handleSubmit}>
       <Stack>
         <ErrorAlert error={error} />
-        {done && (
-          <Alert color="green" icon={<IconCheck size={18} />}>
-            Your password was changed. Other devices have to log in again with the new one.
-          </Alert>
-        )}
         <PasswordInput
+          autoFocus
           label="Current password"
           autoComplete="current-password"
           required
@@ -89,6 +85,9 @@ export default function ChangePasswordForm() {
           }}
         />
         <Group justify="flex-end">
+          <Button variant="default" onClick={onCancel} disabled={submitting}>
+            Cancel
+          </Button>
           <Button type="submit" loading={submitting}>
             Change password
           </Button>
