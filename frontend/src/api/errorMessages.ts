@@ -91,7 +91,7 @@ const MESSAGES: Record<string, string> = {
   WAITLIST_ALREADY_JOINED: 'You are already on the waitlist for this equipment and time slot.',
   WAITLIST_LIMIT_REACHED: 'You are already on 5 waitlists. Leave one before joining another.',
   WAITLIST_ENTRY_NOT_FOUND: 'This waitlist entry was not found or has already been removed.',
-  INVALID_WAITLIST_STATUS_TRANSITION: 'This waitlist entry is no longer waiting (it was already promoted or removed).',
+  INVALID_WAITLIST_STATUS_TRANSITION: 'This waitlist entry is no longer waiting (it was already promoted, expired or removed).',
   PROJECT_COMPONENT_UNAVAILABLE: 'Not enough free units of one of the project parts in this time slot. Try another slot.',
   MISSING_PARAMETER: 'Pick a piece of equipment or a category first.',
 

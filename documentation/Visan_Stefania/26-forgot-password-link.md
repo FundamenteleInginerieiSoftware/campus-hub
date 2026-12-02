@@ -38,6 +38,8 @@ His two pages were ready, but nobody could reach them: the list of pages of the 
 
 `RATE_LIMIT_EXCEEDED` already had a text since #413.
 
+Also in this PR, from Matei's review of #428: `INVALID_WAITLIST_STATUS_TRANSITION` now says the entry was "already promoted, expired or removed", because Calin's `WaitlistEntry` also refuses an `EXPIRED` or `SKIPPED_QUOTA_FULL` entry.
+
 ### 4. What is not mine
 
 The endpoints `POST /api/v1/auth/forgot-password` and `/reset-password`, the `password_reset_tokens` table and both pages are Matei's (#438). After a reset the backend raises `token_version` (#422), so every old login stops working.
