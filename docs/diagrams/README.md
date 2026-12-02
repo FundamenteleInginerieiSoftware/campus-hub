@@ -11,6 +11,8 @@ Text sources live next to their exported PNGs. PlantUML (`.puml`) and Mermaid (`
 | `reservation-lifecycle.mmd` | State diagram of a reservation (`CONFIRMED`, `CHECKED_OUT`, `OVERDUE`, ...) | Calin |
 | `reservation-booking-sequence.mmd` | Sequence diagram: booking flow with pessimistic row lock, quota check, and overlap validation | Calin |
 | `reassignment-sequence.mmd` | Sequence diagram: incident report → `AssetDamagedEvent` → reassignment engine | Calin |
+| `incident-lifecycle.mmd` | State diagram of an incident report (`OPEN`, `IN_REPAIR`, `RESOLVED`, `REJECTED`): what each severity does to the asset, when `AssetDamagedEvent` goes out, when the asset is released and the reporter notified | Stefania |
+| `use-case.puml` | UML use case diagram: visitor, student, admin, scheduler and e-mail service, grouped by module and owner; Observer triggers to the reassignment engine *(render the `.png` with PlantUML)* | Stefania |
 | `asset-lifecycle.mmd` | State diagram of an equipment asset (`AVAILABLE`, `UNDER_MAINTENANCE`, `RETIRED`) | Liviu |
 | `catalog-and-common-class.mmd` | UML class diagram of `catalog`, `common` (`error`, `paging`, `audit`), `storage`, and `notification` | Liviu |
 | `database-er.mmd` | Entity-Relationship (ER) diagram of all 8 PostgreSQL 18 tables from Flyway migrations | Liviu |
