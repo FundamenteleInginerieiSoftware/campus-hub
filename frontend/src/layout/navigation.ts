@@ -72,6 +72,10 @@ export function titleFor(pathname: string): string {
   if (pathname.startsWith('/calendar-sync')) {
     return 'Calendar sync'
   }
+  // My account is opened from the user card at the bottom of the side menu (#431), not from the menu list.
+  if (pathname.startsWith('/account')) {
+    return 'My account'
+  }
   // One incident (/incidents/12) is opened from My incidents, the Incident queue or the Reassignment log.
   if (/^\/incidents\/[^/]+/.test(pathname)) {
     return 'Incident details'

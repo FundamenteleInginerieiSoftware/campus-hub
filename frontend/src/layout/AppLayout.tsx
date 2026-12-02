@@ -9,15 +9,14 @@ import {
   Text,
   ThemeIcon,
   Tooltip,
+  UnstyledButton,
   useComputedColorScheme,
   useMantineColorScheme,
 } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { IconFlask, IconKey, IconLogout, IconMoon, IconSettings, IconSun } from '@tabler/icons-react'
+import { IconFlask, IconLogout, IconMoon, IconSun } from '@tabler/icons-react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth.ts'
-import AccountSettingsModal from '../components/AccountSettingsModal.tsx'
-import ChangePasswordModal from '../components/ChangePasswordModal.tsx'
 import LiveToasts from '../live/LiveToasts.tsx'
 import { menuFor, titleFor } from './navigation.ts'
 
@@ -36,8 +35,6 @@ export default function AppLayout() {
   const { user, logout } = useAuth()
   const location = useLocation()
   const [menuOpen, { toggle: toggleMenu, close: closeMenu }] = useDisclosure(false)
-  const [passwordOpen, { open: openPassword, close: closePassword }] = useDisclosure(false)
-  const [settingsOpen, { open: openSettings, close: closeSettings }] = useDisclosure(false)
   const { setColorScheme } = useMantineColorScheme()
   const colorScheme = useComputedColorScheme('light')
 
@@ -111,42 +108,38 @@ export default function AppLayout() {
         </AppShell.Section>
 
         <AppShell.Section>
-          {/* Matei's review of #427: with three buttons the card left ~25px for the name and the role ran into the
-              icons. The buttons now sit in one tight group and both texts are cut with "..." when they don't fit. */}
+          {/* The card opens My account (#431): profile, password and e-mail settings live there, so only
+              Log out stays next to it. With three buttons here the name had about 25px (Matei's review of #427). */}
           <Group
             gap="xs"
             p="xs"
             wrap="nowrap"
             style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 'var(--mantine-radius-md)' }}
           >
-            <Avatar radius="xl" size={32} color="campus">
-              {initials(user.fullName)}
-            </Avatar>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <Text size="sm" fw={600} truncate>
-                {user.fullName}
-              </Text>
-              <Text size="xs" c="dimmed" truncate>
-                {user.role === 'ADMIN' ? 'Administrator' : 'Student'}
-              </Text>
-            </div>
-            <Group gap={0} wrap="nowrap">
-              <Tooltip label="Account settings">
-                <ActionIcon size="sm" variant="subtle" color="gray" onClick={openSettings} aria-label="Account settings">
-                  <IconSettings size={16} />
-                </ActionIcon>
-              </Tooltip>
-              <Tooltip label="Change password">
-                <ActionIcon size="sm" variant="subtle" color="gray" onClick={openPassword} aria-label="Change password">
-                  <IconKey size={16} />
-                </ActionIcon>
-              </Tooltip>
-              <Tooltip label="Log out">
-                <ActionIcon size="sm" variant="subtle" color="gray" onClick={logout} aria-label="Log out">
-                  <IconLogout size={16} />
-                </ActionIcon>
-              </Tooltip>
-            </Group>
+            <UnstyledButton
+              component={Link}
+              to="/account"
+              onClick={closeMenu}
+              aria-label="My account"
+              style={{ display: 'flex', alignItems: 'center', gap: 'var(--mantine-spacing-xs)', minWidth: 0, flex: 1 }}
+            >
+              <Avatar radius="xl" size={32} color="campus">
+                {initials(user.fullName)}
+              </Avatar>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <Text size="sm" fw={600} truncate>
+                  {user.fullName}
+                </Text>
+                <Text size="xs" c="dimmed" truncate>
+                  {user.role === 'ADMIN' ? 'Administrator' : 'Student'} · My account
+                </Text>
+              </div>
+            </UnstyledButton>
+            <Tooltip label="Log out">
+              <ActionIcon variant="subtle" color="gray" onClick={logout} aria-label="Log out">
+                <IconLogout size={16} />
+              </ActionIcon>
+            </Tooltip>
           </Group>
         </AppShell.Section>
       </AppShell.Navbar>
@@ -158,9 +151,6 @@ export default function AppLayout() {
       {/* Live notifications (#290): mounted here once, so the stream opens after login and closes on logout. */}
       <LiveToasts />
 
-      {/* Mounted only while open, so the fields are empty every time it opens (#380). */}
-      {passwordOpen && <ChangePasswordModal onClose={closePassword} />}
-      {settingsOpen && <AccountSettingsModal onClose={closeSettings} />}
     </AppShell>
   )
 }

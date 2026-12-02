@@ -55,9 +55,11 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     setStartupError(null)
   }, [])
 
+  const updateUser = useCallback((updated: User) => setUser(updated), [])
+
   const value = useMemo(
-    () => ({ user, loading, startupError, retry, login, logout }),
-    [user, loading, startupError, retry, login, logout],
+    () => ({ user, loading, startupError, retry, login, logout, updateUser }),
+    [user, loading, startupError, retry, login, logout, updateUser],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
