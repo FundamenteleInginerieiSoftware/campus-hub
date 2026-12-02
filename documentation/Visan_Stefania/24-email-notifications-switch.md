@@ -34,6 +34,8 @@ The user comes from the token, never from the body (AGENTS §5), so there is no 
 - **Read on open:** AppLayout mounts the window only while it is open (same as `ChangePasswordModal`), so each opening asks the server for the current value. A spinner shows until it arrives; an `ignore` flag stops a late answer from updating a closed window.
 - **Saved at once, put back on error:** the switch moves immediately, then `PATCH` runs. On success the value from the answer is kept; on error the previous value comes back and `ErrorAlert` shows the friendly text for the `code`. With a single setting, a separate **Save** button would only be one more click to forget.
 - **No double request:** the switch is disabled while saving, and `toggle` returns early if a save is already running.
+- **Not closed mid-save:** like `ChangePasswordModal`, the window ignores close while a `PATCH` is running, so a failed save can still show its error (Matei's review).
+- **The user card in the side menu:** a third button (gear, key, log out) left the name about 25px and pushed "Administrator" into the icons. The three buttons now sit in their own tight group (`gap={0}`, `size="sm"`), the card uses `gap="xs"`, and both the name and the role are cut with "..." when they don't fit (Matei's review).
 
 ### 3. What local testing can show
 

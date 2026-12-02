@@ -48,7 +48,8 @@ export default function AccountSettingsModal({ onClose }: Props) {
   }
 
   return (
-    <Modal opened onClose={onClose} title="Account settings" centered>
+    // Not closed while a PATCH is in flight (same as ChangePasswordModal), so a failed save can still show its error.
+    <Modal opened onClose={() => !saving && onClose()} title="Account settings" centered>
       <Stack>
         <ErrorAlert error={error} />
         {emailNotifications === null ? (
@@ -59,9 +60,8 @@ export default function AccountSettingsModal({ onClose }: Props) {
           )
         ) : (
           <Switch
-            data-autofocus
             label="E-mail notifications"
-            description="E-mails when a booking is moved or cancelled, or when one of your reports is closed."
+            description="E-mails for booking updates and when one of your reports is closed."
             checked={emailNotifications}
             disabled={saving}
             onChange={(event) => toggle(event.currentTarget.checked)}

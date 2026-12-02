@@ -111,8 +111,10 @@ export default function AppLayout() {
         </AppShell.Section>
 
         <AppShell.Section>
+          {/* Matei's review of #427: with three buttons the card left ~25px for the name and the role ran into the
+              icons. The buttons now sit in one tight group and both texts are cut with "..." when they don't fit. */}
           <Group
-            gap="sm"
+            gap="xs"
             p="xs"
             wrap="nowrap"
             style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 'var(--mantine-radius-md)' }}
@@ -124,25 +126,27 @@ export default function AppLayout() {
               <Text size="sm" fw={600} truncate>
                 {user.fullName}
               </Text>
-              <Text size="xs" c="dimmed">
+              <Text size="xs" c="dimmed" truncate>
                 {user.role === 'ADMIN' ? 'Administrator' : 'Student'}
               </Text>
             </div>
-            <Tooltip label="Account settings">
-              <ActionIcon variant="subtle" color="gray" onClick={openSettings} aria-label="Account settings">
-                <IconSettings size={16} />
-              </ActionIcon>
-            </Tooltip>
-            <Tooltip label="Change password">
-              <ActionIcon variant="subtle" color="gray" onClick={openPassword} aria-label="Change password">
-                <IconKey size={16} />
-              </ActionIcon>
-            </Tooltip>
-            <Tooltip label="Log out">
-              <ActionIcon variant="subtle" color="gray" onClick={logout} aria-label="Log out">
-                <IconLogout size={16} />
-              </ActionIcon>
-            </Tooltip>
+            <Group gap={0} wrap="nowrap">
+              <Tooltip label="Account settings">
+                <ActionIcon size="sm" variant="subtle" color="gray" onClick={openSettings} aria-label="Account settings">
+                  <IconSettings size={16} />
+                </ActionIcon>
+              </Tooltip>
+              <Tooltip label="Change password">
+                <ActionIcon size="sm" variant="subtle" color="gray" onClick={openPassword} aria-label="Change password">
+                  <IconKey size={16} />
+                </ActionIcon>
+              </Tooltip>
+              <Tooltip label="Log out">
+                <ActionIcon size="sm" variant="subtle" color="gray" onClick={logout} aria-label="Log out">
+                  <IconLogout size={16} />
+                </ActionIcon>
+              </Tooltip>
+            </Group>
           </Group>
         </AppShell.Section>
       </AppShell.Navbar>
