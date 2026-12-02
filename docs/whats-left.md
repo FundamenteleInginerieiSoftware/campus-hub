@@ -115,7 +115,7 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 | W9 | ~~#392 query string lost on the login redirect~~ (✅ #421, `RequireAuth` keeps `pathname + search`) | – |
 | W9 | ~~Frontend for Matei's #422 (old tokens rejected after a password change)~~ (✅ #425, `changePassword` saves the new token, 204 still accepted; `apiFetch` clears only the token it sent) | – |
 | W9 | Full flow locally and on AWS · responsive layout · give Matei the prod build command and output folder | Matei's deploy |
-| W10–W12 | Coverage ≥ 70% (`incident.service`, user admin) · **manual E2E checklist** · final use case + incident state diagrams · **Observer doc** · **user manual** with screenshots · **demo script** + 2 rehearsals + video backup (you lead the demo) | – |
+| W10–W12 | Coverage ≥ 70% (`incident.service`, user admin) · **manual E2E checklist** · final use case + incident state diagrams · **Observer doc** · **user manual** with screenshots · ~~report chapter~~ (written, `docs/report/incidents-and-frontend.md`: incident rules and states, Observer link, photos, notifications, reliability, user admin, frontend foundation and pages, tests) · **demo script** + 2 rehearsals + video backup (you lead the demo) | – |
 
 ## 7a. New features, one per member (agreed 16 Nov)
 
