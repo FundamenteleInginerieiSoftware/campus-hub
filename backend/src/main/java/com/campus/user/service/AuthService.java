@@ -88,6 +88,10 @@ public class AuthService {
     // No @Transactional here on purpose: it kept a database connection open during the slow BCrypt check.
     // login only reads, through one repository call (which runs in its own read-only transaction), and
     // builds the response from plain columns (no lazy fields), so it needs no transaction around it.
+    //
+    // The hash it checks and the token version it signs come from that same single row read. A login
+    // that raced a password change and matched the OLD hash therefore also signs the OLD version, and
+    // its token stops working as soon as the change commits.
     public LoginResponse login(LoginRequest request) {
         User user = userRepository
                 .findByEmailIgnoreCase(request.email().trim())
@@ -95,6 +99,14 @@ public class AuthService {
                 .filter(found -> fitsBcrypt(request.password())
                         && passwordEncoder.matches(request.password(), found.getPasswordHash()))
                 .orElseThrow(() -> new UnauthorizedException("INVALID_CREDENTIALS", "Wrong email or password"));
+        return loginResponse(user);
+    }
+
+    // The login answer for a user whose credentials were already checked. Also used by
+    // UserService.changePassword to hand out a fresh token after the old ones were revoked.
+    // Public on purpose: AuthService is a Spring proxy (@Transactional on register), and a non-public
+    // method called through a proxy may run on the proxy object itself, whose fields are all null.
+    public LoginResponse loginResponse(User user) {
         return new LoginResponse(createToken(user), tokenLifetime.toSeconds(), UserResponse.from(user));
     }
 
@@ -103,15 +115,18 @@ public class AuthService {
         return password.getBytes(StandardCharsets.UTF_8).length <= 72;
     }
 
-    // The claims are part of the contract: Stefania's CurrentUser reads "sub", and the decoder rejects
-    // the token once "exp" has passed. Since #117 SecurityConfig takes the role from the database on
-    // every request, not from "roles"; the claim stays because docs/api-contract.md section 3 lists it.
+    // The claims are part of the contract: Stefania's CurrentUser reads "sub", the decoder rejects
+    // the token once "exp" has passed, and SecurityConfig rejects it once "ver" differs from the
+    // user's token version (raised by every password change). Since #117 SecurityConfig takes the
+    // role from the database on every request, not from "roles"; the claim stays because
+    // docs/api-contract.md section 3 lists it.
     private String createToken(User user) {
         Instant now = clock.instant();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .subject(user.getId().toString())
                 .claim("email", user.getEmail())
                 .claim("roles", List.of(user.getRole().name()))
+                .claim("ver", user.getTokenVersion()) // SecurityConfig.tokenVersion reads it back
                 .issuedAt(now)
                 .expiresAt(now.plus(tokenLifetime))
                 .build();
