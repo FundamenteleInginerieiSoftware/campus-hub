@@ -79,12 +79,32 @@ const MESSAGES: Record<string, string> = {
   INVALID_BUNDLE_SIZE: 'A group booking has too few or too many items.',
   CONCURRENT_IDEMPOTENT_REQUEST: 'This booking is already being processed. Wait a moment and check My reservations.',
 
+  // Codes that still showed the raw English `detail` (#393). Texts for Calin's and Matei's codes follow
+  // their backend messages; the owners confirm them in review.
+  DUPLICATE_ASSET_IN_BUNDLE: 'The same piece of equipment is in the group booking twice. Remove the duplicate and try again.',
+  OWN_RESERVATION_CONFLICT: 'You already have a booking that covers this time slot.',
+  RESERVATION_ALREADY_EXPIRED: 'This booking has already ended, so it cannot be extended.',
+  INVALID_HOLD_STATUS_TRANSITION: 'This slot hold is no longer active. Please select the time slot again.',
+  INVALID_IDEMPOTENCY_KEY: 'The booking request could not be sent. Please reload the page and try again.',
+  IDEMPOTENCY_KEY_PAYLOAD_MISMATCH: 'This booking request was already sent with different details. Please reload the page and try again.',
+  SLOT_ALREADY_FREE: 'This time slot is free now, so you can book it directly instead of joining the waitlist.',
+  WAITLIST_ALREADY_JOINED: 'You are already on the waitlist for this equipment and time slot.',
+  WAITLIST_LIMIT_REACHED: 'You are already on 5 waitlists. Leave one before joining another.',
+  WAITLIST_ENTRY_NOT_FOUND: 'This waitlist entry was not found or has already been removed.',
+  INVALID_WAITLIST_STATUS_TRANSITION: 'This waitlist entry is no longer waiting (it was already promoted or removed).',
+  PROJECT_COMPONENT_UNAVAILABLE: 'Not enough free units of one of the project parts in this time slot. Try another slot.',
+  MISSING_PARAMETER: 'Pick a piece of equipment or a category first.',
+
   // Generic codes from the error handler (api-contract §5) that pages can hit (#171)
   INVALID_PARAMETER: 'Some values in the request are not valid. Please check them and try again.',
   MALFORMED_REQUEST: 'The request could not be read. Please check the form and try again.',
   NOT_FOUND: 'This page or item does not exist.',
   STALE_VERSION: 'Someone else changed this just now. Please reload and try again.',
   INTERNAL_ERROR: 'Something went wrong on the server. Please try again in a moment.',
+  BAD_REQUEST: 'The request could not be processed. Please check the form and try again.',
+  REQUEST_REJECTED: 'The address contains characters that are not allowed.',
+  METHOD_NOT_ALLOWED: 'This action is not available here.',
+  UNSUPPORTED_MEDIA_TYPE: 'This kind of data cannot be sent here.',
 }
 
 export function errorMessage(error: unknown): string {
