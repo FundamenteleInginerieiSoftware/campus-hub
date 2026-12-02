@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-12-01
 **Files:** `frontend/src/App.tsx`, `frontend/src/pages/LoginPage.tsx`, `frontend/src/api/errorMessages.ts`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** #TBD (Refs #430)
+**PR:** #440 (Refs #430)
 
 ---
 

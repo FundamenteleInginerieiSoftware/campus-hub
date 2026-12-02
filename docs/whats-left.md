@@ -114,7 +114,7 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 | W9 | ~~#395 notify the reporter on resolve / reject~~ (✅ #420, after commit, through `NotificationService`, not for an admin's own report) · ~~#394 link a report to the current check-out~~ (✅ #426, `reservation_id` filled for the holder or an admin, "Reported during booking #N" on Incident details) | – |
 | W9 | ~~#392 query string lost on the login redirect~~ (✅ #421, `RequireAuth` keeps `pathname + search`) | – |
 | W9 | ~~Frontend for Matei's #422 (old tokens rejected after a password change)~~ (✅ #425, `changePassword` saves the new token, 204 still accepted; `apiFetch` clears only the token it sent) | – |
-| W9 | ~~#430 "Forgot password?" link on Login + `/forgot-password`, `/reset-password` routes for Matei's pages~~ (✅ #TBD, public routes, `INVALID_RESET_TOKEN` text) | – |
+| W9 | ~~#430 "Forgot password?" link on Login + `/forgot-password`, `/reset-password` routes for Matei's pages~~ (✅ #440, public routes, `INVALID_RESET_TOKEN` text) | – |
 | W9 | Full flow locally and on AWS · responsive layout · give Matei the prod build command and output folder | Matei's deploy |
 | W10–W12 | Coverage ≥ 70% (`incident.service`, user admin) · **manual E2E checklist** · final use case + incident state diagrams · **Observer doc** · **user manual** with screenshots · **demo script** + 2 rehearsals + video backup (you lead the demo) | – |
 
