@@ -1,6 +1,6 @@
 # Incidents, User Administration & Frontend (Vișan Ștefania)
 
-**Author:** Vișan Ștefania (Member 4: incidents, user administration, frontend lead, CI) · **State of the code:** `main` on 3 Dec 2026
+**Author:** Vișan Ștefania (Member 4: incidents, user administration, frontend lead, CI) · **State of the code:** `main` on 3 Dec 2026, plus my open PRs #427, #428, #440, #441 (e-mail switch, error texts, forgot-password link, My account page)
 **Scope:** the `incident` module (reports, triage, photos, equipment reliability), the admin user endpoints (`user/admin`), `CurrentUser` (`common.security`), and the React frontend (scaffold, API client, routing, error texts, the incident and admin pages).
 
 Everything below was checked against the code, the Flyway migrations and the tests on `main`. Diagrams: `docs/diagrams/incident-lifecycle.mmd` (incident states), `docs/diagrams/use-case.puml` (use cases).
