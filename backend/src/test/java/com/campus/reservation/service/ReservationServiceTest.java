@@ -4465,4 +4465,197 @@ class ReservationServiceTest {
         verify(catalogApi, never()).lockForBooking(anyLong());
         verify(reservationRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("markPickupReminded: records timestamp once for CONFIRMED booking starting within 30m (#406)")
+    void markPickupReminded_setsTimestampOnceWithinWindow() {
+        // TEST_CLOCK is 2026-11-02T10:00:00 Europe/Bucharest
+        Reservation booking = new Reservation(
+                USER_ID,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 10, 30),
+                LocalDateTime.of(2026, 11, 2, 12, 0),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        ReflectionTestUtils.setField(booking, "id", 301L);
+
+        when(reservationRepository.findByIdForUpdate(301L)).thenReturn(Optional.of(booking));
+
+        Optional<ReservationService.ReminderTarget> first = reservationService.markPickupReminded(301L, 30);
+        Optional<ReservationService.ReminderTarget> second = reservationService.markPickupReminded(301L, 30);
+
+        assertThat(first)
+                .as(
+                        "first markPickupReminded within 30m window must return locked target; see ReservationService.markPickupReminded")
+                .isPresent();
+        assertThat(first.get().userId())
+                .as("reminder target must use the locked reservation owner; see ReservationService.markPickupReminded")
+                .isEqualTo(USER_ID);
+        assertThat(booking.getPickupRemindedAt())
+                .as("pickupRemindedAt must stamp the current Clock time; see ReservationService.markPickupReminded")
+                .isEqualTo(LocalDateTime.of(2026, 11, 2, 10, 0, 0));
+        assertThat(second)
+                .as(
+                        "second markPickupReminded must be idempotent and return empty; see ReservationService.markPickupReminded")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("markReturnReminded: records timestamp once for CHECKED_OUT booking ending within 15m (#406)")
+    void markReturnReminded_setsTimestampOnceWithinWindow() {
+        // TEST_CLOCK is 2026-11-02T10:00:00 Europe/Bucharest
+        Reservation booking = new Reservation(
+                USER_ID,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 8, 30),
+                LocalDateTime.of(2026, 11, 2, 10, 15),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        booking.checkOut(LocalDateTime.of(2026, 11, 2, 8, 35));
+        ReflectionTestUtils.setField(booking, "id", 302L);
+
+        when(reservationRepository.findByIdForUpdate(302L)).thenReturn(Optional.of(booking));
+
+        Optional<ReservationService.ReminderTarget> first = reservationService.markReturnReminded(302L, 15);
+        Optional<ReservationService.ReminderTarget> second = reservationService.markReturnReminded(302L, 15);
+
+        assertThat(first)
+                .as(
+                        "first markReturnReminded within 15m window must return locked target; see ReservationService.markReturnReminded")
+                .isPresent();
+        assertThat(first.get().userId())
+                .as("reminder target must use the locked reservation owner; see ReservationService.markReturnReminded")
+                .isEqualTo(USER_ID);
+        assertThat(booking.getReturnRemindedAt())
+                .as("returnRemindedAt must stamp the current Clock time; see ReservationService.markReturnReminded")
+                .isEqualTo(LocalDateTime.of(2026, 11, 2, 10, 0, 0));
+        assertThat(second)
+                .as(
+                        "second markReturnReminded must be idempotent and return empty; see ReservationService.markReturnReminded")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("markReturnReminded: reminds again after extendEndTime clears returnRemindedAt (#406)")
+    void markReturnReminded_remindsAgainAfterExtend() {
+        // TEST_CLOCK is 2026-11-02T10:00:00 Europe/Bucharest; both 10:05 and extended 10:15 are within 15m.
+        Reservation booking = new Reservation(
+                USER_ID,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 8, 30),
+                LocalDateTime.of(2026, 11, 2, 10, 5),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        booking.checkOut(LocalDateTime.of(2026, 11, 2, 8, 35));
+        ReflectionTestUtils.setField(booking, "id", 303L);
+        when(reservationRepository.findByIdForUpdate(303L)).thenReturn(Optional.of(booking));
+
+        Optional<ReservationService.ReminderTarget> first = reservationService.markReturnReminded(303L, 15);
+        assertThat(first)
+                .as("initial return reminder within 15m must succeed; see ReservationService.markReturnReminded")
+                .isPresent();
+
+        // Extending moves endTime to 10:15 and resets returnRemindedAt to null.
+        booking.extendEndTime(LocalDateTime.of(2026, 11, 2, 10, 15));
+        assertThat(booking.getReturnRemindedAt())
+                .as("extending endTime must reset returnRemindedAt; see Reservation.extendEndTime")
+                .isNull();
+
+        Optional<ReservationService.ReminderTarget> afterExtend = reservationService.markReturnReminded(303L, 15);
+        assertThat(afterExtend)
+                .as(
+                        "after extending a booking, markReturnReminded must fire again in the 15m window; see ReservationService.markReturnReminded")
+                .isPresent();
+        assertThat(afterExtend.get().endTime())
+                .as("post-extend reminder must reference the new endTime; see ReservationService.markReturnReminded")
+                .isEqualTo(LocalDateTime.of(2026, 11, 2, 10, 15));
+    }
+
+    @Test
+    @DisplayName(
+            "markPickupReminded: skips missing, non-CONFIRMED, already-started, and beyond-horizon bookings (#406)")
+    void markPickupReminded_skipsBoundaryAndInvalidStates() {
+        // TEST_CLOCK is 2026-11-02T10:00:00 Europe/Bucharest
+        when(reservationRepository.findByIdForUpdate(401L)).thenReturn(Optional.empty());
+        assertThat(reservationService.markPickupReminded(401L, 30))
+                .as("missing reservation must skip pickup reminder; see ReservationService.markPickupReminded")
+                .isEmpty();
+
+        Reservation cancelled = new Reservation(
+                USER_ID,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 10, 20),
+                LocalDateTime.of(2026, 11, 2, 11, 20),
+                LocalDateTime.of(2026, 11, 1, 12, 0));
+        cancelled.cancel(LocalDateTime.of(2026, 11, 1, 13, 0), "No longer needed");
+        when(reservationRepository.findByIdForUpdate(402L)).thenReturn(Optional.of(cancelled));
+        assertThat(reservationService.markPickupReminded(402L, 30))
+                .as("non-CONFIRMED reservation must skip pickup reminder; see ReservationService.markPickupReminded")
+                .isEmpty();
+
+        Reservation startedAtNow = new Reservation(
+                USER_ID,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 10, 0),
+                LocalDateTime.of(2026, 11, 2, 11, 0),
+                LocalDateTime.of(2026, 11, 1, 12, 0));
+        when(reservationRepository.findByIdForUpdate(403L)).thenReturn(Optional.of(startedAtNow));
+        assertThat(reservationService.markPickupReminded(403L, 30))
+                .as("booking starting at now must skip pickup reminder; see ReservationService.markPickupReminded")
+                .isEmpty();
+
+        Reservation beyondHorizon = new Reservation(
+                USER_ID,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 10, 31),
+                LocalDateTime.of(2026, 11, 2, 11, 31),
+                LocalDateTime.of(2026, 11, 1, 12, 0));
+        when(reservationRepository.findByIdForUpdate(404L)).thenReturn(Optional.of(beyondHorizon));
+        assertThat(reservationService.markPickupReminded(404L, 30))
+                .as("booking beyond 30m horizon must skip pickup reminder; see ReservationService.markPickupReminded")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("markReturnReminded: skips missing, non-CHECKED_OUT, past-end, and beyond-horizon bookings (#406)")
+    void markReturnReminded_skipsBoundaryAndInvalidStates() {
+        // TEST_CLOCK is 2026-11-02T10:00:00 Europe/Bucharest
+        when(reservationRepository.findByIdForUpdate(501L)).thenReturn(Optional.empty());
+        assertThat(reservationService.markReturnReminded(501L, 15))
+                .as("missing reservation must skip return reminder; see ReservationService.markReturnReminded")
+                .isEmpty();
+
+        Reservation confirmedNotOut = new Reservation(
+                USER_ID,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 9, 0),
+                LocalDateTime.of(2026, 11, 2, 10, 10),
+                LocalDateTime.of(2026, 11, 1, 12, 0));
+        when(reservationRepository.findByIdForUpdate(502L)).thenReturn(Optional.of(confirmedNotOut));
+        assertThat(reservationService.markReturnReminded(502L, 15))
+                .as("non-CHECKED_OUT reservation must skip return reminder; see ReservationService.markReturnReminded")
+                .isEmpty();
+
+        Reservation endingAtNow = new Reservation(
+                USER_ID,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 8, 30),
+                LocalDateTime.of(2026, 11, 2, 10, 0),
+                LocalDateTime.of(2026, 11, 1, 12, 0));
+        endingAtNow.checkOut(LocalDateTime.of(2026, 11, 2, 8, 35));
+        when(reservationRepository.findByIdForUpdate(503L)).thenReturn(Optional.of(endingAtNow));
+        assertThat(reservationService.markReturnReminded(503L, 15))
+                .as("booking ending at now must skip return reminder; see ReservationService.markReturnReminded")
+                .isEmpty();
+
+        Reservation beyondHorizon = new Reservation(
+                USER_ID,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 8, 30),
+                LocalDateTime.of(2026, 11, 2, 10, 16),
+                LocalDateTime.of(2026, 11, 1, 12, 0));
+        beyondHorizon.checkOut(LocalDateTime.of(2026, 11, 2, 8, 35));
+        when(reservationRepository.findByIdForUpdate(504L)).thenReturn(Optional.of(beyondHorizon));
+        assertThat(reservationService.markReturnReminded(504L, 15))
+                .as(
+                        "booking ending beyond 15m horizon must skip return reminder; see ReservationService.markReturnReminded")
+                .isEmpty();
+    }
 }

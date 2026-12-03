@@ -206,4 +206,28 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
     List<Reservation> findCheckedOutOverlapping(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
     List<Reservation> findByAssetIdAndStatusInOrderByStartTimeAsc(Long assetId, Collection<ReservationStatus> statuses);
+
+    // CONFIRMED bookings starting within (now, horizon] that have not yet received a pickup reminder (#406).
+    @Query("""
+        select r from Reservation r
+        where r.status = com.campus.reservation.api.ReservationStatus.CONFIRMED
+          and r.pickupRemindedAt is null
+          and r.startTime > :now
+          and r.startTime <= :horizon
+        order by r.startTime asc, r.id asc
+        """)
+    List<Reservation> findConfirmedDueForPickupReminder(
+            @Param("now") LocalDateTime now, @Param("horizon") LocalDateTime horizon);
+
+    // CHECKED_OUT bookings ending within (now, horizon] that have not yet received a return reminder (#406).
+    @Query("""
+        select r from Reservation r
+        where r.status = com.campus.reservation.api.ReservationStatus.CHECKED_OUT
+          and r.returnRemindedAt is null
+          and r.endTime > :now
+          and r.endTime <= :horizon
+        order by r.endTime asc, r.id asc
+        """)
+    List<Reservation> findCheckedOutDueForReturnReminder(
+            @Param("now") LocalDateTime now, @Param("horizon") LocalDateTime horizon);
 }

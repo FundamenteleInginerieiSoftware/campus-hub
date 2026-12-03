@@ -88,6 +88,8 @@ Each document is structured in two parts:
 | 69 | [`69-create-reservation-apifetch.md`](./69-create-reservation-apifetch.md) | Migrate `createReservation` onto Shared `apiFetch` (#362 Final Follow-up) | Routed `createReservation` through `apiFetch` with `options.headers` (`Idempotency-Key`), enabling global 401 session logout and closing the last `#362` item |
 | 70 | [`70-my-reservations-live-refresh.md`](./70-my-reservations-live-refresh.md) | Refresh My Reservations on Live Notification (#398) | Subscribed `MyReservationsPage` to `subscribeLive` so reassignment/waitlist/cancellation updates appear in place without reloading |
 | 71 | [`71-simulator-take-out-of-service.md`](./71-simulator-take-out-of-service.md) | Maintenance Simulator "Take Out of Service" Action (#400) | Reused `ReportIncidentModal` with `initialAssetId` on simulator results and linked directly to `/admin/reassignments` for dry-run vs real comparison |
+| 72 | [`72-pickup-and-return-reminders.md`](./72-pickup-and-return-reminders.md) | Pre-Pickup & Pre-Return Reminders (#406) | `pickup_reminded_at` / `return_reminded_at` Flyway migration + partial indexes, idempotent `FOR UPDATE` reminder stamps, `@Scheduled` `sendUpcomingReminders` job |
+| 73 | [`73-book-again-past-reservations.md`](./73-book-again-past-reservations.md) | "Book Again" on Past Reservations (#407) | `computeBookAgainSlot` helper, prefilled `CalendarBookingView` props, one-click **Book again** modal on past rows in `MyReservationsPage` |
 
 
 
