@@ -11,6 +11,8 @@ export type AuthState = {
   retry: () => void
   login: (email: string, password: string) => Promise<void>
   logout: () => void
+  // After the My account page saves a new name, so the side menu shows it without a reload (#431).
+  updateUser: (user: User) => void
 }
 
 export const AuthContext = createContext<AuthState | null>(null)

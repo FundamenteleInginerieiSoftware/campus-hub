@@ -133,7 +133,14 @@ class ReassignmentServiceTest {
         assertThat(savedLog.getStrategy()).isEqualTo("SameModelStrategy");
         assertThat(savedLog.getCreatedAt().getNano()).isZero();
         assertThat(savedLog.getCreatedAt()).isEqualTo(LocalDateTime.of(2026, 11, 2, 10, 0, 0));
-        verify(notificationService).notifyUser(eq(USER_ID), eq("Reservation Reassigned"), contains("Substitute Scope"));
+        verify(notificationService)
+                .notifyUser(
+                        eq(USER_ID),
+                        eq("Reservation Reassigned"),
+                        argThat(msg -> msg.contains("Mon, 2 Nov 14:00–16:00")
+                                && msg.contains("Damaged Scope")
+                                && msg.contains("Substitute Scope")
+                                && msg.contains("same model substitute")));
     }
 
     @Test
@@ -191,6 +198,12 @@ class ReassignmentServiceTest {
                 .save(argThat(log -> log.getToAssetId().equals(30L)
                         && log.getOutcome() == ReassignmentOutcome.REASSIGNED
                         && log.getStrategy().equals("SameCategoryStrategy")));
+        verify(notificationService)
+                .notifyUser(
+                        eq(USER_ID),
+                        eq("Reservation Reassigned"),
+                        eq("Your reservation #1 (Mon, 2 Nov 14:00–16:00) has been moved from Damaged Scope "
+                                + "to Category Substitute (same category substitute) due to equipment maintenance."));
     }
 
     @Test
@@ -264,6 +277,12 @@ class ReassignmentServiceTest {
                 .save(argThat(log -> log.getToAssetId().equals(30L)
                         && log.getOutcome() == ReassignmentOutcome.REASSIGNED
                         && log.getStrategy().equals("SameCategoryStrategy")));
+        verify(notificationService)
+                .notifyUser(
+                        eq(USER_ID),
+                        eq("Reservation Reassigned"),
+                        eq("Your reservation #1 (Mon, 2 Nov 14:00–16:00) has been moved from Damaged Scope "
+                                + "to Category Substitute (same category substitute) due to equipment maintenance."));
     }
 
     @Test
@@ -292,7 +311,13 @@ class ReassignmentServiceTest {
                         && log.getToAssetId() == null
                         && log.getOutcome() == ReassignmentOutcome.FORCE_CANCELLED
                         && log.getStrategy() == null));
-        verify(notificationService).notifyUser(eq(USER_ID), eq("Reservation Cancelled"), contains("cancelled"));
+        verify(notificationService)
+                .notifyUser(
+                        eq(USER_ID),
+                        eq("Reservation Cancelled"),
+                        eq("Your reservation #1 for Damaged Scope (Mon, 2 Nov 14:00–16:00) "
+                                + "has been cancelled due to equipment failure (incident #100); "
+                                + "no substitute was available."));
     }
 
     @Test
@@ -365,12 +390,12 @@ class ReassignmentServiceTest {
 
         when(mockProcessor.processSingleBooking(eq(event), eq(b1), eq(damagedAsset)))
                 .thenReturn(Optional.of(new ReassignmentBookingProcessor.ReassignmentExecutionResult(
-                        ReassignmentOutcome.REASSIGNED, "Sub 1", 10L)));
+                        ReassignmentOutcome.REASSIGNED, "Sub 1", 10L, "SameModelStrategy")));
         when(mockProcessor.processSingleBooking(eq(event), eq(b2), eq(damagedAsset)))
                 .thenThrow(new ObjectOptimisticLockingFailureException("Stale version on b2", new Throwable()));
         when(mockProcessor.processSingleBooking(eq(event), eq(b3), eq(damagedAsset)))
                 .thenReturn(Optional.of(new ReassignmentBookingProcessor.ReassignmentExecutionResult(
-                        ReassignmentOutcome.REASSIGNED, "Sub 3", 30L)));
+                        ReassignmentOutcome.REASSIGNED, "Sub 3", 30L, "SameCategoryStrategy")));
 
         service.handle(event);
 
@@ -496,7 +521,12 @@ class ReassignmentServiceTest {
                         && log.getToAssetId().equals(SUBSTITUTE_ASSET_ID)
                         && log.getOutcome() == ReassignmentOutcome.REASSIGNED
                         && "SAME_MODEL".equals(log.getStrategy())));
-        verify(notificationService).notifyUser(eq(USER_ID), eq("Reservation Reassigned"), contains("retired"));
+        verify(notificationService)
+                .notifyUser(
+                        eq(USER_ID),
+                        eq("Reservation Reassigned"),
+                        eq("Your reservation #1 (Mon, 2 Nov 14:00–16:00) has been moved from Scope #1 "
+                                + "to Substitute Scope (SAME_MODEL substitute) because Scope #1 was retired."));
     }
 
     @Test
@@ -528,7 +558,12 @@ class ReassignmentServiceTest {
                         && log.getToAssetId() == null
                         && log.getOutcome() == ReassignmentOutcome.FORCE_CANCELLED
                         && log.getStrategy() == null));
-        verify(notificationService).notifyUser(eq(USER_ID), eq("Reservation Cancelled"), contains("retired"));
+        verify(notificationService)
+                .notifyUser(
+                        eq(USER_ID),
+                        eq("Reservation Cancelled"),
+                        eq("Your reservation #1 for Scope #1 (Mon, 2 Nov 14:00–16:00) "
+                                + "has been cancelled because Scope #1 was retired and no substitute was available."));
     }
 
     @Test
@@ -579,5 +614,37 @@ class ReassignmentServiceTest {
 
         verify(notificationService).notifyUser(eq(newOwnerId), eq("Reservation Cancelled"), contains("cancelled"));
         verify(notificationService, never()).notifyUser(eq(USER_ID), any(), any());
+    }
+
+    @Test
+    @DisplayName(
+            "handle(AssetDamagedEvent): uses clean strategy fallback text when strategy name is null or custom (#399)")
+    void usesCleanStrategyFallbackWhenStrategyNameIsNullOrCustom() {
+        LocalDateTime start = LocalDateTime.of(2026, 11, 2, 14, 0);
+        ReservationSummary b1 = new ReservationSummary(
+                1L, 10L, DAMAGED_ASSET_ID, start, start.plusHours(2), ReservationStatus.CONFIRMED);
+        ReservationSummary b2 = new ReservationSummary(
+                2L, 20L, DAMAGED_ASSET_ID, start.plusHours(2), start.plusHours(4), ReservationStatus.CONFIRMED);
+
+        ReassignmentBookingProcessor mockProcessor = mock(ReassignmentBookingProcessor.class);
+        ReassignmentService service = new ReassignmentService(
+                catalogApi, reservationApi, notificationService, mockProcessor, reassignmentLogRepository, clock);
+
+        when(catalogApi.getAsset(DAMAGED_ASSET_ID)).thenReturn(damagedAsset);
+        when(reservationApi.findUpcomingActiveByAsset(eq(DAMAGED_ASSET_ID), eq(FIXED_NOW)))
+                .thenReturn(List.of(b1, b2));
+        when(mockProcessor.processSingleBooking(eq(event), eq(b1), eq(damagedAsset)))
+                .thenReturn(Optional.of(new ReassignmentBookingProcessor.ReassignmentExecutionResult(
+                        ReassignmentOutcome.REASSIGNED, "Sub 1", 10L, null)));
+        when(mockProcessor.processSingleBooking(eq(event), eq(b2), eq(damagedAsset)))
+                .thenReturn(Optional.of(new ReassignmentBookingProcessor.ReassignmentExecutionResult(
+                        ReassignmentOutcome.REASSIGNED, "Sub 2", 20L, "SameRoomStrategy")));
+
+        service.handle(event);
+
+        verify(notificationService)
+                .notifyUser(eq(10L), eq("Reservation Reassigned"), contains("(automatic substitute)"));
+        verify(notificationService)
+                .notifyUser(eq(20L), eq("Reservation Reassigned"), contains("(SameRoomStrategy substitute)"));
     }
 }

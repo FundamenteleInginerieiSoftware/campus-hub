@@ -4,10 +4,12 @@ import RequireAuth from './auth/RequireAuth.tsx'
 import AppLayout from './layout/AppLayout.tsx'
 import AdminInventoryPage from './pages/AdminInventoryPage.tsx'
 import AdminReliabilityPage from './pages/AdminReliabilityPage.tsx'
+import AccountPage from './pages/AccountPage.tsx'
 import AdminUsersPage from './pages/AdminUsersPage.tsx'
 import AssetDetailsPage from './pages/AssetDetailsPage.tsx'
 import CalendarSyncPage from './pages/CalendarSyncPage.tsx'
 import CatalogPage from './pages/CatalogPage.tsx'
+import ForgotPasswordPage from './pages/ForgotPasswordPage.tsx'
 import IncidentDetailsPage from './pages/IncidentDetailsPage.tsx'
 import IncidentQueuePage from './pages/IncidentQueuePage.tsx'
 import LoginPage from './pages/LoginPage.tsx'
@@ -21,6 +23,7 @@ import ProjectsPage from './pages/ProjectsPage.tsx'
 import ReassignmentLogPage from './pages/ReassignmentLogPage.tsx'
 import RegisterPage from './pages/RegisterPage.tsx'
 import ReservationsDeskPage from './pages/ReservationsDeskPage.tsx'
+import ResetPasswordPage from './pages/ResetPasswordPage.tsx'
 import AdminAuditLogPage from './pages/AdminAuditLogPage.tsx'
 
 // All pages of the app.
@@ -30,6 +33,9 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      {/* Matei's forgot-password pages (#430). Public: the user can't log in, and the e-mailed link opens /reset-password?token=... */}
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
 
       <Route
         element={
@@ -51,6 +57,7 @@ export default function App() {
         <Route path="pickup-pass" element={<PickupPassPage />} />
         <Route path="projects" element={<ProjectsPage />} />
         <Route path="projects/:slug" element={<ProjectDetailsPage />} />
+        <Route path="account" element={<AccountPage />} />
 
         {/* Admin only */}
         <Route path="admin" element={<RequireAdmin />}>

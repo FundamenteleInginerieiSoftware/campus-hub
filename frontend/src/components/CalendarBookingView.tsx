@@ -64,6 +64,9 @@ type Props = {
   asset: AssetSummary
   onBack?: () => void
   onSuccess?: (reservation: Reservation) => void
+  initialDay?: string
+  initialStartTime?: string
+  initialDurationMinutes?: number
 }
 
 const WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
@@ -161,7 +164,14 @@ function getInitialSchedule(today: Date): { day: string; time: string; monday: D
  * Google Calendar-style weekly equipment scheduling and booking component.
  * Calin's booking view ready to be embedded into Liviu's catalog equipment pages.
  */
-export default function CalendarBookingView({ asset: initialAsset, onBack, onSuccess }: Props) {
+export default function CalendarBookingView({
+  asset: initialAsset,
+  onBack,
+  onSuccess,
+  initialDay,
+  initialStartTime,
+  initialDurationMinutes,
+}: Props) {
   const navigate = useNavigate()
   // Allows in-place switching to a free same-model substitute unit while keeping the selected slot
   const [switchedAsset, setSwitchedAsset] = useState<{
@@ -195,13 +205,19 @@ export default function CalendarBookingView({ asset: initialAsset, onBack, onSuc
     [today],
   )
 
-  // Current view's Monday
-  const [currentMonday, setCurrentMonday] = useState(() => initialSchedule.monday)
+  // Current view's Monday (supports prefilled slots such as "Book again", #407)
+  const [currentMonday, setCurrentMonday] = useState(() =>
+    initialDay ? getMonday(parseCampusLocalDateTime(initialDay)) : initialSchedule.monday,
+  )
 
   // Selected slot state
-  const [selectedDay, setSelectedDay] = useState<string>(() => initialSchedule.day)
-  const [selectedStartTime, setSelectedStartTime] = useState<string>(() => initialSchedule.time)
-  const [durationMinutes, setDurationMinutes] = useState<number>(DEFAULT_DURATION_MINUTES)
+  const [selectedDay, setSelectedDay] = useState<string>(() => initialDay ?? initialSchedule.day)
+  const [selectedStartTime, setSelectedStartTime] = useState<string>(
+    () => initialStartTime ?? initialSchedule.time,
+  )
+  const [durationMinutes, setDurationMinutes] = useState<number>(
+    () => initialDurationMinutes ?? DEFAULT_DURATION_MINUTES,
+  )
 
   const [availability, setAvailability] = useState<{
     checking: boolean

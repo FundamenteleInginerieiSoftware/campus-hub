@@ -110,6 +110,7 @@ class ReassignmentBookingProcessorTest {
         ReassignmentBookingProcessor.ReassignmentExecutionResult result = resultOpt.get();
         assertThat(result.outcome()).isEqualTo(ReassignmentOutcome.REASSIGNED);
         assertThat(result.substituteAssetName()).isEqualTo("Substitute Scope");
+        assertThat(result.strategyName()).isEqualTo("SameModelStrategy");
         assertThat(result.ownerUserId())
                 .as(
                         "result must carry locked ownerUserId returned by moveToAsset; see ReassignmentBookingProcessor.processSingleBooking")

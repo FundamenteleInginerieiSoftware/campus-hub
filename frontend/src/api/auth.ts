@@ -8,6 +8,8 @@ export type User = {
   email: string
   fullName: string
   role: Role
+  // "Member since" (Matei's #436), whole seconds, campus time. Optional: register's answer may not carry it.
+  createdAt?: string
 }
 
 type LoginResponse = {
@@ -26,6 +28,11 @@ export function register(email: string, password: string, fullName: string) {
 
 export function fetchMe() {
   return apiFetch<User>('/api/v1/users/me')
+}
+
+// Matei's #436: the backend trims the name and refuses blank or longer than 100 characters (400 VALIDATION_FAILED).
+export function updateMyName(fullName: string) {
+  return apiFetch<User>('/api/v1/users/me', { method: 'PATCH', body: { fullName } })
 }
 
 // Self-service password change (Matei's #379, api-contract §3).

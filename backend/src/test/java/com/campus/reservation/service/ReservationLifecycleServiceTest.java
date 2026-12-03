@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.campus.catalog.api.AssetStatus;
@@ -22,7 +23,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -137,7 +140,12 @@ class ReservationLifecycleServiceTest {
         verify(holdService, never()).sweepExpiredHolds(any());
         verify(notificationService).notifyUser(eq(101L), eq("Reservation Marked as No-Show"), any());
         verify(notificationService).notifyUser(eq(102L), eq("Equipment Overdue"), any());
-        verify(notificationService).notifyUser(eq(103L), eq("Proactive Reservation Reassignment"), any());
+        verify(notificationService)
+                .notifyUser(
+                        eq(103L),
+                        eq("Proactive Reservation Reassignment"),
+                        eq(
+                                "Because the previous holder has not yet returned Scope 1, your upcoming reservation #33 (Mon, 2 Nov 10:30–12:00) has been proactively moved from Scope 1 to Scope 2 (same model substitute)."));
     }
 
     @Test
@@ -605,5 +613,156 @@ class ReservationLifecycleServiceTest {
         verify(waitlistService).expireStaleEntries();
         verify(waitlistService).processPromotionsForAsset(ASSET_ID);
         verify(waitlistService).processPromotionsForAsset(SUB_ASSET_ID);
+    }
+
+    @Test
+    @DisplayName("sendUpcomingReminders sends pickup (~30m) and return (~15m) reminders with asset names (#406)")
+    void sendUpcomingRemindersSendsPickupAndReturnReminders() {
+        LocalDateTime now = LocalDateTime.now(clock); // 10:00
+
+        Reservation pickupDue = new Reservation(
+                101L,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 10, 30),
+                LocalDateTime.of(2026, 11, 2, 12, 0),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        ReflectionTestUtils.setField(pickupDue, "id", 41L);
+
+        Reservation returnDue = new Reservation(
+                102L,
+                SUB_ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 8, 30),
+                LocalDateTime.of(2026, 11, 2, 10, 15),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        ReflectionTestUtils.setField(returnDue, "id", 42L);
+        returnDue.checkOut(LocalDateTime.of(2026, 11, 2, 8, 35));
+
+        AssetSummary asset1 = new AssetSummary(ASSET_ID, "Rigol Scope 1", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE);
+        AssetSummary asset2 = new AssetSummary(SUB_ASSET_ID, "Fluke DMM", "87V", 2L, 1L, AssetStatus.AVAILABLE);
+
+        when(reservationRepository.findConfirmedDueForPickupReminder(now, now.plusMinutes(30)))
+                .thenReturn(List.of(pickupDue));
+        when(reservationRepository.findCheckedOutDueForReturnReminder(now, now.plusMinutes(15)))
+                .thenReturn(List.of(returnDue));
+        when(catalogApi.findAssetsByIds(any())).thenReturn(Map.of(ASSET_ID, asset1, SUB_ASSET_ID, asset2));
+        when(reservationService.markPickupReminded(41L, 30))
+                .thenReturn(Optional.of(new ReservationService.ReminderTarget(
+                        101L, ASSET_ID, pickupDue.getStartTime(), pickupDue.getEndTime())));
+        when(reservationService.markReturnReminded(42L, 15))
+                .thenReturn(Optional.of(new ReservationService.ReminderTarget(
+                        102L, SUB_ASSET_ID, returnDue.getStartTime(), returnDue.getEndTime())));
+
+        int sent = lifecycleService.sendUpcomingReminders();
+
+        assertThat(sent)
+                .as(
+                        "sendUpcomingReminders must count both pickup and return reminders sent; see ReservationLifecycleService.sendUpcomingReminders")
+                .isEqualTo(2);
+        verify(catalogApi).findAssetsByIds(Set.of(ASSET_ID, SUB_ASSET_ID));
+        verify(notificationService)
+                .notifyUser(
+                        eq(101L),
+                        eq("Upcoming Equipment Pickup"),
+                        eq(
+                                "Reminder: pick up Rigol Scope 1 at 10:30 (reservation #41). Open Pickup pass in the app to show your desk code."));
+        verify(notificationService)
+                .notifyUser(
+                        eq(102L),
+                        eq("Equipment Return Due Soon"),
+                        eq("Reminder: please return Fluke DMM by 10:15 (reservation #42)."));
+    }
+
+    @Test
+    @DisplayName("sendUpcomingReminders returns 0 without querying CatalogApi when no reminders are due (#406)")
+    void sendUpcomingRemindersReturnsZeroWhenNothingDue() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        when(reservationRepository.findConfirmedDueForPickupReminder(now, now.plusMinutes(30)))
+                .thenReturn(List.of());
+        when(reservationRepository.findCheckedOutDueForReturnReminder(now, now.plusMinutes(15)))
+                .thenReturn(List.of());
+
+        int sent = lifecycleService.sendUpcomingReminders();
+
+        assertThat(sent)
+                .as(
+                        "no due reminders must short-circuit before loading catalog assets; see ReservationLifecycleService.sendUpcomingReminders")
+                .isZero();
+        verifyNoInteractions(catalogApi, reservationService, notificationService);
+    }
+
+    @Test
+    @DisplayName("sendUpcomingReminders processes return reminders even when no pickup reminders are due (#406)")
+    void sendUpcomingRemindersProcessesReturnOnlyWhenPickupListEmpty() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        Reservation returnDue = new Reservation(
+                102L,
+                SUB_ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 8, 30),
+                LocalDateTime.of(2026, 11, 2, 10, 15),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        ReflectionTestUtils.setField(returnDue, "id", 43L);
+        returnDue.checkOut(LocalDateTime.of(2026, 11, 2, 8, 35));
+
+        AssetSummary asset2 = new AssetSummary(SUB_ASSET_ID, "Fluke DMM", "87V", 2L, 1L, AssetStatus.AVAILABLE);
+        when(reservationRepository.findConfirmedDueForPickupReminder(now, now.plusMinutes(30)))
+                .thenReturn(List.of());
+        when(reservationRepository.findCheckedOutDueForReturnReminder(now, now.plusMinutes(15)))
+                .thenReturn(List.of(returnDue));
+        when(catalogApi.findAssetsByIds(Set.of(SUB_ASSET_ID))).thenReturn(Map.of(SUB_ASSET_ID, asset2));
+        when(reservationService.markReturnReminded(43L, 15))
+                .thenReturn(Optional.of(new ReservationService.ReminderTarget(
+                        102L, SUB_ASSET_ID, returnDue.getStartTime(), returnDue.getEndTime())));
+
+        int sent = lifecycleService.sendUpcomingReminders();
+
+        assertThat(sent)
+                .as(
+                        "return reminders must still run when pickup list is empty; see ReservationLifecycleService.sendUpcomingReminders")
+                .isEqualTo(1);
+        verify(notificationService)
+                .notifyUser(
+                        eq(102L),
+                        eq("Equipment Return Due Soon"),
+                        eq("Reminder: please return Fluke DMM by 10:15 (reservation #43)."));
+    }
+
+    @Test
+    @DisplayName(
+            "sendUpcomingReminders skips already-reminded rows and continues when one row fails concurrently (#406)")
+    void sendUpcomingRemindersSkipsAlreadyRemindedAndContinuesOnConcurrentError() {
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        Reservation concurrentPickup = new Reservation(
+                101L,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 10, 20),
+                LocalDateTime.of(2026, 11, 2, 11, 20),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        ReflectionTestUtils.setField(concurrentPickup, "id", 51L);
+
+        Reservation alreadyRemindedReturn = new Reservation(
+                102L,
+                SUB_ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 8, 30),
+                LocalDateTime.of(2026, 11, 2, 10, 10),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        ReflectionTestUtils.setField(alreadyRemindedReturn, "id", 52L);
+
+        when(reservationRepository.findConfirmedDueForPickupReminder(now, now.plusMinutes(30)))
+                .thenReturn(List.of(concurrentPickup));
+        when(reservationRepository.findCheckedOutDueForReturnReminder(now, now.plusMinutes(15)))
+                .thenReturn(List.of(alreadyRemindedReturn));
+        when(catalogApi.findAssetsByIds(any())).thenThrow(new RuntimeException("Catalog unreachable"));
+        when(reservationService.markPickupReminded(51L, 30))
+                .thenThrow(new ObjectOptimisticLockingFailureException(Reservation.class, 51L));
+        when(reservationService.markReturnReminded(52L, 15)).thenReturn(Optional.empty());
+
+        int sent = lifecycleService.sendUpcomingReminders();
+
+        assertThat(sent)
+                .as(
+                        "skipped/errored reminders must not increment sentCount or emit emails; see ReservationLifecycleService.sendUpcomingReminders")
+                .isZero();
+        verify(notificationService, never()).notifyUser(anyLong(), any(), any());
     }
 }

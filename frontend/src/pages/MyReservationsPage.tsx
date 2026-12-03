@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Group,
+  Modal,
   SegmentedControl,
   SimpleGrid,
   Text,
@@ -21,11 +22,13 @@ import {
   IconPackage,
   IconPlus,
   IconQrcode,
+  IconRepeat,
   IconUser,
   IconUserShare,
 } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
+import { subscribeLive } from '../api/live.ts'
 import {
   acceptTransfer,
   cancelWaitlistEntry,
@@ -58,8 +61,14 @@ import {
 } from '../components/reservation/bookingRules.ts'
 import CancelBundleModal from '../components/reservation/CancelBundleModal.tsx'
 import CancelReservationModal from '../components/reservation/CancelReservationModal.tsx'
+import CalendarBookingView from '../components/CalendarBookingView.tsx'
 import ExtendReservationModal from '../components/reservation/ExtendReservationModal.tsx'
-import { formatSlotDate, formatSlotTime } from '../components/reservation/reservationFormatters.ts'
+import MyUsageCard from '../components/reservation/MyUsageCard.tsx'
+import {
+  computeBookAgainSlot,
+  formatSlotDate,
+  formatSlotTime,
+} from '../components/reservation/reservationFormatters.ts'
 import TransferReservationModal from '../components/reservation/TransferReservationModal.tsx'
 
 const WAITLIST_BADGE_COLOR: Record<WaitlistStatus, string> = {
@@ -147,6 +156,12 @@ export default function MyReservationsPage() {
     activeCount: 0,
     completedCount: 0,
     reassignedCount: 0,
+    bookingsThisMonth: 0,
+    usedMinutes: 0,
+    noShowCount: 0,
+    topAssetId: null,
+    topAssetName: null,
+    topAssetCount: 0,
   })
 
   // Cache for resolved asset names to enrich the table rows.
@@ -163,6 +178,12 @@ export default function MyReservationsPage() {
   const [cancellingBundle, setCancellingBundle] = useState<{ bundleId: string; reservation: Reservation } | null>(null)
   const [extendingReservation, setExtendingReservation] = useState<Reservation | null>(null)
   const [transferringReservation, setTransferringReservation] = useState<Reservation | null>(null)
+  const [rebookingTarget, setRebookingTarget] = useState<{
+    asset: AssetSummary
+    day: string
+    time: string
+    durationMinutes: number
+  } | null>(null)
 
   // Incoming pending transfers
   const [pendingTransfers, setPendingTransfers] = useState<ReservationTransferResponse[]>([])
@@ -187,6 +208,32 @@ export default function MyReservationsPage() {
     setLoading(true)
     setReloadToken((t) => t + 1)
   }
+
+  // Subscribe to Liviu's SSE live stream (#290, #398) so damage reassignments, force-cancellations,
+  // or waitlist promotions update the student's rows in place without a manual page reload.
+  // Debounce rapid event bursts (e.g., multi-item bundle notifications) into a single refresh.
+  useEffect(() => {
+    let refreshTimer: number | undefined
+    const off = subscribeLive(() => {
+      if (refreshTimer !== undefined) {
+        window.clearTimeout(refreshTimer)
+      }
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined
+        // Call the state setters inline rather than reloadReservations() so this mount-only ([])
+        // effect stays free of non-memoized function dependencies under react-hooks/exhaustive-deps.
+        setError(null)
+        setLoading(true)
+        setReloadToken((t) => t + 1)
+      }, 250)
+    })
+    return () => {
+      off()
+      if (refreshTimer !== undefined) {
+        window.clearTimeout(refreshTimer)
+      }
+    }
+  }, [])
 
   // Fetch summary counts and pending transfers for the student.
   useEffect(() => {
@@ -379,7 +426,7 @@ export default function MyReservationsPage() {
             )}
             {r.originalAssetId && (
               <Tooltip
-                label={`Moved by reassignment engine because ${origAsset?.name ?? `Asset #${r.originalAssetId}`} was damaged.`}
+                label={`Moved by reassignment engine because ${origAsset?.name ?? `Asset #${r.originalAssetId}`} became unavailable.`}
               >
                 <Badge
                   size="xs"
@@ -471,6 +518,13 @@ export default function MyReservationsPage() {
           !checkOutWindowClosed &&
           hasExtensionRoom
         const canTransfer = r.status === 'CONFIRMED' && !hasStartedInBucharest && !isBundleItem
+        const isPastReservation =
+          r.status === 'RETURNED' ||
+          r.status === 'CANCELLED' ||
+          r.status === 'FORCE_CANCELLED' ||
+          r.status === 'NO_SHOW'
+        const cachedAsset = assetCache[r.assetId]
+        const canBookAgain = isPastReservation && cachedAsset !== undefined && cachedAsset.status !== 'RETIRED'
 
         return (
           <Group gap="xs" wrap="wrap">
@@ -538,6 +592,31 @@ export default function MyReservationsPage() {
                   onClick={() => setCancellingBundle({ bundleId: r.bundleId!, reservation: r })}
                 >
                   Cancel bundle
+                </Button>
+              </Tooltip>
+            )}
+
+            {canBookAgain && cachedAsset && (
+              <Tooltip
+                label={
+                  cachedAsset.status === 'UNDER_MAINTENANCE'
+                    ? 'This equipment is currently under maintenance'
+                    : 'Pre-fill this equipment at the same weekday and time next week'
+                }
+              >
+                <Button
+                  size="xs"
+                  variant="light"
+                  color="campus"
+                  disabled={cachedAsset.status === 'UNDER_MAINTENANCE'}
+                  aria-label={`Book ${cachedAsset.name} again`}
+                  leftSection={<IconRepeat size={14} />}
+                  onClick={() => {
+                    const slot = computeBookAgainSlot(r.startTime, r.endTime, now)
+                    setRebookingTarget({ asset: cachedAsset, ...slot })
+                  }}
+                >
+                  Book again
                 </Button>
               </Tooltip>
             )}
@@ -801,6 +880,8 @@ export default function MyReservationsPage() {
         </Card>
       </SimpleGrid>
 
+      <MyUsageCard summary={summary} />
+
       {/* Filter Tabs & Table */}
       <Group justify="space-between" mb="sm">
         <SegmentedControl
@@ -890,6 +971,40 @@ export default function MyReservationsPage() {
             reloadReservations()
           }}
         />
+      )}
+
+      {rebookingTarget && (
+        <Modal
+          opened
+          onClose={() => setRebookingTarget(null)}
+          title={
+            <div>
+              <Text fw={600} size="md">
+                Book again — {rebookingTarget.asset.name}
+              </Text>
+              <Text size="xs" c="dimmed">
+                Pre-filled with {rebookingTarget.day} at {rebookingTarget.time} ({rebookingTarget.durationMinutes} min). If taken, pick a substitute unit or next free slot below.
+              </Text>
+            </div>
+          }
+          size="xl"
+          centered
+        >
+          <CalendarBookingView
+            asset={rebookingTarget.asset}
+            initialDay={rebookingTarget.day}
+            initialStartTime={rebookingTarget.time}
+            initialDurationMinutes={rebookingTarget.durationMinutes}
+            onBack={() => setRebookingTarget(null)}
+            onSuccess={(created) => {
+              setRebookingTarget(null)
+              setActionNotice(
+                `Booking confirmed! Reservation #${created.id} has been added to your upcoming bookings.`,
+              )
+              reloadReservations()
+            }}
+          />
+        </Modal>
       )}
     </>
   )

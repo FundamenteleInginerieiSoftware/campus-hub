@@ -11,6 +11,8 @@ const MESSAGES: Record<string, string> = {
   INVALID_CURRENT_PASSWORD: 'Your current password is wrong.',
   PASSWORD_UNCHANGED: 'The new password must be different from the current one.',
   RATE_LIMIT_EXCEEDED: 'Too many attempts. Wait a minute and try again.',
+  // Matei's reset page shows its own box for this code; this text is for any other place that gets it (#430).
+  INVALID_RESET_TOKEN: 'This reset link is invalid, has expired or was already used. Ask for a new one.',
 
   // User admin error codes (api-contract §5, Stefania)
   USER_NOT_FOUND: 'User was not found.',
@@ -89,7 +91,7 @@ const MESSAGES: Record<string, string> = {
   WAITLIST_ALREADY_JOINED: 'You are already on the waitlist for this equipment and time slot.',
   WAITLIST_LIMIT_REACHED: 'You are already on 5 waitlists. Leave one before joining another.',
   WAITLIST_ENTRY_NOT_FOUND: 'This waitlist entry was not found or has already been removed.',
-  INVALID_WAITLIST_STATUS_TRANSITION: 'This waitlist entry is no longer waiting (it was already promoted or removed).',
+  INVALID_WAITLIST_STATUS_TRANSITION: 'This waitlist entry is no longer waiting (it was already promoted, expired or removed).',
   PROJECT_COMPONENT_UNAVAILABLE: 'Not enough free units of one of the project parts in this time slot. Try another slot.',
   MISSING_PARAMETER: 'Pick a piece of equipment or a category first.',
 

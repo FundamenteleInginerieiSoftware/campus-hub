@@ -78,7 +78,8 @@ class ReassignmentBookingProcessor {
     static final int MAX_TRANSIENT_CONCURRENCY_RETRIES = 2;
     private static final long RETRY_BACKOFF_BASE_MS = 25L;
 
-    record ReassignmentExecutionResult(ReassignmentOutcome outcome, String substituteAssetName, Long ownerUserId) {}
+    record ReassignmentExecutionResult(
+            ReassignmentOutcome outcome, String substituteAssetName, Long ownerUserId, String strategyName) {}
 
     /**
      * Processes a single reservation on a damaged asset, trying all candidates of each strategy
@@ -152,7 +153,10 @@ class ReassignmentBookingProcessor {
                                 reassignmentLogRepository.save(logEntry);
 
                                 return Optional.of(new ReassignmentExecutionResult(
-                                        ReassignmentOutcome.REASSIGNED, candidate.name(), movedOwnerId.get()));
+                                        ReassignmentOutcome.REASSIGNED,
+                                        candidate.name(),
+                                        movedOwnerId.get(),
+                                        strategy.name()));
                             }
                             // Reservation was no longer CONFIRMED or already moved off sourceAssetId (#319); skip
                             // cleanly.
@@ -215,7 +219,7 @@ class ReassignmentBookingProcessor {
                 reassignmentLogRepository.save(logEntry);
 
                 return Optional.of(new ReassignmentExecutionResult(
-                        ReassignmentOutcome.FORCE_CANCELLED, null, cancelledOwnerId.get()));
+                        ReassignmentOutcome.FORCE_CANCELLED, null, cancelledOwnerId.get(), null));
             }
 
             return Optional.empty();

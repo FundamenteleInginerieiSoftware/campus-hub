@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 @DataJpaTest
@@ -837,5 +838,100 @@ class ReservationRepositoryTest {
                                 + "see ReservationRepository.findByBundleIdAndUserIdForUpdate")
                 .extracting(Reservation::getId)
                 .containsExactly(r1.getId(), r2.getId());
+    }
+
+    @Test
+    @DisplayName(
+            "findConfirmedDueForPickupReminder and findCheckedOutDueForReturnReminder respect window, status, and reminded timestamps (#406)")
+    void reminderQueries_filterByStatusWindowAndUnremindedFlag() {
+        LocalDateTime now = LocalDateTime.now(TEST_CLOCK).truncatedTo(ChronoUnit.SECONDS); // 2026-11-02T10:00:00
+
+        Reservation pickupDue =
+                new Reservation(USER_ID, ASSET_ID, now.plusMinutes(30), now.plusMinutes(90), now.minusDays(1));
+        pickupDue = reservationRepository.saveAndFlush(pickupDue);
+
+        Reservation pickupAlreadyReminded =
+                new Reservation(USER_ID, ASSET_ID, now.plusMinutes(20), now.plusMinutes(80), now.minusDays(1));
+        pickupAlreadyReminded.markPickupReminded(now.minusMinutes(5));
+        reservationRepository.saveAndFlush(pickupAlreadyReminded);
+
+        Reservation pickupTooFar =
+                new Reservation(USER_ID, ASSET_ID, now.plusMinutes(31), now.plusMinutes(91), now.minusDays(1));
+        reservationRepository.saveAndFlush(pickupTooFar);
+
+        Reservation returnDue =
+                new Reservation(USER_ID, ASSET_ID, now.minusMinutes(45), now.plusMinutes(15), now.minusDays(1));
+        returnDue.checkOut(now.minusMinutes(40));
+        returnDue = reservationRepository.saveAndFlush(returnDue);
+
+        Reservation returnAlreadyReminded =
+                new Reservation(USER_ID, ASSET_ID, now.minusMinutes(45), now.plusMinutes(10), now.minusDays(1));
+        returnAlreadyReminded.checkOut(now.minusMinutes(40));
+        returnAlreadyReminded.markReturnReminded(now.minusMinutes(2));
+        reservationRepository.saveAndFlush(returnAlreadyReminded);
+
+        List<Reservation> duePickup = reservationRepository.findConfirmedDueForPickupReminder(now, now.plusMinutes(30));
+        List<Reservation> dueReturn =
+                reservationRepository.findCheckedOutDueForReturnReminder(now, now.plusMinutes(15));
+
+        assertThat(duePickup)
+                .as(
+                        "findConfirmedDueForPickupReminder must return only unreminded CONFIRMED rows inside (now, now+30m]; "
+                                + "see ReservationRepository.findConfirmedDueForPickupReminder")
+                .extracting(Reservation::getId)
+                .containsExactly(pickupDue.getId());
+        assertThat(dueReturn)
+                .as(
+                        "findCheckedOutDueForReturnReminder must return only unreminded CHECKED_OUT rows inside (now, now+15m]; "
+                                + "see ReservationRepository.findCheckedOutDueForReturnReminder")
+                .extracting(Reservation::getId)
+                .containsExactly(returnDue.getId());
+    }
+
+    @Test
+    @DisplayName(
+            "countMonthlyBookingsByUserId and findMostBookedAssetsByUserId aggregate student usage excluding cancelled rows (#410)")
+    void usageSummaryQueries_aggregateMonthlyAndTopAssetCorrectly() {
+        jdbcTemplate.update("""
+            INSERT INTO assets (id, name, model, serial_number, status, category_id, lab_room_id, created_at, updated_at)
+            VALUES (101, 'Fluke DMM', '87V', 'SN-REPO-101', 'AVAILABLE', 100, 100, NOW(), NOW())
+            ON CONFLICT (id) DO NOTHING
+            """);
+        LocalDateTime now = LocalDateTime.now(TEST_CLOCK).truncatedTo(ChronoUnit.SECONDS); // 2026-11-02T10:00:00
+        LocalDateTime monthStart = now.toLocalDate().withDayOfMonth(1).atStartOfDay();
+        LocalDateTime nextMonthStart = monthStart.plusMonths(1);
+
+        // base in setUp is 1 booking on ASSET_ID (100L) in Nov 2026
+        Reservation cancelledNov = new Reservation(
+                USER_ID, 101L, now.plusDays(1).withHour(10), now.plusDays(1).withHour(12), now);
+        cancelledNov.cancel(now, "Changed plan");
+        reservationRepository.saveAndFlush(cancelledNov);
+
+        Reservation activeOn101 = new Reservation(
+                USER_ID, 101L, now.plusDays(2).withHour(10), now.plusDays(2).withHour(12), now);
+        reservationRepository.saveAndFlush(activeOn101);
+
+        Reservation secondOn101 = new Reservation(
+                USER_ID, 101L, now.plusDays(3).withHour(10), now.plusDays(3).withHour(12), now);
+        reservationRepository.saveAndFlush(secondOn101);
+
+        long monthly = reservationRepository.countMonthlyBookingsByUserId(USER_ID, monthStart, nextMonthStart);
+        List<Object[]> topAssets = reservationRepository.findMostBookedAssetsByUserId(USER_ID, PageRequest.of(0, 1));
+
+        assertThat(monthly)
+                .as(
+                        "cancelledNov must be excluded while base + 2 bookings on 101L count as 3; see ReservationRepository.countMonthlyBookingsByUserId")
+                .isEqualTo(3L);
+        assertThat(topAssets)
+                .as(
+                        "asset 101L with 2 non-cancelled bookings must rank first; see ReservationRepository.findMostBookedAssetsByUserId")
+                .hasSize(1);
+        assertThat(((Number) topAssets.get(0)[0]).longValue())
+                .as("top asset id must be 101L; see ReservationRepository.findMostBookedAssetsByUserId")
+                .isEqualTo(101L);
+        assertThat(((Number) topAssets.get(0)[1]).longValue())
+                .as(
+                        "top asset count must be 2 (excluding cancelledNov); see ReservationRepository.findMostBookedAssetsByUserId")
+                .isEqualTo(2L);
     }
 }

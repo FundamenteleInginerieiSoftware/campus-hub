@@ -11,11 +11,14 @@ import com.campus.reservation.repository.ReservationRepository;
 import com.campus.reservation.web.LifecycleSweepSummary;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -40,6 +43,11 @@ public class ReservationLifecycleService {
 
     private static final int NO_SHOW_GRACE_MINUTES = 30;
     private static final int PREVENTIVE_CASCADE_HORIZON_MINUTES = 60;
+    static final int PICKUP_REMINDER_HORIZON_MINUTES = 30;
+    static final int RETURN_REMINDER_HORIZON_MINUTES = 15;
+    private static final DateTimeFormatter REMINDER_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter SLOT_DAY_FORMATTER =
+            DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH);
 
     private final ReservationRepository reservationRepository;
     private final ReservationService reservationService;
@@ -105,6 +113,97 @@ public class ReservationLifecycleService {
     public int sweepExpiredHolds() {
         LocalDateTime now = now();
         return holdService.sweepExpiredHolds(now);
+    }
+
+    /**
+     * Autonomous background job running every minute to send one-time pickup (~30 min before start)
+     * and return (~15 min before end) reminders (#406).
+     * Each reservation's reminded timestamp is recorded in its own transaction before sending the
+     * notification, so retries or concurrent state transitions never send duplicate emails.
+     */
+    @Scheduled(
+            fixedDelayString = "${app.reservation.reminder-sweep-ms:60000}",
+            initialDelayString = "${app.reservation.reminder-initial-delay-ms:45000}")
+    public int sendUpcomingReminders() {
+        LocalDateTime now = now();
+        List<Reservation> duePickup = reservationRepository.findConfirmedDueForPickupReminder(
+                now, now.plusMinutes(PICKUP_REMINDER_HORIZON_MINUTES));
+        List<Reservation> dueReturn = reservationRepository.findCheckedOutDueForReturnReminder(
+                now, now.plusMinutes(RETURN_REMINDER_HORIZON_MINUTES));
+
+        if (duePickup.isEmpty() && dueReturn.isEmpty()) {
+            return 0;
+        }
+
+        Set<Long> assetIds = new HashSet<>();
+        duePickup.forEach(r -> assetIds.add(r.getAssetId()));
+        dueReturn.forEach(r -> assetIds.add(r.getAssetId()));
+        Map<Long, AssetSummary> assetsById = loadAssetSummariesSafely(assetIds);
+
+        int sentCount = 0;
+        for (Reservation r : duePickup) {
+            try {
+                Optional<ReservationService.ReminderTarget> targetOpt =
+                        reservationService.markPickupReminded(r.getId(), PICKUP_REMINDER_HORIZON_MINUTES);
+                if (targetOpt.isPresent()) {
+                    ReservationService.ReminderTarget target = targetOpt.get();
+                    sentCount++;
+                    String assetName = resolveAssetName(assetsById, target.assetId());
+                    notifySafely(
+                            target.userId(),
+                            "Upcoming Equipment Pickup",
+                            "Reminder: pick up " + assetName + " at "
+                                    + target.startTime().format(REMINDER_TIME_FORMATTER)
+                                    + " (reservation #" + r.getId()
+                                    + "). Open Pickup pass in the app to show your desk code.");
+                }
+            } catch (RuntimeException e) {
+                log.warn(
+                        "Skipping pickup reminder for reservation #{} due to concurrent update: {}",
+                        r.getId(),
+                        e.getMessage());
+            }
+        }
+
+        for (Reservation r : dueReturn) {
+            try {
+                Optional<ReservationService.ReminderTarget> targetOpt =
+                        reservationService.markReturnReminded(r.getId(), RETURN_REMINDER_HORIZON_MINUTES);
+                if (targetOpt.isPresent()) {
+                    ReservationService.ReminderTarget target = targetOpt.get();
+                    sentCount++;
+                    String assetName = resolveAssetName(assetsById, target.assetId());
+                    notifySafely(
+                            target.userId(),
+                            "Equipment Return Due Soon",
+                            "Reminder: please return " + assetName + " by "
+                                    + target.endTime().format(REMINDER_TIME_FORMATTER)
+                                    + " (reservation #" + r.getId() + ").");
+                }
+            } catch (RuntimeException e) {
+                log.warn(
+                        "Skipping return reminder for reservation #{} due to concurrent update: {}",
+                        r.getId(),
+                        e.getMessage());
+            }
+        }
+
+        return sentCount;
+    }
+
+    private Map<Long, AssetSummary> loadAssetSummariesSafely(Set<Long> assetIds) {
+        try {
+            Map<Long, AssetSummary> result = catalogApi.findAssetsByIds(assetIds);
+            return result != null ? result : Map.of();
+        } catch (RuntimeException e) {
+            log.warn("Failed to batch-load asset summaries for reminders: {}", e.getMessage());
+            return Map.of();
+        }
+    }
+
+    private static String resolveAssetName(Map<Long, AssetSummary> assetsById, Long assetId) {
+        AssetSummary asset = assetsById.get(assetId);
+        return asset != null ? asset.name() : "Asset #" + assetId;
     }
 
     private LocalDateTime now() {
@@ -210,7 +309,7 @@ public class ReservationLifecycleService {
                                 .toList();
 
                 for (Reservation threatened : threatenedBookings) {
-                    if (tryPreventiveMove(threatened, overdueAssetId, orderedSubstitutes)) {
+                    if (tryPreventiveMove(threatened, currentAsset, orderedSubstitutes)) {
                         cascadedReservationIds.add(threatened.getId());
                     }
                 }
@@ -224,7 +323,10 @@ public class ReservationLifecycleService {
     }
 
     private boolean tryPreventiveMove(
-            Reservation threatened, Long overdueAssetId, List<AssetSummary> orderedSubstitutes) {
+            Reservation threatened, AssetSummary overdueAsset, List<AssetSummary> orderedSubstitutes) {
+        String slot = threatened.getStartTime().format(SLOT_DAY_FORMATTER) + " "
+                + threatened.getStartTime().format(REMINDER_TIME_FORMATTER) + "–"
+                + threatened.getEndTime().format(REMINDER_TIME_FORMATTER);
         for (AssetSummary sub : orderedSubstitutes) {
             if (!reservationService.isAssetFree(
                     sub.id(), threatened.getStartTime(), threatened.getEndTime(), threatened.getId())) {
@@ -235,16 +337,17 @@ public class ReservationLifecycleService {
                 // snapshot (handles concurrent P2P transfer acceptance before cascade, #362 §2.1).
                 Optional<Long> movedOwnerId = reservationService.moveToAsset(
                         threatened.getId(),
-                        overdueAssetId,
+                        overdueAsset.id(),
                         sub.id(),
-                        "Preventive cascade reassignment: previous holder on asset #" + overdueAssetId + " is OVERDUE");
+                        "Preventive cascade reassignment: previous holder on " + overdueAsset.name() + " is OVERDUE");
                 if (movedOwnerId.isPresent()) {
                     notifySafely(
                             movedOwnerId.get(),
                             "Proactive Reservation Reassignment",
-                            "Because the previous holder has not yet returned asset #" + overdueAssetId
+                            "Because the previous holder has not yet returned " + overdueAsset.name()
                                     + ", your upcoming reservation #" + threatened.getId()
-                                    + " has been proactively moved to substitute asset " + sub.name() + ".");
+                                    + " (" + slot + ") has been proactively moved from " + overdueAsset.name()
+                                    + " to " + sub.name() + " (same model substitute).");
                     return true;
                 }
                 return false;

@@ -418,7 +418,13 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
 {
   "activeCount": 2,
   "completedCount": 5,
-  "reassignedCount": 1
+  "reassignedCount": 1,
+  "bookingsThisMonth": 4,
+  "usedMinutes": 180,
+  "noShowCount": 0,
+  "topAssetId": 1,
+  "topAssetName": "Rigol DS1054Z Oscilloscope #1",
+  "topAssetCount": 3
 }
 
 // ReassignmentLogResponse (returned by GET /api/v1/admin/reassignments)
@@ -746,11 +752,19 @@ Server-Sent Events (SSE) stream for pushing notifications to open browser tabs i
 
 | Method & Path | Access | Response | Errors |
 |---|---|---|---|
-| `GET /api/v1/live/stream` | any logged-in user | `200` `text/event-stream`, `Cache-Control: no-store` (response stays open up to 10 minutes; `:hb` comment heartbeat every 20 s; `event: notification` JSON frames) | `401 UNAUTHORIZED`, `409 LIVE_STREAM_LIMIT` (more than 5 open streams for the same user) |
+| `GET /api/v1/live/stream` | any logged-in user | `200` `text/event-stream`, `Cache-Control: no-store` (response stays open up to 10 minutes; `:hb` comment heartbeat every 20 s; `event: notification` JSON frames) | `401 UNAUTHORIZED`, `409 LIVE_STREAM_LIMIT` (more than 8 active open streams for the same user; dead closed-tab emitters are probed and evicted before returning 409) |
 
 ```text
 :hb
 
 event: notification
-data: {"type":"NOTIFICATION","title":"Reservation Reassigned","message":"Your reservation #12 has been reassigned to asset Oscilloscope DS1054Z #3 due to equipment maintenance.","at":"2026-11-20T10:42:07"}
+data: {"type":"NOTIFICATION","title":"Reservation Reassigned","message":"Your reservation #12 (Mon, 3 Nov 14:00–16:00) has been moved from Oscilloscope DS1054Z #1 to Oscilloscope DS1054Z #3 (same model substitute) due to equipment maintenance.","at":"2026-11-20T10:42:07"}
 ```
+
+### Admin notifications (Liviu)
+
+Direct admin-to-student messaging (#432). Scoped to a `userId` (not a booking or incident) so `notification` does not depend on `reservation` or `incident`.
+
+| Method & Path | Access | Request | Response | Errors |
+|---|---|---|---|---|
+| `POST /api/v1/admin/notifications/users/{userId}` | admin | `{"subject": "Late return", "body": "Please return Oscilloscope #1."}` (`subject` 1–150 chars, `body` 1–2000 chars, trimmed) | `204 No Content`. Records an `ADMIN_MESSAGE_SENT` audit entry (`entityType = USER`, `entityId = userId`, `details = "Subject: <subject>"`) and dispatches `NotificationService.notifyUser(...)` after commit (live SSE toast + e-mail in prod unless opted out) | `400 VALIDATION_FAILED`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 USER_NOT_FOUND` |
