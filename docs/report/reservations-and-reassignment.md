@@ -232,18 +232,18 @@ Automated architectural tests (`ModuleBoundaryArchitectureTest` and `CodingConve
 - **Entity Leakage Prevention:** `@Entity` domain classes are prohibited from being accepted or returned by `@RestController` classes; all APIs use immutable `record` DTOs.
 - **Modern Spring Boot 4 Idioms:** Forbids obsolete `javax.*` packages, deprecated security adapters, and outdated Jackson packages.
 
-### PIT Mutation Testing & JaCoCo Coverage (Updated 29 Nov 2026)
+### PIT Mutation Testing & JaCoCo Coverage (Updated 3 Dec 2026)
 
 Traditional code coverage (JaCoCo) only measures which instructions are executed, not whether the assertions actually verify business invariants. PIT Mutation Testing injects synthetic bytecode faults ("mutants")—such as negating conditionals, substituting return values with null, or deleting void calls—and verifies that the test suite fails (kills the mutant).
 
-Following the M2 feature wave (`#349`–`#354`, `#311`, `#289`, `#370`–`#373`) and PR `#382`, our measured quality metrics (29 Nov 2026, on `main` `603439f2` + `#383`: **1,462 executed JUnit test cases** including parameterized invocations across **136 JUnit suites** / `TEST-*.xml` including `@Nested` classes; PITest measured on `603439f2`) are:
+Following the M2 feature wave (`#349`–`#354`, `#311`, `#289`, `#370`–`#373`, `#444`–`#450`), our measured quality metrics (3 Dec 2026, on `main` `82596c7` + expanded `ReassignmentFullFlowIT`: **1,674 executed JUnit test cases** including parameterized invocations across **149 JUnit suites** / `TEST-*.xml` including `@Nested` classes) are:
 
-- **JaCoCo Global Backend:** **97.7% line** (`3,834 / 3,923`), **91.1% branch** (`1,379 / 1,513`).
-- **`com.campus.reservation.service`:** **98.2% line** (`1,443 / 1,470`), **94.3% branch** (`633 / 671`).
-- **`com.campus.reassignment.service`:** **100.0% line** (`228 / 228`), **98.6% branch** (`73 / 74`).
-- **PITest Global Backend (`./gradlew pitest`):** **96% mutation coverage** (`1,665 / 1,736` killed, **98% test strength**).
-- **PITest Calin's Modules (`reservation`, `reassignment`, `common.time`):** **98.4% mutation coverage** (**906 / 921 killed**, **0 `NO_COVERAGE`**; the 15 remaining survivors are equivalent/logging/sleep-math mutants).
-- **End-to-End Integration Verification:** `ReassignmentFullFlowIT` (`#383`) verifies booking, next-free-slots (`#353`), maintenance simulator dry-run (`#351`) vs real incident reassignment, and cancel → FIFO waitlist auto-promotion (`#349`, `#350`) in one continuous HTTP + PostgreSQL 18 flow.
+- **JaCoCo Global Backend:** **97.7% line** (`4,346 / 4,448`), **91.8% branch** (`1,593 / 1,735`).
+- **`com.campus.reservation.service`:** **98.0% line** (`1,547 / 1,578`), **94.0% branch** (`674 / 717`).
+- **`com.campus.reassignment.service`:** **100.0% line** (`248 / 248`), **97.6% branch** (`80 / 82`).
+- **PITest Global Backend (`./gradlew pitest`):** **97% mutation coverage** (`1,908 / 1,968` killed, **98% test strength**).
+- **PITest Calin's Modules (`reservation`, `reassignment`, `common.time`):** **98.3% mutation coverage** (**949 / 965 killed**, **0 `NO_COVERAGE`**; all 16 remaining survivors are equivalent/logging/sleep-math mutants).
+- **End-to-End Integration Verification:** `ReassignmentFullFlowIT` (`#383`, expanded 3 Dec) verifies booking, next-free-slots (`#353`), maintenance simulator dry-run (`#351`) vs real incident reassignment, live SSE push notifications (`#290`/`#449`), `/reservations/me` & `/reservations/me/summary` (`#444`/`#448`), and cancel → FIFO waitlist auto-promotion (`#349`, `#350`) in one continuous HTTP + PostgreSQL 18 flow.
 
 ---
 
