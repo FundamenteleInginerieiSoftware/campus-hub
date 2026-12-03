@@ -49,7 +49,9 @@ export default function AppLayout() {
   // tabIndex -1), which screen readers read out. Not on the first render: there the browser already starts at the top.
   // Hooks must run before the early "return null" below.
   useEffect(() => {
-    document.title = `${pageTitle} · Campus Hub`
+    // An address with no menu entry (the 404 page) gets the plain "Campus Hub" from titleFor; without this check
+    // the tab said "Campus Hub · Campus Hub" (found by the #467 item 20 scan).
+    document.title = pageTitle === 'Campus Hub' ? pageTitle : `${pageTitle} · Campus Hub`
     if (firstRender.current) {
       firstRender.current = false
       return

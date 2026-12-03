@@ -1,4 +1,4 @@
-import { createTheme, type CSSVariablesResolver, type MantineColorsTuple } from '@mantine/core'
+import { createTheme, Modal, type CSSVariablesResolver, type MantineColorsTuple } from '@mantine/core'
 
 // One place for the look of the whole app, taken from the redesigned prototype
 // (docs/prototype/campus-hub-redesign.html). Change colors and fonts here, not in single pages.
@@ -35,6 +35,18 @@ export const theme = createTheme({
   fontFamily: '"Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif',
   fontFamilyMonospace: '"Google Sans Code", ui-monospace, Menlo, Consolas, monospace',
   headings: { fontFamily: '"Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif', fontWeight: '600' },
+  components: {
+    // Bug fixed (#467 item 20, found by axe on every open window): the X of a Mantine Modal is an icon-only button
+    // with no name, and the window's title bar is a <header>, which screen readers list as a second page banner.
+    // Fix, once for every window in the app: the X is called "Close", and the title bar loses its landmark role
+    // (the window itself is already a dialog with this title).
+    Modal: Modal.extend({
+      defaultProps: {
+        closeButtonProps: { 'aria-label': 'Close' },
+        attributes: { header: { role: 'presentation' } },
+      },
+    }),
+  },
 })
 
 // Page background and surfaces from the prototype, for light and dark mode.
@@ -48,6 +60,14 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     '--mantine-color-dimmed': '#59636e',
     // Same bug for light yellow badges: Mantine's yellow text (#e67700) was 2.69:1 on its pale background.
     '--mantine-color-yellow-light-color': '#8a5200',
+    // Same bug, found by the #467 item 20 scan, for the other light badges and light buttons: Mantine's text was
+    // 3.62:1 (orange), 3.81:1 (green), 4.33:1 (teal), 3.33:1 (lime) and 4.51:1 (red) on their pale background. These
+    // are the same hues made darker until they reach at least 4.6:1.
+    '--mantine-color-orange-light-color': '#bc3e0d',
+    '--mantine-color-green-light-color': '#267a37',
+    '--mantine-color-teal-light-color': '#077957',
+    '--mantine-color-lime-light-color': '#4c7a0a',
+    '--mantine-color-red-light-color': '#c62929',
     // Bug fixed (#467 item 12): Mantine's error red (#fa5252 light, #e03131 dark) was 3.04:1 and 4.11:1 on our
     // backgrounds. Fix: red.9 here (5.04:1 on the page, 5.46:1 on white) and red.4 in dark mode (7.37:1 on a dark
     // card), so every error text (field errors, the photo error) passes AA.
@@ -59,5 +79,8 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     // Dark mode had the same problem (4.44:1 on dark cards); this grey gives 6.77:1.
     '--mantine-color-dimmed': '#9aa4b2',
     '--mantine-color-error': '#ff8787',
+    // Bug fixed (#467 item 20, found by axe): links in dark mode (campus.4 #5487e2) were 3.84:1 on the grey
+    // striped table rows. Fix: campus.3, 5.35:1 on striped rows and 6.73:1 on cards.
+    '--mantine-color-anchor': '#7aa3ec',
   },
 })

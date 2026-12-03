@@ -2,7 +2,7 @@
 
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-12-04
-**Files:** `frontend/src/theme.ts`, `frontend/src/components/PhotoPicker.tsx`, `CloseIncidentModal.tsx`, `ReportIncidentModal.tsx`, `IncidentPhotoModal.tsx`, `PagedTable.tsx`, `frontend/src/pages/IncidentQueuePage.tsx`, `AdminReliabilityPage.tsx`, `IncidentDetailsPage.tsx`, `AdminUsersPage.tsx`, `PlaceholderPage.tsx` (deleted), `docs/modules/frontend.md`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
+**Files:** `frontend/src/theme.ts`, `frontend/src/layout/AppLayout.tsx`, `frontend/src/components/AuthLayout.tsx`, `frontend/src/components/PhotoPicker.tsx`, `CloseIncidentModal.tsx`, `ReportIncidentModal.tsx`, `IncidentPhotoModal.tsx`, `PagedTable.tsx`, `frontend/src/pages/IncidentQueuePage.tsx`, `AdminReliabilityPage.tsx`, `IncidentDetailsPage.tsx`, `AdminUsersPage.tsx`, `PlaceholderPage.tsx` (deleted), `docs/modules/frontend.md`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
 **PR:** #478, PR C of #467 (items 12–19)
 
 ---
@@ -33,7 +33,36 @@ This is the last part of the 3 Dec accessibility audit. It fixes the small thing
 | 18 | `PlaceholderPage.tsx` deleted; `docs/modules/frontend.md` now says "add your page as a lazy route" | | no route used it since #331 |
 | 19 | `getControlProps` gives the arrow buttons "First/Previous/Next/Last page" | `PagedTable.tsx` | icon-only buttons had no name (axe `button-name`); one fix for every admin list |
 
-### 2. Checked in the browser
+### 2. Found by the scan (item 20)
+
+I ran axe-core 4.10 (the engine behind Lighthouse's accessibility score; WCAG 2.0–2.2 A/AA + best practices) on every page I own, in light, dark and at 390 px, with the Resolve, Reject and Disable windows open. It found five more problems, all fixed here:
+
+| Problem | Fix |
+|---|---|
+| Dark mode: links on the grey striped table rows were 3.84:1 | `--mantine-color-anchor: #7aa3ec` (campus.3) in dark mode: 5.35:1 |
+| Every Mantine window: the X had no name, and the title bar was a second "banner" landmark | `theme.ts` `Modal.extend` defaults: `closeButtonProps={{ 'aria-label': 'Close' }}`, title bar `role="presentation"`. Covers every window in the app |
+| Light badges and light buttons: orange 3.62:1, green 3.81:1, teal 4.33:1, lime 3.33:1, red 4.51:1 | `--mantine-color-<colour>-light-color` set to the same hue made darker (≥ 4.6:1), like Matei's yellow |
+| Equipment health: "(2 severe)" in plain red, 3.28:1 | `c="var(--mantine-color-error)"` |
+| Login pages: the blue panel was outside every landmark | `component="aside"` with `aria-label="About Campus Hub"` |
+| 404 page: the tab said "Campus Hub · Campus Hub" | `AppLayout` doesn't add the suffix when the title is already "Campus Hub" |
+
+Result, 0 violations everywhere:
+
+| Page | Light | Dark | Phone 390 px |
+|---|---|---|---|
+| `/login`, `/register`, `/forgot-password`, `/reset-password?token=x` | 0 | 0 | 0 |
+| `/incidents` | 0 | 0 | 0 |
+| `/incidents/7` (+ Resolve and Reject windows open) | 0 | 0 | 0 |
+| `/admin/incidents` | 0 | 0 | 0 |
+| `/admin/users` (+ Disable window open) | 0 | 0 | 0 |
+| `/admin/reliability` | 0 | 0 | 0 |
+| `/admin/reassignments` | 0 | 0 | 0 |
+| `/account` | 0 | 0 | 0 |
+| 404 page | 0 | 0 | 0 |
+
+Not scanned: `/pickup-pass` (Matei's page, students only).
+
+### 3. Checked in the browser
 
 - `/admin/incidents`: every row has a "Read full report" link; the filter is a `radiogroup` named "Filter incidents by status".
 - `/admin/audit-logs`: the arrows are "Previous page" / "Next page".
@@ -41,11 +70,11 @@ This is the last part of the 3 Dec accessibility audit. It fixes the small thing
 - 390 × 844: `/admin/users` filters are full width, `/admin/users` and `/incidents/1` have no sideways scroll; Report a problem fills the screen (390 × 844) with its X.
 - Report a problem with a `.txt` file: the error is a `role="alert"`, the remove button is 28 × 28 px, the text is `#ff8787` dark / `#c92a2a` light.
 
-### 3. Teammates
+### 4. Teammates
 
-The error colour is shared: field errors on Liviu's, Calin's and Matei's forms are now the darker red (light mode) and lighter red (dark mode). Nothing else on their pages changed.
+The theme changes are shared: field errors, links in dark mode, light badges/buttons (orange, green, teal, lime, red) and the X of every window change on Liviu's, Calin's and Matei's pages too. Their own plain `c="red"` / `c="teal"` texts (`ContactUserModal`, `ScanPassPanel`, `MyReservationsPage`, `CalendarBookingView`) are theirs to check; I list them on #467 after the merge.
 
-## 4. How to test
+## 5. How to test
 
 1. `cd frontend`, then `npm run lint && npx tsc -b && npm run build`: pass.
 2. Admin, `/admin/incidents`: Tab reaches "Read full report" on every row.

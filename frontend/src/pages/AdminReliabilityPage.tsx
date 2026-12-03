@@ -105,8 +105,9 @@ export default function AdminReliabilityPage() {
       render: (r) => (
         <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
           {r.failures}
+          {/* The error red from theme.ts: plain red (#fa5252) was 3.28:1 on white (found by the #467 item 20 scan). */}
           {r.severeFailures > 0 && (
-            <Text span size="sm" c="red">
+            <Text span size="sm" c="var(--mantine-color-error)">
               {' '}
               ({r.severeFailures} severe)
             </Text>
