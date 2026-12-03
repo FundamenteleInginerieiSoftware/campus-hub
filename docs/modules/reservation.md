@@ -186,6 +186,14 @@ Students can queue for occupied slots (`waitlist_entries` table, partial unique 
 - **`GET /api/v1/reservations/me/summary` (`ReservationSummaryResponse`):** Extends the existing overview counts (`activeCount`, `completedCount`, `reassignedCount`) with `bookingsThisMonth`, `usedMinutes`, `noShowCount`, `topAssetId`, `topAssetName`, and `topAssetCount`.
 - **Bundle Counting Distinction:** `activeCount` counts active multi-asset bundles once (`countBookingSessionsByUserIdAndStatusIn`), whereas `bookingsThisMonth` counts each individual non-cancelled reservation line item in the current campus calendar month (`countMonthlyBookingsByUserId`). `usedMinutes` sums checked-out session durations computed in Java via `Duration.between(...)` rather than database-specific interval SQL.
 
+---
+
+## 16. Defense Walkthrough: `ReservationService`, `WaitlistService` & Preventive Cascade (`#401`)
+
+- **Full walkthrough:** [`documentation/Murariu_Calin/76-reservation-and-waitlist-defense-walkthrough.md`](../../documentation/Murariu_Calin/76-reservation-and-waitlist-defense-walkthrough.md).
+- **Waitlist peek-then-lock (`RETRY_FOR_EARLIER_HEAD`):** `WaitlistService.processPromotionsForAsset` runs a lock-free `peekNextCandidate` read transaction to learn `expectedUserId`, then opens a write transaction locking `Quota(expectedUserId) -> Asset -> Waitlist -> Hold`. If an earlier FIFO waiter's slot frees between peek and lock, `processNextPromotionStep` returns `RETRY_FOR_EARLIER_HEAD` (up to `MAX_HEAD_CHANGE_RETRIES = 10`) to release locks and re-peek rather than inverting `Quota -> Asset`.
+- **Preventive cascade vs `reassignment_log`:** Preventive cascade moves triggered by `ReservationLifecycleService` for `OVERDUE` assets never write to `reassignment_log` because `reservation` must not depend on `reassignment` (acyclic module boundaries). Instead, they update `reservations.original_asset_id`, record an `AuditService` entry (`REASSIGN_RESERVATION`), and notify the student with both asset names and the slot.
+
 
 
 
