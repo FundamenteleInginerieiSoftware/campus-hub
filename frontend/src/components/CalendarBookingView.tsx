@@ -8,11 +8,11 @@ import {
   Grid,
   Group,
   Paper,
-  Progress,
   Stack,
   Text,
   Tooltip,
   UnstyledButton,
+  VisuallyHidden,
 } from '@mantine/core'
 import { useReducedMotion } from '@mantine/hooks'
 import {
@@ -24,12 +24,12 @@ import {
   IconChevronRight,
   IconClock,
   IconLock,
-  IconLockOpen,
   IconX,
 } from '@tabler/icons-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError } from '../api/client.ts'
+import './CalendarBookingView.css'
 import {
   checkAvailability,
   confirmHold,
@@ -51,7 +51,6 @@ import {
   CLOSING_TIME,
   DEFAULT_DURATION_MINUTES,
   DEFAULT_START_TIME,
-  HOLD_DURATION_SECONDS,
   LAST_START_MINUTES,
   MAX_ACTIVE_RESERVATIONS,
   MAX_ADVANCE_DAYS,
@@ -61,6 +60,7 @@ import {
   TIME_STEPS,
 } from './reservation/bookingRules.ts'
 import { formatSlotDate, formatSlotTime, MONTH_NAMES } from './reservation/reservationFormatters.ts'
+import HoldCountdown from './reservation/HoldCountdown.tsx'
 import { useSlotHold } from './reservation/useSlotHold.ts'
 
 type Props = {
@@ -168,6 +168,19 @@ function getInitialSchedule(today: Date): { day: string; time: string; monday: D
  * Google Calendar-style weekly equipment scheduling and booking component.
  * Calin's booking view ready to be embedded into Liviu's catalog equipment pages.
  */
+function isCalendarCellDisabled(d: Date, stepTime: string, today: Date, maxBookingDate: Date): boolean {
+  const dayKey = formatDateKey(d)
+  const isPastDay = d < new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  const isToday = dayKey === formatDateKey(today)
+  const [stepH, stepM] = stepTime.split(':').map(Number)
+  const currentTotalMins = today.getHours() * 60 + today.getMinutes()
+  const stepTotalMins = stepH * 60 + stepM
+  const isPastTimeToday = isToday && stepTotalMins <= currentTotalMins
+  const isPastSlot = isPastDay || isPastTimeToday
+  const isOutOfHorizon = toSlotDate(d, stepTime) > maxBookingDate
+  return isPastSlot || isOutOfHorizon
+}
+
 export default function CalendarBookingView({
   asset: initialAsset,
   onBack,
@@ -238,6 +251,8 @@ export default function CalendarBookingView({
   const [waitlistLoading, setWaitlistLoading] = useState(false)
   const [waitlistError, setWaitlistError] = useState<unknown>(null)
   const [waitlistJoined, setWaitlistJoined] = useState<{ key: string; entryId: number } | null>(null)
+  const [holdExpiredNotice, setHoldExpiredNotice] = useState(false)
+  const gridRef = useRef<HTMLDivElement>(null)
 
   // Compute the 5 weekdays for the active week view.
   const weekDays = useMemo(() => {
@@ -247,6 +262,27 @@ export default function CalendarBookingView({
       return d
     })
   }, [currentMonday])
+
+  // Roving tab index (WAI-ARIA grid pattern): keep the entire 120-cell grid as 1 Tab stop;
+  // arrow keys move focus between cells. Fallback to the first enabled cell if another week is shown.
+  const rovingTabTargetKey = useMemo(() => {
+    let firstEnabledKey: string | null = null
+    for (const stepTime of TIME_STEPS) {
+      for (const d of weekDays) {
+        const dayKey = formatDateKey(d)
+        if (!isCalendarCellDisabled(d, stepTime, today, maxBookingDate)) {
+          const key = `${dayKey}-${stepTime}`
+          if (firstEnabledKey === null) {
+            firstEnabledKey = key
+          }
+          if (dayKey === selectedDay && stepTime === selectedStartTime) {
+            return key
+          }
+        }
+      }
+    }
+    return firstEnabledKey
+  }, [weekDays, today, maxBookingDate, selectedDay, selectedStartTime])
 
   // Calculation for closing time (20:00) constraint.
   const maxAvailableMins = useMemo(() => {
@@ -272,7 +308,7 @@ export default function CalendarBookingView({
 
   const {
     activeHold,
-    holdRemainingSeconds,
+    holdDeadline,
     holdLoading,
     holdError,
     handleAcquireHold,
@@ -280,6 +316,11 @@ export default function CalendarBookingView({
     discardActiveHold,
     clearActiveHold,
   } = useSlotHold({ assetId: asset.id, startIso, endIso })
+
+  const handleHoldExpire = useCallback(() => {
+    clearActiveHold()
+    setHoldExpiredNotice(true)
+  }, [clearActiveHold])
 
   // Check availability when slot changes
   useEffect(() => {
@@ -309,6 +350,7 @@ export default function CalendarBookingView({
   function selectSlot(day: string, time: string) {
     if (holdLoading || bookingLoading || waitlistLoading) return
     discardActiveHold()
+    setHoldExpiredNotice(false)
     setSelectedDay(day)
     setSelectedStartTime(time)
     setBookingError(null)
@@ -320,6 +362,7 @@ export default function CalendarBookingView({
   function handleDurationChange(val: number) {
     if (holdLoading || bookingLoading || waitlistLoading || val === durationMinutes) return
     discardActiveHold()
+    setHoldExpiredNotice(false)
     setDurationMinutes(val)
     setBookingError(null)
     setWaitlistError(null)
@@ -683,7 +726,8 @@ export default function CalendarBookingView({
                 borderRadius: '8px',
               }}
             >
-              <Box
+              <div
+                ref={gridRef}
                 style={{
                   display: 'grid',
                   gridTemplateColumns: '60px repeat(5, 1fr)',
@@ -715,6 +759,7 @@ export default function CalendarBookingView({
                     <UnstyledButton
                       key={dayKey}
                       type="button"
+                      className="calendar-grid-btn"
                       disabled={isHeaderDisabled}
                       aria-pressed={isSelectedDay}
                       aria-label={`Select ${dayLabel}`}
@@ -725,11 +770,14 @@ export default function CalendarBookingView({
                         textAlign: 'center',
                         borderBottom: '1px solid var(--mantine-color-default-border)',
                         borderRight: '1px solid var(--mantine-color-default-border)',
+                        // Bug fixed: campus-light background with campus text was 4.09:1 (<4.5:1).
+                        // Fix: filled campus background + white text gives 5.82:1 in light and dark mode.
                         background: isSelectedDay
-                          ? 'var(--mantine-color-campus-light)'
+                          ? 'var(--mantine-color-campus-filled)'
                           : isToday
-                            ? 'var(--mantine-color-blue-light-hover)'
+                            ? 'var(--mantine-color-campus-light)'
                             : 'var(--mantine-color-body)',
+                        color: isSelectedDay ? 'var(--mantine-color-white)' : undefined,
                         cursor: isHeaderDisabled ? 'not-allowed' : 'pointer',
                         opacity: isHeaderDisabled ? 0.5 : 1,
                       }}
@@ -751,10 +799,10 @@ export default function CalendarBookingView({
                         }
                       }}
                     >
-                      <Text size="xs" fw={700} c={isSelectedDay ? 'campus' : 'dimmed'}>
+                      <Text component="span" display="block" size="xs" fw={700} c={isSelectedDay ? 'white' : 'dimmed'}>
                         {weekdayLabel}
-                      </Text>
-                      <Text size="sm" fw={isSelectedDay || isToday ? 700 : 500}>
+                      </Text>{' '}
+                      <Text component="span" display="block" size="sm" fw={isSelectedDay || isToday ? 700 : 500}>
                         {d.getDate()} {MONTH_NAMES[d.getMonth()]}
                       </Text>
                     </UnstyledButton>
@@ -788,17 +836,12 @@ export default function CalendarBookingView({
                       {/* 5 Day Cells for this time step */}
                       {weekDays.map((d) => {
                         const dayKey = formatDateKey(d)
-                        const isPastDay = d < new Date(today.getFullYear(), today.getMonth(), today.getDate())
-                        const isToday = formatDateKey(d) === formatDateKey(today)
+                        const isCellDisabled = isCalendarCellDisabled(d, stepTime, today, maxBookingDate)
                         const [stepH, stepM] = stepTime.split(':').map(Number)
-                        const currentTotalMins = today.getHours() * 60 + today.getMinutes()
                         const stepTotalMins = stepH * 60 + stepM
-                        const isPastTimeToday = isToday && stepTotalMins <= currentTotalMins
-                        const isPastSlot = isPastDay || isPastTimeToday
-                        const isOutOfHorizon = toSlotDate(d, stepTime) > maxBookingDate
-                        const isCellDisabled = isPastSlot || isOutOfHorizon
                         const isSelectedSlot = dayKey === selectedDay && stepTime === selectedStartTime
                         const weekdayLabel = WEEKDAY_NAMES[d.getDay() === 0 ? 6 : d.getDay() - 1]
+                        const cellKey = `${dayKey}-${stepTime}`
 
                         // Check if this cell is inside the selected time block:
                         const [selH, selM] = selectedStartTime.split(':').map(Number)
@@ -810,13 +853,52 @@ export default function CalendarBookingView({
 
                         return (
                           <UnstyledButton
-                            key={`${dayKey}-${stepTime}`}
+                            key={cellKey}
                             type="button"
+                            className={
+                              isInsideSelectedBlock
+                                ? 'calendar-grid-btn calendar-grid-btn--selected'
+                                : 'calendar-grid-btn'
+                            }
                             disabled={isCellDisabled}
+                            tabIndex={rovingTabTargetKey === cellKey ? 0 : -1}
                             aria-pressed={isSelectedSlot}
-                            aria-label={`${weekdayLabel} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} at ${stepTime}${isSelectedSlot ? ', selected start time' : isInsideSelectedBlock ? ', inside selected window' : ''}`}
+                            aria-label={`${weekdayLabel} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} at ${stepTime}${
+                              isCellDisabled
+                                ? ', not available'
+                                : isSelectedSlot
+                                  ? ', selected start time'
+                                  : isInsideSelectedBlock
+                                    ? ', inside selected window'
+                                    : ''
+                            }`}
                             data-time={stepTime}
                             data-day={dayKey}
+                            onKeyDown={(e) => {
+                              const delta: Record<string, [number, number]> = {
+                                ArrowRight: [1, 0],
+                                ArrowLeft: [-1, 0],
+                                ArrowDown: [0, 1],
+                                ArrowUp: [0, -1],
+                              }
+                              const move = delta[e.key]
+                              if (!move) return
+                              e.preventDefault()
+                              const dayIdx = weekDays.findIndex((x) => formatDateKey(x) === dayKey)
+                              const stepIdx = TIME_STEPS.indexOf(stepTime)
+                              for (let step = 1; ; step++) {
+                                const nextDay = weekDays[dayIdx + move[0] * step]
+                                const nextStep = TIME_STEPS[stepIdx + move[1] * step]
+                                if (!nextDay || !nextStep) return
+                                const target = gridRef.current?.querySelector<HTMLButtonElement>(
+                                  `[data-day="${formatDateKey(nextDay)}"][data-time="${nextStep}"]`,
+                                )
+                                if (target && !target.disabled) {
+                                  target.focus()
+                                  return
+                                }
+                              }
+                            }}
                             onClick={() => {
                               if (!isCellDisabled) {
                                 selectSlot(dayKey, stepTime)
@@ -841,13 +923,13 @@ export default function CalendarBookingView({
                               cursor: isCellDisabled ? 'not-allowed' : 'pointer',
                               opacity: isCellDisabled ? 0.35 : 1,
                               fontSize: '12px',
-                              fontWeight: 600,
+                              fontWeight: isInsideSelectedBlock || isSelectedSlot ? 700 : 600,
                               transition: prefersReducedMotion ? 'none' : 'background 0.15s ease',
                             }}
                           >
                             {isSelectedSlot && (
                               <Group gap={2} wrap="nowrap">
-                                <IconCheck size={12} />
+                                <IconCheck size={12} aria-hidden="true" />
                                 <span>Start</span>
                               </Group>
                             )}
@@ -857,7 +939,7 @@ export default function CalendarBookingView({
                     </Box>
                   )
                 })}
-              </Box>
+              </div>
             </Box>
 
             <Group justify="space-between" mt="sm">
@@ -945,9 +1027,10 @@ export default function CalendarBookingView({
                 </Group>
               </div>
 
-              {/* Live Availability Status */}
+              {/* Live Availability Status — keep title on theme text color so light-green/red alerts pass 4.5:1 contrast. */}
               <Alert
                 color={availability.checking ? 'gray' : isSlotAvailable ? 'green' : 'red'}
+                styles={{ label: { color: 'var(--mantine-color-text)' } }}
                 icon={
                   availability.checking ? (
                     <IconClock size={18} />
@@ -1011,7 +1094,7 @@ export default function CalendarBookingView({
                               {sub.name}
                             </Text>
                             {asset.labRoomId != null && sub.labRoomId === asset.labRoomId && (
-                              <Badge size="xs" color="teal" variant="filled">
+                              <Badge size="xs" color="campus" variant="light">
                                 Same room
                               </Badge>
                             )}
@@ -1124,62 +1207,33 @@ export default function CalendarBookingView({
 
               <ErrorAlert error={holdError || bookingError} />
 
+              {/* Kept mounted outside HoldCountdown so expiry stays announced even after the banner closes. */}
+              <VisuallyHidden aria-live="polite" role="status">
+                {holdExpiredNotice ? 'Your slot hold has expired.' : ''}
+              </VisuallyHidden>
+
               {/* Concurrency Slot Hold Locking Banner */}
               {activeHold ? (
-                <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-blue-light)">
-                  <Group justify="space-between" mb={4}>
-                    <Group gap={6}>
-                      <IconLock size={16} color="var(--mantine-color-blue-filled)" />
-                      <Text size="xs" fw={700} c="blue">
-                        Slot locked for you: {holdRemainingSeconds}s
-                      </Text>
-                    </Group>
-                    <Badge size="xs" color={holdRemainingSeconds < 15 ? 'red' : 'blue'}>
-                      {holdRemainingSeconds}s left
-                    </Badge>
-                  </Group>
-                  <Progress
-                    value={(holdRemainingSeconds / HOLD_DURATION_SECONDS) * 100}
-                    color={holdRemainingSeconds < 15 ? 'red' : 'blue'}
-                    size="xs"
-                    animated
-                    mb="xs"
-                  />
-                  <Text size="xs" c="dimmed" mb="xs">
-                    Slot held exclusively. Click Confirm to finalize your booking or Release to free the slot.
-                  </Text>
-                  <Group gap="xs" grow>
-                    <Button
-                      size="xs"
-                      color="teal"
-                      leftSection={<IconCheck size={14} />}
-                      onClick={handleConfirmBooking}
-                      loading={bookingLoading}
-                      disabled={holdLoading || waitlistLoading}
-                    >
-                      Confirm reservation
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="default"
-                      leftSection={<IconLockOpen size={14} />}
-                      onClick={handleReleaseHold}
-                      disabled={bookingLoading || holdLoading || waitlistLoading}
-                    >
-                      Release hold
-                    </Button>
-                  </Group>
-                </Paper>
+                <HoldCountdown
+                  deadline={holdDeadline}
+                  onExpire={handleHoldExpire}
+                  onConfirm={handleConfirmBooking}
+                  onRelease={handleReleaseHold}
+                  bookingLoading={bookingLoading}
+                  holdLoading={holdLoading}
+                  waitlistLoading={waitlistLoading}
+                />
               ) : (
                 <Stack gap="xs" mt="xs">
                   <Button
                     size="sm"
                     variant="light"
-                    color="blue"
+                    color="campus"
                     fullWidth
                     leftSection={<IconLock size={16} />}
                     onClick={() => {
                       setBookingError(null)
+                      setHoldExpiredNotice(false)
                       void handleAcquireHold()
                     }}
                     loading={holdLoading}

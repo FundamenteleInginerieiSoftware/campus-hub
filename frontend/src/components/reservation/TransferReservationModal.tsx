@@ -35,6 +35,9 @@ export default function TransferReservationModal({ reservation, assetName, onClo
     <Modal
       opened
       onClose={() => !loading && onClose()}
+      closeOnClickOutside={!loading}
+      closeOnEscape={!loading}
+      withCloseButton={!loading}
       title={<Text fw={600}>Transfer Reservation #{reservation.id}</Text>}
       centered
     >

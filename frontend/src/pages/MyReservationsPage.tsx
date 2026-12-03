@@ -11,6 +11,7 @@ import {
   ThemeIcon,
   Tooltip,
 } from '@mantine/core'
+import { useMediaQuery } from '@mantine/hooks'
 import {
   IconAlertTriangle,
   IconArrowsExchange,
@@ -54,6 +55,7 @@ import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import PagedTable, { type Column } from '../components/PagedTable.tsx'
 import {
+  CHECKOUT_GRACE_MINUTES,
   CLOSE_MINUTES,
   MAX_ACTIVE_RESERVATIONS,
   MAX_DURATION_MINUTES,
@@ -82,7 +84,8 @@ const WAITLIST_BADGE_COLOR: Record<WaitlistStatus, string> = {
 function statusColor(status: ReservationStatus): string {
   switch (status) {
     case 'CONFIRMED':
-      return 'blue'
+      // Use campus brand color to match Matei's ReservationsDeskPage and satisfy contrast (#469 item 6).
+      return 'campus'
     case 'CHECKED_OUT':
       return 'teal'
     case 'RETURNED':
@@ -131,6 +134,7 @@ export default function MyReservationsPage() {
 
   const location = useLocation()
   const navigate = useNavigate()
+  const isPhone = useMediaQuery('(max-width: 36em)')
   const [actionNotice, setActionNoticeState] = useState<string | null>(() => {
     const state = location.state as { bookedId?: number; bookedBundleId?: string; bundleItemCount?: number } | null
     if (state?.bookedId) {
@@ -431,7 +435,7 @@ export default function MyReservationsPage() {
                 <Badge
                   size="xs"
                   variant="outline"
-                  color="blue"
+                  color="campus"
                   leftSection={<IconArrowsExchange size={12} />}
                   mt={4}
                 >
@@ -462,7 +466,11 @@ export default function MyReservationsPage() {
 
         return (
           <div>
-            <Badge color={statusColor(r.status)} variant="filled">
+            <Badge
+              color={statusColor(r.status)}
+              variant="filled"
+              styles={{ root: { flexShrink: 0, overflow: 'visible' }, label: { overflow: 'visible', textOverflow: 'clip' } }}
+            >
               {statusLabel(r.status)}
             </Badge>
             {isForceCancelled && (
@@ -495,7 +503,7 @@ export default function MyReservationsPage() {
         // Match backend ReservationService.extendReservation: CONFIRMED cannot extend past start+30m,
         // bundle items cannot be extended or transferred individually, and max duration/closing hour caps apply (#362).
         const checkOutWindowClosed =
-          r.status === 'CONFIRMED' && now.getTime() > start.getTime() + 30 * 60 * 1000
+          r.status === 'CONFIRMED' && now.getTime() > start.getTime() + CHECKOUT_GRACE_MINUTES * 60 * 1000
         const startMins = start.getHours() * 60 + start.getMinutes()
         const endMins = end.getHours() * 60 + end.getMinutes()
         const maxExtendableEndMins = Math.min(startMins + MAX_DURATION_MINUTES, CLOSE_MINUTES)
@@ -524,6 +532,7 @@ export default function MyReservationsPage() {
           r.status === 'FORCE_CANCELLED' ||
           r.status === 'NO_SHOW'
         const cachedAsset = assetCache[r.assetId]
+        const assetName = cachedAsset?.name ?? `asset #${r.assetId}`
         const canBookAgain = isPastReservation && cachedAsset !== undefined && cachedAsset.status !== 'RETIRED'
 
         return (
@@ -535,7 +544,8 @@ export default function MyReservationsPage() {
                   to="/pickup-pass"
                   size="xs"
                   variant="light"
-                  color="teal"
+                  color="campus"
+                  aria-label={`Show pickup pass for ${assetName}`}
                   leftSection={<IconQrcode size={14} />}
                 >
                   Show pickup pass
@@ -549,6 +559,7 @@ export default function MyReservationsPage() {
                   size="xs"
                   variant="light"
                   color="blue"
+                  aria-label={`Extend reservation for ${assetName}`}
                   leftSection={<IconClockPlus size={14} />}
                   onClick={() => setExtendingReservation(r)}
                 >
@@ -563,6 +574,7 @@ export default function MyReservationsPage() {
                   size="xs"
                   variant="light"
                   color="violet"
+                  aria-label={`Transfer reservation for ${assetName}`}
                   leftSection={<IconUserShare size={14} />}
                   onClick={() => setTransferringReservation(r)}
                 >
@@ -576,6 +588,7 @@ export default function MyReservationsPage() {
                 size="xs"
                 variant="light"
                 color="red"
+                aria-label={`Cancel reservation for ${assetName}`}
                 onClick={() => setCancellingReservation(r)}
               >
                 Cancel
@@ -588,6 +601,7 @@ export default function MyReservationsPage() {
                   size="xs"
                   variant="outline"
                   color="red"
+                  aria-label={`Cancel all bundle bookings including ${assetName}`}
                   leftSection={<IconPackage size={14} />}
                   onClick={() => setCancellingBundle({ bundleId: r.bundleId!, reservation: r })}
                 >
@@ -610,7 +624,7 @@ export default function MyReservationsPage() {
                     variant="light"
                     color="campus"
                     disabled={cachedAsset.status === 'UNDER_MAINTENANCE'}
-                    aria-label={`Book ${cachedAsset.name} again`}
+                    aria-label={`Book again for ${cachedAsset.name}`}
                     leftSection={<IconRepeat size={14} />}
                     onClick={() => {
                       const slot = computeBookAgainSlot(r.startTime, r.endTime, now)
@@ -630,6 +644,7 @@ export default function MyReservationsPage() {
                 size="xs"
                 variant="subtle"
                 color="yellow"
+                aria-label={`Report a problem with ${assetName}`}
                 leftSection={<IconAlertTriangle size={14} />}
               >
                 Report
@@ -677,7 +692,7 @@ export default function MyReservationsPage() {
       <Card withBorder radius="md" p="sm" mb="md" bg="var(--mantine-color-blue-light)">
         <Group justify="space-between" align="center" wrap="wrap">
           <Group gap="sm">
-            <ThemeIcon color="blue" size="md" radius="xl" variant="filled">
+            <ThemeIcon color="campus" size="md" radius="xl" variant="filled">
               <IconUser size={16} />
             </ThemeIcon>
             <div>
@@ -685,7 +700,7 @@ export default function MyReservationsPage() {
                 <Text size="sm" fw={600}>
                   {user?.fullName ?? 'Student Account'}
                 </Text>
-                <Badge color="blue" size="sm" variant="filled">
+                <Badge color="campus" size="sm" variant="filled">
                   Your Student ID: #{user?.id ?? '—'}
                 </Badge>
               </Group>
@@ -991,6 +1006,7 @@ export default function MyReservationsPage() {
             </div>
           }
           size="xl"
+          fullScreen={isPhone}
           centered
         >
           <CalendarBookingView

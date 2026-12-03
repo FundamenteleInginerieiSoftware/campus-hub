@@ -15,6 +15,8 @@ export const MAX_DURATION_MINUTES = 240
 export const DEFAULT_DURATION_MINUTES = 60
 export const MAX_ACTIVE_RESERVATIONS = 2
 export const HOLD_DURATION_SECONDS = 60
+// Must match backend ReservationLifecycleService.NO_SHOW_GRACE_MINUTES and ReservationService check-out window.
+export const CHECKOUT_GRACE_MINUTES = 30
 
 export const BOOKING_DURATIONS = [
   { label: '30 min', value: 30 },

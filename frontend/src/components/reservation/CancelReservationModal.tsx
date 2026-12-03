@@ -32,6 +32,9 @@ export default function CancelReservationModal({ reservation, assetName, onClose
     <Modal
       opened
       onClose={() => !submitting && onClose()}
+      closeOnClickOutside={!submitting}
+      closeOnEscape={!submitting}
+      withCloseButton={!submitting}
       title={<Text fw={600}>Cancel Reservation #{reservation.id}</Text>}
       centered
     >
