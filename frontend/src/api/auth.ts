@@ -58,3 +58,15 @@ export function passwordProblem(password: string): string | null {
   }
   return null
 }
+
+// Per-user settings (Matei's #416, api-contract §3). Only one for now: whether the app may e-mail you.
+// Live toasts inside the app are not affected; locally nothing is e-mailed at all (dev notification adapter).
+export type UserSettings = { emailNotifications: boolean }
+
+export function fetchMySettings() {
+  return apiFetch<UserSettings>('/api/v1/users/me/settings')
+}
+
+export function updateMySettings(emailNotifications: boolean) {
+  return apiFetch<UserSettings>('/api/v1/users/me/settings', { method: 'PATCH', body: { emailNotifications } })
+}
