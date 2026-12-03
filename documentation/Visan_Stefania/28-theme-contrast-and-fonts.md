@@ -2,7 +2,7 @@
 
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-12-03
-**Files:** `frontend/src/theme.ts`, `frontend/src/main.tsx`, `frontend/index.html`, `frontend/package.json` (+ lock), `frontend/src/pages/LoginPage.tsx`, `RegisterPage.tsx`, `ForgotPasswordPage.tsx`, `ResetPasswordPage.tsx`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
+**Files:** `frontend/src/theme.ts`, `frontend/src/components/AuthLayout.tsx`, `frontend/src/main.tsx`, `frontend/index.html`, `frontend/package.json` (+ lock), `frontend/src/pages/LoginPage.tsx`, `RegisterPage.tsx`, `ForgotPasswordPage.tsx`, `ResetPasswordPage.tsx`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
 **PR:** #473 (Refs #467, items 1–6)
 
 ---
@@ -32,19 +32,26 @@ It also:
 | 5 | `defaultColorScheme="auto"` + the no-flash script follows `prefers-color-scheme` when nothing is saved | `main.tsx`, `index.html` | the app ignored the operating system; the old script also forced light before React started |
 | 6 | `@fontsource/google-sans` + `google-sans-code` 5.3.2 (OFL-1.1) imported in `main.tsx`; Google Fonts links removed | `package.json`, `main.tsx`, `index.html` | the Google stylesheet blocked the first paint and sent every visitor's IP to Google |
 
-### 2. Teammates' files
+### 2. Found while taking the screenshots
+
+| Problem | Fix |
+|---|---|
+| The login pages had no theme button, so dark mode came only from the operating system | `AuthLayout` has the same sun/moon button as the top bar, top right; the choice is remembered after the login |
+| On a laptop screen (657 px high) the login page was 710 px: it scrolled and the form no longer looked centred | `AuthLayout` padding 24 px top/bottom (was 40), and the three dev-account buttons on `LoginPage` are one row of small buttons (`student1`, `student2`, `admin`; the full e-mail is the button title). Now 657 of 657 px, no scroll |
+
+### 3. Teammates' files
 
 `ForgotPasswordPage.tsx` and `ResetPasswordPage.tsx` are Matei's (#438). The only change there is `underline="always"`, which he asked for explicitly in #467 item 4.
 
 Items 1 and 2 change the colours on Liviu's and Calin's pages too (darker grey text, dark text on light badges). After the merge I tell them on #467 to re-check their pages in light and dark mode (#467 item 21).
 
-### 3. How it was checked
+### 4. How it was checked
 
 - `npm run lint`, `npx tsc -b`, `npm run build`: pass. The build now emits the font files itself (`dist/assets/google-sans-*.woff2`).
 - In the browser on `/login`: with the OS in dark mode and nothing saved, the page opens dark; in light mode it opens light. The grey is `#59636e` / `#9aa4b2`. Both links are underlined without hovering. Font requests go to `localhost` (`/node_modules/@fontsource/...` in dev), none to `googleapis.com`; only the Latin files are downloaded.
 - Not checked yet: the badge colours with `autoContrast` on the logged-in pages (needs the backend), and the Lighthouse score (#467 item 20, after PR B and C).
 
-### 4. How to test
+### 5. How to test
 
 1. `cd frontend`, then `npm ci && npm run lint && npx tsc -b && npm run build`.
 2. `npm run dev`, DevTools → Rendering → emulate `prefers-color-scheme: dark`, clear local storage, open `/login`: dark, no white flash. The sun/moon button still switches and is remembered.

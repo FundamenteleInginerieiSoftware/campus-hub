@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
+import { Alert, Anchor, Button, Group, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { errorMessage } from '../api/errorMessages.ts'
@@ -87,20 +87,24 @@ export default function LoginPage() {
           <Text size="xs" c="dimmed">
             Dev accounts, password <code>password</code>
           </Text>
-          {DEMO_ACCOUNTS.map((account) => (
-            <Button
-              key={account}
-              variant="default"
-              size="xs"
-              justify="space-between"
-              onClick={() => {
-                setEmail(account)
-                setPassword('password')
-              }}
-            >
-              {account}
-            </Button>
-          ))}
+          {/* One row instead of three full-width buttons, so the login page fits a 768px-high screen without
+              scrolling (Stefania's check while taking the #473 screenshots). The e-mail is the button's title. */}
+          <Group gap={6} wrap="wrap">
+            {DEMO_ACCOUNTS.map((account) => (
+              <Button
+                key={account}
+                variant="default"
+                size="compact-xs"
+                title={account}
+                onClick={() => {
+                  setEmail(account)
+                  setPassword('password')
+                }}
+              >
+                {account.split('@')[0]}
+              </Button>
+            ))}
+          </Group>
         </Stack>
       )}
     </AuthLayout>

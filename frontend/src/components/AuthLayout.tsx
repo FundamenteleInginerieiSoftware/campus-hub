@@ -1,5 +1,17 @@
-import { Box, Group, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core'
-import { IconFlask } from '@tabler/icons-react'
+import {
+  ActionIcon,
+  Box,
+  Group,
+  SimpleGrid,
+  Stack,
+  Text,
+  ThemeIcon,
+  Title,
+  Tooltip,
+  useComputedColorScheme,
+  useMantineColorScheme,
+} from '@mantine/core'
+import { IconFlask, IconMoon, IconSun } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 
 type Props = {
@@ -11,10 +23,31 @@ type Props = {
 // Split screen shared by the login and register pages, as in the prototype:
 // the form on the left, the blue panel on the right (hidden on phones).
 export default function AuthLayout({ title, subtitle, children }: Props) {
+  const { setColorScheme } = useMantineColorScheme()
+  const colorScheme = useComputedColorScheme('light')
+
   return (
-    <SimpleGrid cols={{ base: 1, md: 2 }} spacing={0} mih="100vh">
-      <Stack justify="center" p={40} maw={440} w="100%" mx="auto">
-        <Group gap="xs" mb="md">
+    <SimpleGrid cols={{ base: 1, md: 2 }} spacing={0} mih="100vh" pos="relative">
+      {/* The login pages had no theme button, so dark mode only came from the operating system (#473 review).
+          Same button as the top bar of AppLayout; the choice is remembered for after the login. */}
+      <Tooltip label={colorScheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
+        <ActionIcon
+          pos="absolute"
+          top={16}
+          right={16}
+          variant="default"
+          size="lg"
+          aria-label="Toggle color theme"
+          onClick={() => setColorScheme(colorScheme === 'dark' ? 'light' : 'dark')}
+          style={{ zIndex: 1 }}
+        >
+          {colorScheme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
+        </ActionIcon>
+      </Tooltip>
+      {/* px 40, py 24 (was 40 all round): with the dev accounts the column was taller than a laptop screen,
+          so the page scrolled and the form no longer looked centred. */}
+      <Stack justify="center" px={40} py={24} maw={440} w="100%" mx="auto">
+        <Group gap="xs" mb="sm">
           <ThemeIcon size={28} radius="md">
             <IconFlask size={16} />
           </ThemeIcon>
