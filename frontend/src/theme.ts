@@ -20,6 +20,9 @@ const campus: MantineColorsTuple = [
 export const theme = createTheme({
   primaryColor: 'campus',
   colors: { campus },
+  // The prototype's blue (#1f5fd0, index 6) in both modes. Mantine's default uses the darker index 8 for buttons
+  // in dark mode; the team preferred the lighter blue. White text on it is 5.82:1, above WCAG AA (4.5:1).
+  primaryShade: { light: 6, dark: 6 },
   // Bug fixed (#467): filled badges and buttons always had white text, which fails WCAG AA on light colours
   // (green 2.36:1, teal 2.55:1, yellow 1.86:1). Fix: Mantine now picks black or white text per background.
   // 0.179 is the luminance where white and black give the same contrast, so whichever it picks is at least

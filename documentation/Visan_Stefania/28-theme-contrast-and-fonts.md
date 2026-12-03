@@ -38,7 +38,7 @@ It also:
 |---|---|
 | The login pages had no theme button, so dark mode came only from the operating system | `AuthLayout` has the same sun/moon button as the top bar, top right; the choice is remembered after the login |
 | On a laptop screen (657 px high) the login page was 710 px: it scrolled and the form no longer looked centred | `AuthLayout` padding 16 px top/bottom (was 40) and the three test-account buttons are `compact-sm` instead of `xs` (same full-width buttons with the full e-mail). Now 657 of 657 px in light and dark mode, no scroll |
-| In dark mode the blue panel (fixed `campus.6`) was brighter than the buttons (Mantine uses `campus.8` for filled buttons in dark mode): two blues side by side | the panel uses `var(--mantine-primary-color-filled)`, the same value the buttons use, in both modes |
+| In dark mode the blue panel (fixed `campus.6`) was brighter than the buttons (Mantine uses `campus.8` for filled buttons in dark mode): two blues side by side | `theme.ts` sets `primaryShade: { light: 6, dark: 6 }`, so buttons keep the prototype's lighter blue `#1f5fd0` in dark mode too (white text 5.82:1, AA), and the panel uses `var(--mantine-primary-color-filled)`, the same value as the buttons |
 | "Dev accounts, password password" read like a typo | the label says "Test accounts (password: `password`)", with the password in a Mantine `Code` chip |
 
 ### 3. Teammates' files

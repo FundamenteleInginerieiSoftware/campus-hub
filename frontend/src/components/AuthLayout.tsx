@@ -69,8 +69,8 @@ export default function AuthLayout({ title, subtitle, children }: Props) {
         {children}
       </Stack>
 
-      {/* The panel uses the same blue as the buttons (Mantine's filled primary colour): campus.6 in light mode,
-          the darker campus.8 in dark mode. With a fixed campus.6 the dark page showed two different blues. */}
+      {/* The panel uses the same blue as the buttons (Mantine's filled primary colour, campus.6 in both modes since
+          theme.ts sets primaryShade), so the page never shows two different blues side by side. */}
       <Box
         visibleFrom="md"
         bg="var(--mantine-primary-color-filled)"
