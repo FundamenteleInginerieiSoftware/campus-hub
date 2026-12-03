@@ -418,7 +418,13 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
 {
   "activeCount": 2,
   "completedCount": 5,
-  "reassignedCount": 1
+  "reassignedCount": 1,
+  "bookingsThisMonth": 4,
+  "usedMinutes": 180,
+  "noShowCount": 0,
+  "topAssetId": 1,
+  "topAssetName": "Rigol DS1054Z Oscilloscope #1",
+  "topAssetCount": 3
 }
 
 // ReassignmentLogResponse (returned by GET /api/v1/admin/reassignments)

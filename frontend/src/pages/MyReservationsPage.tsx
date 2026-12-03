@@ -63,6 +63,7 @@ import CancelBundleModal from '../components/reservation/CancelBundleModal.tsx'
 import CancelReservationModal from '../components/reservation/CancelReservationModal.tsx'
 import CalendarBookingView from '../components/CalendarBookingView.tsx'
 import ExtendReservationModal from '../components/reservation/ExtendReservationModal.tsx'
+import MyUsageCard from '../components/reservation/MyUsageCard.tsx'
 import {
   computeBookAgainSlot,
   formatSlotDate,
@@ -155,6 +156,12 @@ export default function MyReservationsPage() {
     activeCount: 0,
     completedCount: 0,
     reassignedCount: 0,
+    bookingsThisMonth: 0,
+    usedMinutes: 0,
+    noShowCount: 0,
+    topAssetId: null,
+    topAssetName: null,
+    topAssetCount: 0,
   })
 
   // Cache for resolved asset names to enrich the table rows.
@@ -872,6 +879,8 @@ export default function MyReservationsPage() {
           </Group>
         </Card>
       </SimpleGrid>
+
+      <MyUsageCard summary={summary} />
 
       {/* Filter Tabs & Table */}
       <Group justify="space-between" mb="sm">

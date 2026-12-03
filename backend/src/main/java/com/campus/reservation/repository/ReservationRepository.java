@@ -230,4 +230,33 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
         """)
     List<Reservation> findCheckedOutDueForReturnReminder(
             @Param("now") LocalDateTime now, @Param("horizon") LocalDateTime horizon);
+
+    // Non-cancelled bookings starting inside the student's current campus month (#410).
+    @Query("""
+        select count(r) from Reservation r
+        where r.userId = :userId
+          and r.startTime >= :monthStart
+          and r.startTime < :nextMonthStart
+          and r.status not in (
+              com.campus.reservation.api.ReservationStatus.CANCELLED,
+              com.campus.reservation.api.ReservationStatus.FORCE_CANCELLED)
+        """)
+    long countMonthlyBookingsByUserId(
+            @Param("userId") Long userId,
+            @Param("monthStart") LocalDateTime monthStart,
+            @Param("nextMonthStart") LocalDateTime nextMonthStart);
+
+    List<Reservation> findByUserIdAndCheckedOutAtIsNotNull(Long userId);
+
+    // Most-booked non-cancelled equipment units for a student, tie-broken deterministically by assetId (#410).
+    @Query("""
+        select r.assetId, count(r) from Reservation r
+        where r.userId = :userId
+          and r.status not in (
+              com.campus.reservation.api.ReservationStatus.CANCELLED,
+              com.campus.reservation.api.ReservationStatus.FORCE_CANCELLED)
+        group by r.assetId
+        order by count(r) desc, r.assetId asc
+        """)
+    List<Object[]> findMostBookedAssetsByUserId(@Param("userId") Long userId, Pageable pageable);
 }

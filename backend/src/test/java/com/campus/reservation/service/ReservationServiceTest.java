@@ -614,8 +614,30 @@ class ReservationServiceTest {
     }
 
     @Test
-    @DisplayName("getMySummary returns aggregate stats for active, completed, and reassigned bookings")
+    @DisplayName(
+            "getMySummary returns aggregate and My usage stats for active, completed, reassigned, monthly, hours, no-shows, and top asset")
     void getMySummaryReturnsAccurateAggregateCounts() {
+        // TEST_CLOCK is 2026-11-02T10:00:00 Europe/Bucharest
+        LocalDateTime monthStart = LocalDateTime.of(2026, 11, 1, 0, 0);
+        LocalDateTime nextMonthStart = LocalDateTime.of(2026, 12, 1, 0, 0);
+
+        Reservation returnedSession = new Reservation(
+                USER_ID,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 1, 9, 0),
+                LocalDateTime.of(2026, 11, 1, 11, 0),
+                LocalDateTime.of(2026, 10, 30, 12, 0));
+        returnedSession.checkOut(LocalDateTime.of(2026, 11, 1, 9, 0));
+        returnedSession.returnItem(LocalDateTime.of(2026, 11, 1, 10, 45)); // 105 minutes
+
+        Reservation activeCheckout = new Reservation(
+                USER_ID,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 9, 0),
+                LocalDateTime.of(2026, 11, 2, 11, 0),
+                LocalDateTime.of(2026, 11, 1, 12, 0));
+        activeCheckout.checkOut(LocalDateTime.of(2026, 11, 2, 9, 30)); // 30 minutes until FIXED_NOW (10:00)
+
         when(currentUser.id()).thenReturn(USER_ID);
         when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                         eq(USER_ID),
@@ -628,12 +650,89 @@ class ReservationServiceTest {
                 .thenReturn(7L);
         when(reservationRepository.countByUserIdAndOriginalAssetIdIsNotNull(eq(USER_ID)))
                 .thenReturn(3L);
+        when(reservationRepository.countByUserIdAndStatusIn(eq(USER_ID), eq(List.of(ReservationStatus.NO_SHOW))))
+                .thenReturn(1L);
+        when(reservationRepository.countMonthlyBookingsByUserId(USER_ID, monthStart, nextMonthStart))
+                .thenReturn(4L);
+        when(reservationRepository.findByUserIdAndCheckedOutAtIsNotNull(USER_ID))
+                .thenReturn(List.of(returnedSession, activeCheckout));
+        when(reservationRepository.findMostBookedAssetsByUserId(eq(USER_ID), any()))
+                .thenReturn(List.<Object[]>of(new Object[] {ASSET_ID, 5L}));
+        when(catalogApi.findAssetsByIds(List.of(ASSET_ID)))
+                .thenReturn(Map.of(
+                        ASSET_ID, new AssetSummary(ASSET_ID, "Rigol Scope", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE)));
 
         ReservationSummaryResponse summary = reservationService.getMySummary();
 
-        assertThat(summary.activeCount()).isEqualTo(2L);
-        assertThat(summary.completedCount()).isEqualTo(7L);
-        assertThat(summary.reassignedCount()).isEqualTo(3L);
+        assertThat(summary.activeCount())
+                .as("activeCount must reflect active sessions; see ReservationService.getMySummary")
+                .isEqualTo(2L);
+        assertThat(summary.completedCount())
+                .as("completedCount must count RETURNED bookings; see ReservationService.getMySummary")
+                .isEqualTo(7L);
+        assertThat(summary.reassignedCount())
+                .as("reassignedCount must count originalAssetId!=null bookings; see ReservationService.getMySummary")
+                .isEqualTo(3L);
+        assertThat(summary.bookingsThisMonth())
+                .as("bookingsThisMonth must count non-cancelled monthly rows; see ReservationService.getMySummary")
+                .isEqualTo(4L);
+        assertThat(summary.usedMinutes())
+                .as(
+                        "usedMinutes must sum returned and active checked-out durations; see ReservationService.getMySummary")
+                .isEqualTo(135L);
+        assertThat(summary.noShowCount())
+                .as("noShowCount must count NO_SHOW bookings; see ReservationService.getMySummary")
+                .isEqualTo(1L);
+        assertThat(summary.topAssetId())
+                .as("topAssetId must resolve from most-booked query; see ReservationService.getMySummary")
+                .isEqualTo(ASSET_ID);
+        assertThat(summary.topAssetName())
+                .as("topAssetName must resolve via CatalogApi; see ReservationService.getMySummary")
+                .isEqualTo("Rigol Scope");
+        assertThat(summary.topAssetCount())
+                .as("topAssetCount must match most-booked asset frequency; see ReservationService.getMySummary")
+                .isEqualTo(5L);
+    }
+
+    @Test
+    @DisplayName("getMySummary returns zeros and null top asset when user has no bookings (#410)")
+    void getMySummaryReturnsZerosWhenUserHasNoBookings() {
+        when(currentUser.id()).thenReturn(USER_ID);
+        when(reservationRepository.findByUserIdAndCheckedOutAtIsNotNull(USER_ID))
+                .thenReturn(List.of());
+        when(reservationRepository.findMostBookedAssetsByUserId(eq(USER_ID), any()))
+                .thenReturn(List.of());
+
+        ReservationSummaryResponse summary = reservationService.getMySummary();
+
+        assertThat(summary.activeCount())
+                .as("empty history must yield activeCount=0; see ReservationService.getMySummary")
+                .isZero();
+        assertThat(summary.completedCount())
+                .as("empty history must yield completedCount=0; see ReservationService.getMySummary")
+                .isZero();
+        assertThat(summary.reassignedCount())
+                .as("empty history must yield reassignedCount=0; see ReservationService.getMySummary")
+                .isZero();
+        assertThat(summary.bookingsThisMonth())
+                .as("empty history must yield bookingsThisMonth=0; see ReservationService.getMySummary")
+                .isZero();
+        assertThat(summary.usedMinutes())
+                .as("empty history must yield usedMinutes=0; see ReservationService.getMySummary")
+                .isZero();
+        assertThat(summary.noShowCount())
+                .as("empty history must yield noShowCount=0; see ReservationService.getMySummary")
+                .isZero();
+        assertThat(summary.topAssetId())
+                .as("empty history must yield topAssetId=null; see ReservationService.getMySummary")
+                .isNull();
+        assertThat(summary.topAssetName())
+                .as("empty history must yield topAssetName=null; see ReservationService.getMySummary")
+                .isNull();
+        assertThat(summary.topAssetCount())
+                .as("empty history must yield topAssetCount=0; see ReservationService.getMySummary")
+                .isZero();
+        verify(catalogApi, never()).findAssetsByIds(any());
     }
 
     @Test

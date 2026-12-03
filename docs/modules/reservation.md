@@ -179,6 +179,13 @@ Students can queue for occupied slots (`waitlist_entries` table, partial unique 
 - **`ReservationLifecycleService.sendUpcomingReminders()`:** `@Scheduled` job (default 60s delay) that finds `CONFIRMED` bookings starting within `(now, now + 30 min]` (`pickup_reminded_at IS NULL`) and `CHECKED_OUT` bookings ending within `(now, now + 15 min]` (`return_reminded_at IS NULL`), using PostgreSQL partial indexes (`idx_reservations_pickup_reminders`, `idx_reservations_return_reminders`).
 - **Idempotency & Concurrency:** Each candidate is locked (`findByIdForUpdate`) and stamped via `ReservationService.markPickupReminded` / `markReturnReminded` in its own transaction before `NotificationService.notifyUser` runs after commit, guaranteeing each booking is reminded at most once per type even across concurrent cancellations, transfers, or sweeps.
 
+---
+
+## 15. Student "My Usage" Summary (`#410`)
+
+- **`GET /api/v1/reservations/me/summary` (`ReservationSummaryResponse`):** Extends the existing overview counts (`activeCount`, `completedCount`, `reassignedCount`) with `bookingsThisMonth`, `usedMinutes`, `noShowCount`, `topAssetId`, `topAssetName`, and `topAssetCount`.
+- **Bundle Counting Distinction:** `activeCount` counts active multi-asset bundles once (`countBookingSessionsByUserIdAndStatusIn`), whereas `bookingsThisMonth` counts each individual non-cancelled reservation line item in the current campus calendar month (`countMonthlyBookingsByUserId`). `usedMinutes` sums checked-out session durations computed in Java via `Duration.between(...)` rather than database-specific interval SQL.
+
 
 
 

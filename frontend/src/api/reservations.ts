@@ -93,6 +93,12 @@ export type ReservationSummary = {
   activeCount: number
   completedCount: number
   reassignedCount: number
+  bookingsThisMonth: number
+  usedMinutes: number
+  noShowCount: number
+  topAssetId: number | null
+  topAssetName: string | null
+  topAssetCount: number
 }
 
 /**

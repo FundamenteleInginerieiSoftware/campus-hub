@@ -380,7 +380,9 @@ public class ReservationService implements ReservationApi {
     }
 
     /**
-     * Retrieves aggregate counts for the current student's reservations (active, completed, reassigned).
+     * Retrieves aggregate counts and "My usage" stats for the current student's reservations (#87, #410).
+     * {@code activeCount} counts multi-asset bundles as a single active booking session, whereas
+     * {@code bookingsThisMonth} counts each individual non-cancelled asset reservation line in the month.
      */
     public ReservationSummaryResponse getMySummary() {
         Long userId = currentUser.id();
@@ -388,7 +390,45 @@ public class ReservationService implements ReservationApi {
                 userId, List.of(ReservationStatus.CONFIRMED, ReservationStatus.CHECKED_OUT, ReservationStatus.OVERDUE));
         long completed = reservationRepository.countByUserIdAndStatusIn(userId, List.of(ReservationStatus.RETURNED));
         long reassigned = reservationRepository.countByUserIdAndOriginalAssetIdIsNotNull(userId);
-        return new ReservationSummaryResponse(active, completed, reassigned);
+        long noShowCount = reservationRepository.countByUserIdAndStatusIn(userId, List.of(ReservationStatus.NO_SHOW));
+
+        LocalDateTime now = now();
+        LocalDateTime monthStart = now.toLocalDate().withDayOfMonth(1).atStartOfDay();
+        LocalDateTime nextMonthStart = monthStart.plusMonths(1);
+        long bookingsThisMonth = reservationRepository.countMonthlyBookingsByUserId(userId, monthStart, nextMonthStart);
+
+        long usedMinutes = 0L;
+        for (Reservation session : reservationRepository.findByUserIdAndCheckedOutAtIsNotNull(userId)) {
+            LocalDateTime sessionEnd = session.getReturnedAt() != null ? session.getReturnedAt() : now;
+            long minutes =
+                    Duration.between(session.getCheckedOutAt(), sessionEnd).toMinutes();
+            if (minutes > 0) {
+                usedMinutes += minutes;
+            }
+        }
+
+        Long topAssetId = null;
+        String topAssetName = null;
+        long topAssetCount = 0L;
+        List<Object[]> topRows = reservationRepository.findMostBookedAssetsByUserId(userId, PageRequest.of(0, 1));
+        if (!topRows.isEmpty()) {
+            Object[] row = topRows.get(0);
+            topAssetId = ((Number) row[0]).longValue();
+            topAssetCount = ((Number) row[1]).longValue();
+            AssetSummary asset = catalogApi.findAssetsByIds(List.of(topAssetId)).get(topAssetId);
+            topAssetName = asset != null ? asset.name() : "Asset #" + topAssetId;
+        }
+
+        return new ReservationSummaryResponse(
+                active,
+                completed,
+                reassigned,
+                bookingsThisMonth,
+                usedMinutes,
+                noShowCount,
+                topAssetId,
+                topAssetName,
+                topAssetCount);
     }
 
     /**
