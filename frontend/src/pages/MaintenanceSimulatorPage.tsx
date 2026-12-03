@@ -17,11 +17,12 @@ import { IconAlertTriangle, IconArrowsExchange, IconCalendarTime, IconCheck, Ico
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { searchAssets, type Asset } from '../api/catalog.ts'
-import { formatCampusDateTime } from '../api/incidents.ts'
+import { formatCampusDateTime, takesOutOfUseAtOnce, type Incident } from '../api/incidents.ts'
 import { simulateMaintenanceImpact, type MaintenanceImpactResponse } from '../api/reassignments.ts'
 import { nowInBucharest } from '../api/reservations.ts'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
+import ReportIncidentModal from '../components/ReportIncidentModal.tsx'
 
 const MAX_WINDOW_DAYS = 90
 const MAX_WINDOW_MS = MAX_WINDOW_DAYS * 24 * 60 * 60 * 1000
@@ -79,6 +80,14 @@ export default function MaintenanceSimulatorPage() {
   const [validationError, setValidationError] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [result, setResult] = useState<MaintenanceImpactResponse | null>(null)
+  const [reportAssetId, setReportAssetId] = useState<number | null>(null)
+  const [reportedNotice, setReportedNotice] = useState<{
+    incidentId: number
+    assetId: number
+    assetName: string
+    photoSaved: boolean
+    tookOutOfUse: boolean
+  } | null>(null)
 
   useEffect(() => {
     let ignore = false
@@ -103,6 +112,7 @@ export default function MaintenanceSimulatorPage() {
     setResult(null)
     setError(null)
     setValidationError(null)
+    setReportedNotice(null)
 
     const startMs = parseLocalDateTimeUtcMs(windowStart)
     const endMs = parseLocalDateTimeUtcMs(windowEnd)
@@ -131,6 +141,29 @@ export default function MaintenanceSimulatorPage() {
       setError(err)
     } finally {
       setSimulating(false)
+    }
+  }
+
+  function handleReported(incident: Incident, photoSaved: boolean) {
+    const tookOutOfUse = takesOutOfUseAtOnce(incident.severity)
+    const assetName =
+      assets.find((a) => a.id === incident.assetId)?.name ??
+      (incident.assetId === result?.assetId ? result.assetName : `Asset #${incident.assetId}`)
+    setReportAssetId(null)
+    setReportedNotice({
+      incidentId: incident.id,
+      assetId: incident.assetId,
+      assetName,
+      photoSaved,
+      tookOutOfUse,
+    })
+    if (tookOutOfUse) {
+      // Refresh available asset choices in the background so retired/damaged assets leave the selector.
+      searchAssets({ status: 'AVAILABLE', size: 100, sort: 'name,asc' })
+        .then((page) => setAssets(page.content))
+        .catch(() => {
+          // Keep current list if refresh fails; simulation result stays on screen for comparison.
+        })
     }
   }
 
@@ -166,6 +199,7 @@ export default function MaintenanceSimulatorPage() {
                 setResult(null)
                 setError(null)
                 setValidationError(null)
+                setReportedNotice(null)
               }}
               disabled={loadingAssets || simulating}
             />
@@ -178,6 +212,7 @@ export default function MaintenanceSimulatorPage() {
                 setResult(null)
                 setError(null)
                 setValidationError(null)
+                setReportedNotice(null)
               }}
               disabled={simulating}
             />
@@ -190,6 +225,7 @@ export default function MaintenanceSimulatorPage() {
                 setResult(null)
                 setError(null)
                 setValidationError(null)
+                setReportedNotice(null)
               }}
               disabled={simulating}
             />
@@ -210,10 +246,46 @@ export default function MaintenanceSimulatorPage() {
 
       {result && (
         <Stack gap="md">
-          <Text size="sm" c="dimmed">
-            Simulated window for <b>{result.assetName}</b>: {formatCampusDateTime(result.windowStart)} →{' '}
-            {formatCampusDateTime(result.windowEnd)}
-          </Text>
+          {reportedNotice && (
+            <Alert
+              color={reportedNotice.tookOutOfUse ? 'teal' : 'blue'}
+              icon={<IconCheck size={18} />}
+              withCloseButton
+              onClose={() => setReportedNotice(null)}
+            >
+              <Text size="sm">
+                Incident{' '}
+                <Anchor component={Link} to={`/incidents/${reportedNotice.incidentId}`} fw={600}>
+                  #{reportedNotice.incidentId}
+                </Anchor>{' '}
+                reported for <b>{reportedNotice.assetName}</b>
+                {reportedNotice.photoSaved ? '' : ' (without photo)'}.{' '}
+                {reportedNotice.tookOutOfUse
+                  ? 'The equipment is now out of service and automatic reassignment has been triggered.'
+                  : 'It stays in use until repair starts in the Incident queue.'}{' '}
+                <Anchor component={Link} to="/admin/reassignments" fw={600}>
+                  Compare in Reassignment log →
+                </Anchor>
+              </Text>
+            </Alert>
+          )}
+
+          <Group justify="space-between" align="center" wrap="wrap">
+            <Text size="sm" c="dimmed">
+              Simulated window for <b>{result.assetName}</b>: {formatCampusDateTime(result.windowStart)} →{' '}
+              {formatCampusDateTime(result.windowEnd)}
+            </Text>
+            <Button
+              color="red"
+              variant="light"
+              size="xs"
+              leftSection={<IconAlertTriangle size={14} />}
+              disabled={reportedNotice?.assetId === result.assetId && reportedNotice.tookOutOfUse}
+              onClick={() => setReportAssetId(result.assetId)}
+            >
+              Report a problem…
+            </Button>
+          </Group>
 
           <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }}>
             <Card withBorder padding="sm" radius="md" bg="var(--app-surface)">
@@ -350,6 +422,14 @@ export default function MaintenanceSimulatorPage() {
             </Card>
           )}
         </Stack>
+      )}
+
+      {reportAssetId !== null && (
+        <ReportIncidentModal
+          initialAssetId={reportAssetId}
+          onClose={() => setReportAssetId(null)}
+          onReported={handleReported}
+        />
       )}
     </>
   )

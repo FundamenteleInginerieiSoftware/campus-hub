@@ -87,6 +87,7 @@ Each document is structured in two parts:
 | 68 | [`68-test-plan-diagrams-and-report-sync.md`](./68-test-plan-diagrams-and-report-sync.md) | Test Plan, Diagrams & Report Chapter Sync (W10–W12 Test Lead) | Updated `docs/testing/test-plan.md` (1,462 tests, 97.7% JaCoCo, 96%/98.4% PITest), `reservation-lifecycle.mmd`, `database-er.mmd`, and `docs/report/reservations-and-reassignment.md` |
 | 69 | [`69-create-reservation-apifetch.md`](./69-create-reservation-apifetch.md) | Migrate `createReservation` onto Shared `apiFetch` (#362 Final Follow-up) | Routed `createReservation` through `apiFetch` with `options.headers` (`Idempotency-Key`), enabling global 401 session logout and closing the last `#362` item |
 | 70 | [`70-my-reservations-live-refresh.md`](./70-my-reservations-live-refresh.md) | Refresh My Reservations on Live Notification (#398) | Subscribed `MyReservationsPage` to `subscribeLive` so reassignment/waitlist/cancellation updates appear in place without reloading |
+| 71 | [`71-simulator-take-out-of-service.md`](./71-simulator-take-out-of-service.md) | Maintenance Simulator "Take Out of Service" Action (#400) | Reused `ReportIncidentModal` with `initialAssetId` on simulator results and linked directly to `/admin/reassignments` for dry-run vs real comparison |
 
 
 
