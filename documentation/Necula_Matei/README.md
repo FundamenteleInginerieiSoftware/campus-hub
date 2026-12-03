@@ -114,6 +114,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 86 | [86-w10-ops-results.md](86-w10-ops-results.md) | W10 checks on AWS (30 Nov): load smoke test, 429 and origin-header checks, graceful stop, RDS restore drill, cost check, demo data; runbook §5 fixed | #437 |
 | 87 | [87-desk-contact-student-button.md](87-desk-contact-student-button.md) | "Contact" button on every Reservations desk row: opens Liviu's `ContactUserModal` with a prefilled subject (Refs #432); reported missing `/api/v1` prefix in Liviu's `notifications.ts:16` | #455 |
 | 88 | [88-frontend-a11y-and-bundle-polish.md](88-frontend-a11y-and-bundle-polish.md) | Frontend accessibility & bundle polish on Matei's pages: lazy QR scanner (-145.64 kB main JS), scrollable project tables, dark-mode surfaces, non-color Short badge, ARIA labels, and larger phone desk buttons (#456) | #463 |
+| 90 | [90-decision-swap-chat-dropped.md](90-decision-swap-chat-dropped.md) | Decision of 3 Dec: the anonymous swap chat (#418 item 4) is dropped; Transfer covers the need |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
