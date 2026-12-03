@@ -112,7 +112,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 84 | [84-account-profile-endpoint.md](84-account-profile-endpoint.md) | `PATCH /api/v1/users/me` (full name, trimmed, max 100, audit `USER_PROFILE_UPDATED` only on change) and `createdAt` in `UserResponse` for Stefania's `/account` page (#431) |
 | 85 | [85-forgot-password.md](85-forgot-password.md) | Forgot password: `password_reset_tokens` (SHA-256 only), `POST /api/v1/auth/forgot-password` (always `204`, mail after commit, own SES/log mailer instead of `NotificationService`) and `/reset-password` (single use, 30 min, raises `token_version`), per-IP rate limit, `/campus/APP_PUBLIC_URL`, Forgot + Set new password pages | #438 |
 | 86 | [86-w10-ops-results.md](86-w10-ops-results.md) | W10 checks on AWS (30 Nov): load smoke test, 429 and origin-header checks, graceful stop, RDS restore drill, cost check, demo data; runbook §5 fixed | #437 |
-| 88 | [88-frontend-a11y-and-bundle-polish.md](88-frontend-a11y-and-bundle-polish.md) | Frontend accessibility & bundle polish on Matei's pages: lazy QR scanner (-145.64 kB main JS), scrollable project tables, dark-mode surfaces, non-color Short badge, ARIA labels, and larger phone desk buttons (#456) | |
+| 88 | [88-frontend-a11y-and-bundle-polish.md](88-frontend-a11y-and-bundle-polish.md) | Frontend accessibility & bundle polish on Matei's pages: lazy QR scanner (-145.64 kB main JS), scrollable project tables, dark-mode surfaces, non-color Short badge, ARIA labels, and larger phone desk buttons (#456) | #463 |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals

@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-03
-**Branch / PR:** `fix/frontend-matei-a11y-polish` (Closes #456)
+**Branch / PR:** `fix/frontend-matei-a11y-polish` (#463, Closes #456)
 **See also:** `26-reservations-desk-page.md`, `41-projects-pages.md`, `52-pickup-pass-pages.md`, `58-pickup-pass-qr.md`, `71-desk-scan-any-pass.md`
 
 ---
