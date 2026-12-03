@@ -2,12 +2,17 @@ package com.campus.reassignment.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.http.MediaType.TEXT_EVENT_STREAM;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.campus.notification.service.LiveStreams;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDateTime;
@@ -50,6 +55,9 @@ class ReassignmentFullFlowIT {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private LiveStreams liveStreams;
+
     private Long student1Id;
     private Long student2Id;
     private Long adminId;
@@ -57,12 +65,16 @@ class ReassignmentFullFlowIT {
     private Long labRoomId;
     private Long primaryAssetId;
     private Long substituteAssetId;
+    private String primaryAssetName;
+    private String substituteAssetName;
 
     @BeforeEach
     void setUp() {
         // Keep raw-SQL column lists in sync with User, Category, LabRoom, and Asset entities.
         String tag = UUID.randomUUID().toString().substring(0, 8);
         String model = "FULLFLOW-DS1054Z-" + tag;
+        primaryAssetName = "FullFlow Primary " + tag;
+        substituteAssetName = "FullFlow Substitute " + tag;
 
         student1Id = jdbcTemplate.queryForObject("""
                 INSERT INTO users (email, password_hash, full_name, role, enabled, created_at)
@@ -96,18 +108,24 @@ class ReassignmentFullFlowIT {
                 INSERT INTO assets (name, model, serial_number, status, category_id, lab_room_id, created_at, updated_at)
                 VALUES (?, ?, ?, 'AVAILABLE', ?, ?, NOW(), NOW())
                 RETURNING id
-                """, Long.class, "FullFlow Primary " + tag, model, "SN-FF-1-" + tag, categoryId, labRoomId);
+                """, Long.class, primaryAssetName, model, "SN-FF-1-" + tag, categoryId, labRoomId);
 
         substituteAssetId = jdbcTemplate.queryForObject(
                 """
                 INSERT INTO assets (name, model, serial_number, status, category_id, lab_room_id, created_at, updated_at)
                 VALUES (?, ?, ?, 'AVAILABLE', ?, ?, NOW(), NOW())
                 RETURNING id
-                """, Long.class, "FullFlow Substitute " + tag, model, "SN-FF-2-" + tag, categoryId, labRoomId);
+                """, Long.class, substituteAssetName, model, "SN-FF-2-" + tag, categoryId, labRoomId);
     }
 
     @AfterEach
     void tearDown() {
+        if (student1Id != null) {
+            liveStreams.completeAll(student1Id);
+        }
+        if (student2Id != null) {
+            liveStreams.completeAll(student2Id);
+        }
         jdbcTemplate.update(
                 "DELETE FROM reassignment_log WHERE from_asset_id IN (?, ?) OR to_asset_id IN (?, ?)",
                 primaryAssetId,
@@ -242,6 +260,12 @@ class ReassignmentFullFlowIT {
                 .as("simulator dry-run must write zero reassignment_log rows; see MaintenanceImpactSimulator.simulate")
                 .isZero();
 
+        // Open Student 1's SSE stream before the incident so we verify real-time push of #449 texts (#290/#444).
+        MvcResult student1Stream = mockMvc.perform(
+                        get("/api/v1/live/stream").with(studentJwt(student1Id)).accept(TEXT_EVENT_STREAM))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
         // Step 4 (Stefania IncidentService.reportIncident -> Calin ReassignmentService.handle): HIGH incident triggers
         // AFTER_COMMIT reassignment
         MvcResult incidentResult = mockMvc.perform(post("/api/v1/incidents")
@@ -271,6 +295,40 @@ class ReassignmentFullFlowIT {
                         "reassigned booking must record original_asset_id = primaryAssetId; see ReservationService.moveToAsset")
                 .isEqualTo(primaryAssetId);
 
+        // Verify Student 1's live SSE notification carries slot, both asset names, and strategy label (#449).
+        String student1Sse = student1Stream.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(student1Sse)
+                .as("reassignment must push an SSE notification naming slot, both assets, and strategy; "
+                        + "see ReassignmentService.handle and LoggingNotificationService.notifyUser")
+                .contains("event:notification")
+                .contains("Reservation Reassigned")
+                .contains("10:00\u201312:00")
+                .contains(primaryAssetName)
+                .contains(substituteAssetName)
+                .contains("same model substitute");
+        liveStreams.completeAll(student1Id);
+        mockMvc.perform(asyncDispatch(student1Stream)).andExpect(status().isOk());
+
+        // Verify My reservations + My usage HTTP views reflect the reassigned booking (#444/#448).
+        mockMvc.perform(get("/api/v1/reservations/me").with(studentJwt(student1Id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.id == %d)].assetId", reservationId)
+                        .value(org.hamcrest.Matchers.contains(substituteAssetId.intValue())))
+                .andExpect(jsonPath("$.content[?(@.id == %d)].originalAssetId", reservationId)
+                        .value(org.hamcrest.Matchers.contains(primaryAssetId.intValue())))
+                .andExpect(jsonPath("$.content[?(@.id == %d)].status", reservationId)
+                        .value(org.hamcrest.Matchers.contains("CONFIRMED")));
+
+        int expectedSameMonthBookings =
+                slotStart.getMonth() == LocalDateTime.now(clock).getMonth() ? 1 : 0;
+        mockMvc.perform(get("/api/v1/reservations/me/summary").with(studentJwt(student1Id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeCount").value(1))
+                .andExpect(jsonPath("$.reassignedCount").value(1))
+                .andExpect(jsonPath("$.bookingsThisMonth").value(expectedSameMonthBookings))
+                .andExpect(jsonPath("$.topAssetId").value(substituteAssetId))
+                .andExpect(jsonPath("$.topAssetCount").value(1));
+
         // Verify reassignment log is exposed via GET /api/v1/admin/reassignments
         mockMvc.perform(get("/api/v1/admin/reassignments")
                         .with(adminJwt(adminId))
@@ -298,6 +356,12 @@ class ReassignmentFullFlowIT {
                 .get("id")
                 .asLong();
 
+        // Open Student 2's SSE stream before cancel so we verify live push of waitlist promotion (#350/#290).
+        MvcResult student2Stream = mockMvc.perform(
+                        get("/api/v1/live/stream").with(studentJwt(student2Id)).accept(TEXT_EVENT_STREAM))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
         // 6. Student 1 cancels the moved booking -> SlotFreedEvent AFTER_COMMIT automatically promotes Student 2
         mockMvc.perform(post("/api/v1/reservations/{id}/cancel", reservationId).with(studentJwt(student1Id)))
                 .andExpect(status().isOk())
@@ -322,6 +386,33 @@ class ReassignmentFullFlowIT {
         assertThat(promotedBookingStatus)
                 .as("auto-promoted reservation must be CONFIRMED; see WaitlistService.processNextPromotionStep")
                 .isEqualTo("CONFIRMED");
+
+        String student2Sse = student2Stream.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(student2Sse)
+                .as("waitlist auto-promotion must push an SSE notification to Student 2; "
+                        + "see WaitlistService.processNextPromotionStep and LoggingNotificationService.notifyUser")
+                .contains("event:notification")
+                .contains("Waitlist Spot Confirmed")
+                .contains("#" + waitlistId)
+                .contains("#" + promotedReservationId);
+        liveStreams.completeAll(student2Id);
+        mockMvc.perform(asyncDispatch(student2Stream)).andExpect(status().isOk());
+
+        // Verify Student 2's HTTP reservations & usage summary reflect the promoted booking (#448).
+        mockMvc.perform(get("/api/v1/reservations/me").with(studentJwt(student2Id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.id == %d)].assetId", promotedReservationId)
+                        .value(org.hamcrest.Matchers.contains(substituteAssetId.intValue())))
+                .andExpect(jsonPath("$.content[?(@.id == %d)].status", promotedReservationId)
+                        .value(org.hamcrest.Matchers.contains("CONFIRMED")));
+
+        mockMvc.perform(get("/api/v1/reservations/me/summary").with(studentJwt(student2Id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeCount").value(1))
+                .andExpect(jsonPath("$.reassignedCount").value(0))
+                .andExpect(jsonPath("$.bookingsThisMonth").value(expectedSameMonthBookings))
+                .andExpect(jsonPath("$.topAssetId").value(substituteAssetId))
+                .andExpect(jsonPath("$.topAssetCount").value(1));
     }
 
     private static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors

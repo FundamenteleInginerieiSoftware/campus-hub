@@ -55,7 +55,7 @@ We employ a 5-tier testing hierarchy that balances execution speed, isolation, m
      - `ReservationConcurrencyIT`: Uses multithreaded workers (`ExecutorService` + `CountDownLatch` + `pg_stat_activity` lock polling) to verify double-booking prevention, advisory quota locks, disabled-user/disabled-admin races, transfer accept/reject races, bundle cancel locks, check-out vs no-show races, and the global lock DAG (`Quota -> Reservation -> Asset -> Transfer -> Waitlist -> Hold`).
      - `ReassignmentRollbackIT` & `AssetRetiredReassignmentIT`: Verify per-booking `REQUIRES_NEW` isolation, concurrent substitute fallback, incident-vs-retire source-asset guards, and `AssetRetiredEvent` (`triggered_by = RETIRED`, `incident_id = NULL`).
      - `WaitlistConcurrencyIT` & `WaitlistPromotionIT`: Verify parallel waitlist joins (unique active slot + 5-entry cap), disable-vs-promotion deadlock freedom, orphan-join draining, and `AFTER_COMMIT` `SlotFreedEvent` auto-promotion across cancels, returns, no-shows, and hold expiries.
-     - `ReassignmentFullFlowIT` (#383): Runs an end-to-end M2 HTTP + PostgreSQL 18 journey linking booking, next-free-slots (#353), maintenance simulator dry-run (#351) vs real incident reassignment, and cancel → waitlist auto-promotion (#349, #350).
+     - `ReassignmentFullFlowIT` (#383, expanded on 3 Dec): Runs an end-to-end M2 HTTP + PostgreSQL 18 journey linking booking, next-free-slots (#353), maintenance simulator dry-run (#351) vs real incident reassignment, live SSE push verification (`#290`/`#449`), `/reservations/me` & `/reservations/me/summary` (`#444`/`#448`), and cancel → waitlist auto-promotion (#349, #350).
      - `UserDisabledReservationListenerIT` & `IdempotencyServiceIT`: Verify `AFTER_COMMIT` + `REQUIRES_NEW` disabled-user booking/waitlist cancellation and idempotency key replay/takeover semantics.
      - `SecurityPassIT`: Audits all HTTP endpoints for IDOR protections (404 on other students' data) and verifies that `/api/v1/admin/**` rejects unauthenticated or student tokens with 401/403 `ProblemDetail`.
      - `DemoFlowIT`: Runs the entire M1 demo journey through the HTTP API with `@TestMethodOrder(MethodOrderer.OrderAnnotation.class)`, isolating data with dynamic run prefixes and cleanly tearing down test records in `@AfterAll`.
@@ -70,7 +70,7 @@ We employ a 5-tier testing hierarchy that balances execution speed, isolation, m
   PIT is executed on-demand and does not enforce a rigid failure threshold (the team decision is the ~70% JaCoCo line coverage gate in W10; there is no global 100% mutation target).
   - Baseline run (#180, on commit `99d0261`): achieved **87% overall** mutation coverage, and **92%** across reservation and reassignment.
   - W6 milestone (#191 / #201, 5 Nov 2026): reached **97.6% (164/168)** on `com.campus.reservation.service.*` and **91.3% (42/46)** on `com.campus.reassignment.service.*`.
-  - **Latest W8/M2 run (#382, measured on `603439f2`, 29 Nov 2026):** achieved **96% overall** (**1,665 / 1,736** mutants killed, **98% test strength**, 29 `NO_COVERAGE`), and **98.4% (906 / 921 killed, 0 `NO_COVERAGE`)** across `reservation`, `reassignment`, and `common.time` (the remaining 15 survivors are equivalent/logging/sleep-math mutants).
+  - **Latest W9/M2 run (3 Dec 2026, on `main` `82596c7` + expanded `ReassignmentFullFlowIT`):** achieved **97% overall** (**1,908 / 1,968** mutants killed, **98% test strength**, 23 `NO_COVERAGE`), and **98.3% (949 / 965 killed, 0 `NO_COVERAGE`)** across `reservation`, `reassignment`, and `common.time` (all 16 remaining survivors are equivalent/logging/sleep-math mutants, including the equivalent `minutes > 0` boundary in `#448`).
   - Reports generated at `backend/build/reports/pitest/index.html`.
 - **CI Policy (Strictly Local / On-Demand):**
   > [!IMPORTANT]
@@ -156,24 +156,24 @@ Every Pull Request must satisfy the following automated gates before merge:
    ```bash
    ./gradlew test
    ```
-   All unit, slice, architectural, and integration tests must pass (**1,462 executed JUnit test cases** across **136 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `main` `603439f2` + `#383` on 29 Nov 2026).
+   All unit, slice, architectural, and integration tests must pass (**1,674 executed JUnit test cases** across **149 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `main` `82596c7` + expanded `ReassignmentFullFlowIT` on 3 Dec 2026).
 
-3. **Code Coverage (JaCoCo — Measured on `main` `603439f2` + `#383`, 29 Nov 2026):**
+3. **Code Coverage (JaCoCo — Measured on `main` `82596c7` + expanded `ReassignmentFullFlowIT`, 3 Dec 2026):**
    ```bash
    ./gradlew test jacocoTestReport
    ```
    - **Line Coverage Target:** ≥ 70% on `*.service.*` packages (formal W10 gate). Every service package already exceeds 88%:
-     - **Global backend:** **97.7% line** (`3,834 / 3,923`), **91.1% branch** (`1,379 / 1,513`).
+     - **Global backend:** **97.7% line** (`4,346 / 4,448`), **91.8% branch** (`1,593 / 1,735`).
 
    | Package | Line Coverage | Branch Coverage |
    |---|---|---|
-   | `com.campus.reassignment.service` | **100.0%** (`228 / 228`) | **98.6%** (`73 / 74`) |
-   | `com.campus.incident.service` | **100.0%** (`250 / 250`) | **98.1%** (`104 / 106`) |
-   | `com.campus.reservation.service` | **98.2%** (`1,443 / 1,470`) | **94.3%** (`633 / 671`) |
-   | `com.campus.user.service` | **98.2%** (`110 / 112`) | **100.0%** (`24 / 24`) |
-   | `com.campus.catalog.service` | **97.6%** (`281 / 288`) | **85.7%** (`72 / 84`) |
+   | `com.campus.reassignment.service` | **100.0%** (`248 / 248`) | **97.6%** (`80 / 82`) |
+   | `com.campus.incident.service` | **100.0%** (`288 / 288`) | **98.4%** (`123 / 125`) |
+   | `com.campus.catalog.service` | **99.0%** (`285 / 288`) | **96.4%** (`81 / 84`) |
+   | `com.campus.reservation.service` | **98.0%** (`1,547 / 1,578`) | **94.0%** (`674 / 717`) |
+   | `com.campus.notification.service` | **97.8%** (`131 / 134`) | **90.6%** (`29 / 32`) |
    | `com.campus.project.service` | **95.1%** (`232 / 244`) | **87.9%** (`116 / 132`) |
-   | `com.campus.notification.service` | **90.0%** (`90 / 100`) | **90.0%** (`18 / 20`) |
+   | `com.campus.user.service` | **92.0%** (`230 / 250`) | **98.5%** (`65 / 66`) |
    | `com.campus.storage.service` | **88.7%** (`102 / 115`) | **68.9%** (`62 / 90`) |
 
    - Reports generated at `backend/build/reports/jacoco/test/html/index.html`.
