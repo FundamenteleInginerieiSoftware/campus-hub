@@ -126,7 +126,7 @@ export default function ResetPasswordPage() {
       </form>
 
       <Text size="sm" ta="center" mt="xs">
-        <Anchor component={Link} to="/login">
+        <Anchor component={Link} to="/login" underline="always">
           Back to sign in
         </Anchor>
       </Text>

@@ -58,13 +58,13 @@ Two browser windows help: **A** normal (student), **B** private (admin).
 | C1 | Admin, Reservations desk → **To pick up** → **Check out** booking A (−15/+30 min window) | Booking A in **Out now** | ☐ | ☐ |
 | C2 | Admin, desk → **Scan student pass** with the student's QR (phone or code) | Desk filtered to that student | ☐ | ☐ |
 | C3 | Desk → booking A → **Report damage** → High, photo | "Incident #N reported", asset out of use | ☐ | ☐ |
-| C4 | Window A, without doing anything | Toast "Your reservation #B has been reassigned ..." (bottom right, 8 s) | ☐ | ☐ |
-| C5 | Window A → My reservations (F5 until #398) | Booking B on the twin unit, badge "Moved from ..." | ☐ | ☐ |
+| C4 | Window A, without doing anything | Toast "Your reservation #B (<slot>) has been moved from … 1 to … 2 (same model substitute) …" (bottom right, 8 s; #449) | ☐ | ☐ |
+| C5 | Window A → My reservations (updates by itself, #444) | Booking B on the twin unit, badge "Moved from ..." | ☐ | ☐ |
 | C6 | Admin → Incident queue → `#N` | Incident details: photo, history, "Reported during booking #A" | ☐ | ☐ |
 | C7 | Admin → Reassignment log | Row: booking B, Unit 1 → Unit 2, incident #N | ☐ | ☐ |
 | C8 | Desk → **Out now** → **Return** booking A | Green "returned" banner, row leaves Out now | ☐ | ☐ |
 | C9 | Incident details → **Resolve** with a note | `RESOLVED`; the asset is bookable again | ☐ | ☐ |
-| C10 | No substitute: block every other oscilloscope at B's time, then report | Booking B "Force-cancelled by engine", tooltip "Equipment failure, incident #N" | ☐ | ☐ |
+| C10 | No substitute: block every other oscilloscope at B's time, then report | Booking B "Force-cancelled by engine", tooltip "Equipment failure, incident #N"; toast "… has been cancelled due to equipment failure (incident #N); no substitute was available." | ☐ | ☐ |
 | C11 | AWS only: the student's inbox | E-mails for the move and the resolve (address verified in SES) | – | ☐ |
 
 ## 4. Incidents (student side)
