@@ -76,6 +76,10 @@ const ACTION_OPTIONS = [
     group: 'Users',
     items: ['USER_DISABLED', 'USER_ENABLED', 'USER_ROLE_CHANGED', 'PICKUP_PASS_VERIFIED'],
   },
+  {
+    group: 'Notifications',
+    items: ['ADMIN_MESSAGE_SENT'],
+  },
 ]
 
 // Backend sends local campus times without offset ("2026-11-08T14:05:19").
