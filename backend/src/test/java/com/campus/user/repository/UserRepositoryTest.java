@@ -74,4 +74,68 @@ class UserRepositoryTest {
         assertThat(saved.getCreatedAt()).isEqualTo(LocalDateTime.of(2026, 11, 4, 22, 0, 5));
         assertThat(reloaded.getCreatedAt()).isEqualTo(saved.getCreatedAt());
     }
+
+    @Test
+    void findActiveAccountAndRoleReturnActiveUserOnlyAndReflectTokenVersion() {
+        User active = userRepository.saveAndFlush(
+                new User("active-repo@campus.test", "{bcrypt}old", "Active User", Role.ADMIN, NOW));
+        active.changePassword("{bcrypt}new");
+        User disabled = userRepository.saveAndFlush(
+                new User("disabled-repo@campus.test", "{bcrypt}hash", "Disabled User", Role.STUDENT, NOW));
+        disabled.disable();
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(userRepository.findActiveAccountById(active.getId()))
+                .as("enabled user returns role and updated tokenVersion; see UserRepository.findActiveAccountById")
+                .contains(new ActiveAccount(Role.ADMIN, 1));
+        assertThat(userRepository.findActiveAccountById(disabled.getId()))
+                .as("disabled user returns empty; see UserRepository.findActiveAccountById")
+                .isEmpty();
+        assertThat(userRepository.findActiveAccountById(999_999_999L))
+                .as("missing user returns empty; see UserRepository.findActiveAccountById")
+                .isEmpty();
+
+        assertThat(userRepository.findActiveRoleById(active.getId()))
+                .as("enabled user returns role; see UserRepository.findActiveRoleById")
+                .contains(Role.ADMIN);
+        assertThat(userRepository.findActiveRoleById(disabled.getId()))
+                .as("disabled user returns empty; see UserRepository.findActiveRoleById")
+                .isEmpty();
+        assertThat(userRepository.findActiveRoleById(999_999_999L))
+                .as("missing user returns empty; see UserRepository.findActiveRoleById")
+                .isEmpty();
+    }
+
+    @Test
+    void findPasswordHashAndRowLockQueriesLoadUserOrReturnEmpty() {
+        User saved = userRepository.saveAndFlush(
+                new User("LockMe@Campus.test", "{bcrypt}stored-hash", "Locked User", Role.STUDENT, NOW));
+        entityManager.clear();
+
+        assertThat(userRepository.findPasswordHashById(saved.getId()))
+                .as("returns stored password hash as scalar; see UserRepository.findPasswordHashById")
+                .contains("{bcrypt}stored-hash");
+        assertThat(userRepository.findPasswordHashById(999_999_999L))
+                .as("missing user returns empty hash; see UserRepository.findPasswordHashById")
+                .isEmpty();
+
+        assertThat(userRepository.findByIdForUpdate(saved.getId()))
+                .as("loads existing user under PESSIMISTIC_WRITE; see UserRepository.findByIdForUpdate")
+                .get()
+                .extracting(User::getEmail)
+                .isEqualTo("lockme@campus.test");
+        assertThat(userRepository.findByIdForUpdate(999_999_999L))
+                .as("missing id returns empty; see UserRepository.findByIdForUpdate")
+                .isEmpty();
+
+        assertThat(userRepository.findByEmailForUpdate("lockme@campus.test"))
+                .as("loads user by lowercased email under PESSIMISTIC_WRITE; see UserRepository.findByEmailForUpdate")
+                .get()
+                .extracting(User::getId)
+                .isEqualTo(saved.getId());
+        assertThat(userRepository.findByEmailForUpdate("nobody@campus.test"))
+                .as("missing email returns empty; see UserRepository.findByEmailForUpdate")
+                .isEmpty();
+    }
 }

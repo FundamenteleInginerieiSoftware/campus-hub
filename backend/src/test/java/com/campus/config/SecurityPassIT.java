@@ -3,6 +3,7 @@ package com.campus.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -211,6 +212,32 @@ class SecurityPassIT {
                         .content(incident))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.reportedById").value(idOfB));
+    }
+
+    // Mass-assignment protection: PATCH /api/v1/users/me accepts only fullName, so extra fields like
+    // role, enabled or id in the JSON body cannot escalate a student's privileges.
+    @Test
+    void patchingProfileIgnoresMassAssignmentFields() throws Exception {
+        long idOfA = userId(studentA);
+
+        mockMvc.perform(patch("/api/v1/users/me")
+                        .header("Authorization", studentA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"fullName": "Safe Student", "role": "ADMIN", "enabled": false, "id": 1, "tokenVersion": 99}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(idOfA))
+                .andExpect(jsonPath("$.fullName").value("Safe Student"))
+                .andExpect(jsonPath("$.role").value("STUDENT"));
+
+        assertCleanProblem(getAs(studentA, "/api/v1/admin/reservations"), 403, "FORBIDDEN");
+        assertThat(jdbcTemplate.queryForObject("SELECT role FROM users WHERE id = ?", String.class, idOfA))
+                .as("PATCH /users/me must ignore role in JSON body; see UpdateProfileRequest")
+                .isEqualTo("STUDENT");
+        assertThat(jdbcTemplate.queryForObject("SELECT enabled FROM users WHERE id = ?", Boolean.class, idOfA))
+                .as("PATCH /users/me must ignore enabled in JSON body; see UpdateProfileRequest")
+                .isTrue();
     }
 
     // ---- 2. Every admin endpoint is closed to students and to callers without a token -------

@@ -192,6 +192,20 @@ class AuthServiceTest {
         assertInvalidCredentials(new LoginRequest("student1@campus.test", real + "extra"));
     }
 
+    @Test
+    void loginAcceptsPasswordOfExactly72Utf8Bytes() {
+        String exactly72Bytes = "ș".repeat(36);
+        User user = withId(
+                new User("student1@campus.test", passwordEncoder.encode(exactly72Bytes), "S", Role.STUDENT, now()), 2L);
+        when(userRepository.findByEmailIgnoreCase("student1@campus.test")).thenReturn(Optional.of(user));
+
+        LoginResponse response = authService.login(new LoginRequest("student1@campus.test", exactly72Bytes));
+
+        assertThat(decode(response.accessToken()).getSubject())
+                .as("exact 72-byte UTF-8 password is within BCrypt's limit and must log in; see AuthService.fitsBcrypt")
+                .isEqualTo("2");
+    }
+
     private void assertInvalidCredentials(LoginRequest request) {
         assertThatThrownBy(() -> authService.login(request))
                 .isInstanceOf(UnauthorizedException.class)
