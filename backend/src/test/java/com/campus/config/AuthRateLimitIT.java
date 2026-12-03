@@ -61,6 +61,8 @@ class AuthRateLimitIT {
     @AfterEach
     void restoreTestDefault() {
         limits.setEnabled(false);
+        limits.setTrustForwardedFor(false);
+        limits.setOriginVerifySecret("");
     }
 
     @Test
@@ -248,6 +250,58 @@ class AuthRateLimitIT {
         }
 
         assertTooManyRequests(postJson("/api/v1/auth/reset-password", ip, body), "/api/v1/auth/reset-password");
+    }
+
+    // X-Origin-Verify through the real filter chain (reusing the cached Spring context by toggling
+    // AuthRateLimitProperties, no extra Hikari pool): without the secret, X-Forwarded-For is ignored.
+    @Test
+    void originVerifySecretGatesTrustedForwardedForInTheRealFilterChain() throws Exception {
+        String secret = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01";
+        String proxyIp = "130.176.0.90";
+        limits.setTrustForwardedFor(true);
+        limits.setOriginVerifySecret(secret);
+
+        // 10 failed logins without X-Origin-Verify, each forging a different X-Forwarded-For IP:
+        // all 10 must count against proxyIp, so the 11th without the secret gets 429.
+        for (int attempt = 1; attempt <= 10; attempt++) {
+            MockHttpServletResponse response = mockMvc.perform(post("/api/v1/auth/login")
+                            .with(remoteAddr(proxyIp))
+                            .header("X-Forwarded-For", "203.0.113." + attempt)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(BAD_LOGIN))
+                    .andReturn()
+                    .getResponse();
+            assertThat(response.getStatus())
+                    .as(
+                            "attempt %d of 10 without X-Origin-Verify reaches AuthController (body: %s); see AuthRateLimitFilter.fromOurCloudFront",
+                            attempt, response.getContentAsString())
+                    .isEqualTo(401);
+        }
+
+        MockHttpServletResponse spoofedEleventh = mockMvc.perform(post("/api/v1/auth/login")
+                        .with(remoteAddr(proxyIp))
+                        .header("X-Forwarded-For", "203.0.113.11")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(BAD_LOGIN))
+                .andReturn()
+                .getResponse();
+        assertTooManyRequests(spoofedEleventh, "/api/v1/auth/login");
+
+        // Same proxy IP, now carrying our real X-Origin-Verify secret and a fresh client IP:
+        // counted by 203.0.113.99 (not blocked by proxyIp), so it reaches AuthController (401).
+        MockHttpServletResponse verifiedClient = mockMvc.perform(post("/api/v1/auth/login")
+                        .with(remoteAddr(proxyIp))
+                        .header("X-Origin-Verify", secret)
+                        .header("X-Forwarded-For", "10.0.0.1, 203.0.113.99")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(BAD_LOGIN))
+                .andReturn()
+                .getResponse();
+        assertThat(verifiedClient.getStatus())
+                .as(
+                        "valid X-Origin-Verify trusts the last X-Forwarded-For IP instead of the blocked proxy IP (body: %s); see AuthRateLimitFilter.fromOurCloudFront",
+                        verifiedClient.getContentAsString())
+                .isEqualTo(401);
     }
 
     private MockHttpServletResponse postJson(String path, String ip, String body) throws Exception {

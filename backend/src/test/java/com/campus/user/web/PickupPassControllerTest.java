@@ -67,6 +67,9 @@ class PickupPassControllerTest {
         assertThat(body.path("code").asString())
                 .as("the code is what PickupPassService.currentPass returned; see PickupPassController.currentPass")
                 .isEqualTo("004211");
+        assertThat(body.path("qrText").asString())
+                .as("qrText is passed through in the JSON response; see PickupPassController.currentPass")
+                .isEqualTo("campus-pickup:1:12:004211");
         assertThat(body.path("validForSeconds").asInt())
                 .as("validForSeconds is passed through; see PickupPassController.currentPass")
                 .isEqualTo(17);

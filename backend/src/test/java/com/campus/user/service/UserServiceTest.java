@@ -416,6 +416,23 @@ class UserServiceTest {
     }
 
     @Test
+    void changePasswordThrowsUserNotFoundWhenAccountDisappearsBeforeTheLock() {
+        when(currentUser.id()).thenReturn(1L);
+        when(userRepository.findPasswordHashById(1L)).thenReturn(Optional.of("{bcrypt}old-hash"));
+        when(passwordEncoder.matches("oldPass123", "{bcrypt}old-hash")).thenReturn(true);
+        when(passwordEncoder.encode("newPass123")).thenReturn("{bcrypt}new-hash");
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.changePassword(new ChangePasswordRequest("oldPass123", "newPass123")))
+                .as(
+                        "user deleted between hash lookup and row lock must throw 404 USER_NOT_FOUND; see UserService.changePassword")
+                .isInstanceOf(NotFoundException.class)
+                .extracting("code")
+                .isEqualTo("USER_NOT_FOUND");
+        verifyNoInteractions(auditService, authService, resetTokenRepository);
+    }
+
+    @Test
     void newUsersWantEmailsByDefault() {
         assertThat(studentWithId(1L, "h").isEmailNotifications())
                 .as("e-mails are on by default (migration DEFAULT TRUE too); see User constructor")
@@ -432,6 +449,18 @@ class UserServiceTest {
         assertThat(userService.mySettings())
                 .as("GET settings returns the stored flag of the token's user; see UserService.mySettings")
                 .isEqualTo(new UserSettingsResponse(false));
+    }
+
+    @Test
+    void mySettingsThrowsUserNotFoundWhenAccountIsMissing() {
+        when(currentUser.id()).thenReturn(42L);
+        when(userRepository.findById(42L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.mySettings())
+                .as("missing user row on GET settings must throw 404 USER_NOT_FOUND; see UserService.findCurrentUser")
+                .isInstanceOf(NotFoundException.class)
+                .extracting("code")
+                .isEqualTo("USER_NOT_FOUND");
     }
 
     @Test

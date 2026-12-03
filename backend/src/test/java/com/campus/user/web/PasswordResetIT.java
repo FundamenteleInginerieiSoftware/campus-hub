@@ -413,6 +413,78 @@ class PasswordResetIT {
                 .isZero();
     }
 
+    // Two concurrent forgot-password requests for the same email queue on findByEmailForUpdate:
+    // the second sees the row created by the first inside the 60-second cooldown and sends no mail.
+    @Test
+    void twoConcurrentForgotRequestsForSameEmailSendOnlyOneMail() throws Exception {
+        TestUser user = register("oldPass123");
+        CompletableFuture<MockHttpServletResponse> a;
+        CompletableFuture<MockHttpServletResponse> b;
+        try (HeldLock lock = HeldLock.on(dataSource, "SELECT id FROM users WHERE id = " + user.id() + " FOR UPDATE")) {
+            a = async(() -> forgot(user.email()));
+            b = async(() -> forgot(user.email()));
+            lock.awaitBlocked(2);
+        }
+        MockHttpServletResponse ra = a.get(20, TimeUnit.SECONDS);
+        MockHttpServletResponse rb = b.get(20, TimeUnit.SECONDS);
+
+        assertThat(List.of(ra.getStatus(), rb.getStatus()))
+                .as("both concurrent forgot-password calls must return 204; see PasswordResetController.forgotPassword")
+                .containsExactly(204, 204);
+        assertThat(linksSentTo(user.email()))
+                .as(
+                        "row lock + 60 s cooldown must prevent 2 concurrent mails for the same email; see PasswordResetService.requestReset")
+                .hasSize(1);
+        assertThat(linkRows(user))
+                .as(
+                        "only one token row may be inserted for two simultaneous requests; see PasswordResetService.tooManyLinks")
+                .isEqualTo(1);
+    }
+
+    // Per-account hourly DB cap: 5th link within an hour is allowed (past the 60 s cooldown), 6th is silent.
+    @Test
+    void sixthForgotRequestWithinAnHourSendsNoMail() throws Exception {
+        TestUser user = register("oldPass123");
+        LocalDateTime now = LocalDateTime.now(clock);
+        for (int i = 0; i < 4; i++) {
+            LocalDateTime createdAt = now.minusMinutes(50 - i * 10L);
+            jdbcTemplate.update(
+                    "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, used_at, created_at)"
+                            + " VALUES (?, ?, ?, ?, ?)",
+                    user.id(),
+                    sha256Hex("hourly-seed-" + user.id() + "-" + i),
+                    createdAt.plusMinutes(30),
+                    createdAt.plusMinutes(1),
+                    createdAt);
+        }
+
+        // 5th within the hour (none in the last 60 s): must succeed and send 1 mail.
+        assertThat(forgot(user.email()).getStatus())
+                .as("5th forgot-password within the hour must answer 204; see PasswordResetService.tooManyLinks")
+                .isEqualTo(204);
+        assertThat(linksSentTo(user.email()))
+                .as("5th link within the hour must still be e-mailed; see PasswordResetService.MAX_PER_HOUR")
+                .hasSize(1);
+        assertThat(linkRows(user)).as("5th link row saved").isEqualTo(5);
+
+        // Move the 5th link past the 60 s cooldown while keeping all 5 inside the last hour.
+        jdbcTemplate.update(
+                "UPDATE password_reset_tokens SET created_at = ? WHERE user_id = ? AND used_at IS NULL",
+                now.minusMinutes(5),
+                user.id());
+
+        // 6th within the hour: same 204, no mail, no new row.
+        assertThat(forgot(user.email()).getStatus())
+                .as("6th forgot-password within the hour must still answer 204; see PasswordResetService.requestReset")
+                .isEqualTo(204);
+        assertThat(linksSentTo(user.email()))
+                .as("6th link within the hour must send no mail; see PasswordResetService.tooManyLinks")
+                .hasSize(1);
+        assertThat(linkRows(user))
+                .as("6th link within the hour must insert no token row; see PasswordResetService.tooManyLinks")
+                .isEqualTo(5);
+    }
+
     // ---- helpers --------------------------------------------------------------------------------
 
     private record TestUser(long id, String email) {}

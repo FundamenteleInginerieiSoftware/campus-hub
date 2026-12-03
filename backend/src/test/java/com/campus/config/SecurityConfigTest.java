@@ -255,6 +255,84 @@ class SecurityConfigTest {
     }
 
     @Test
+    void tokenWithMatchingNonZeroVersionIsAccepted() throws Exception {
+        Long id = saveUserWithTokenVersion(3);
+
+        MockHttpServletResponse response = mockMvc.perform(
+                        get("/api/v1/users/me").header("Authorization", bearerWithVersion(id, 3)))
+                .andReturn()
+                .getResponse();
+
+        assertThat(response.getStatus())
+                .as(
+                        "ver=3 matching DB tokenVersion=3 must be accepted with 200 (body: %s); see SecurityConfig.tokenVersion",
+                        response.getContentAsString())
+                .isEqualTo(200);
+    }
+
+    @Test
+    void tokenWithMismatchedVersionIsRejected() throws Exception {
+        Long versionOneId = saveUserWithTokenVersion(1);
+        Long versionThreeId = saveUserWithTokenVersion(3);
+
+        mockMvc.perform(get("/api/v1/users/me").header("Authorization", bearerWithVersion(versionOneId, 0)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        mockMvc.perform(get("/api/v1/users/me").header("Authorization", bearerWithVersion(versionThreeId, 2)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void tokenVersionAcceptsIntMinAndMaxBounds() throws Exception {
+        Long maxId = saveUserWithTokenVersion(Integer.MAX_VALUE);
+        Long minId = saveUserWithTokenVersion(Integer.MIN_VALUE);
+
+        MockHttpServletResponse maxResponse = mockMvc.perform(get("/api/v1/users/me")
+                        .header("Authorization", bearerWithVersion(maxId, (long) Integer.MAX_VALUE)))
+                .andReturn()
+                .getResponse();
+        MockHttpServletResponse minResponse = mockMvc.perform(get("/api/v1/users/me")
+                        .header("Authorization", bearerWithVersion(minId, (long) Integer.MIN_VALUE)))
+                .andReturn()
+                .getResponse();
+
+        assertThat(maxResponse.getStatus())
+                .as(
+                        "ver=Integer.MAX_VALUE must be accepted when DB matches (body: %s); see SecurityConfig.tokenVersion",
+                        maxResponse.getContentAsString())
+                .isEqualTo(200);
+        assertThat(minResponse.getStatus())
+                .as(
+                        "ver=Integer.MIN_VALUE must be accepted when DB matches (body: %s); see SecurityConfig.tokenVersion",
+                        minResponse.getContentAsString())
+                .isEqualTo(200);
+    }
+
+    @Test
+    void tokenVersionRejectsOutOfIntRangeAndNonNumericValues() throws Exception {
+        // DB holds the 32-bit wrap-around value for each overflow probe so an unchecked (int) cast would match.
+        Long minId = saveUserWithTokenVersion(Integer.MIN_VALUE);
+        Long maxId = saveUserWithTokenVersion(Integer.MAX_VALUE);
+        Long zeroId = saveUserWithTokenVersion(0);
+
+        mockMvc.perform(get("/api/v1/users/me")
+                        .header("Authorization", bearerWithVersion(minId, (long) Integer.MAX_VALUE + 1L)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        mockMvc.perform(get("/api/v1/users/me")
+                        .header("Authorization", bearerWithVersion(maxId, (long) Integer.MIN_VALUE - 1L)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        mockMvc.perform(get("/api/v1/users/me").header("Authorization", bearerWithVersion(zeroId, 4_294_967_296L)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        mockMvc.perform(get("/api/v1/users/me").header("Authorization", bearerWithVersion(zeroId, "0")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
     void passwordsAreStoredAsBcryptHashes() {
         String hash = passwordEncoder.encode("password");
 
@@ -296,6 +374,21 @@ class SecurityConfigTest {
             claims.subject(subject);
         }
         return sign(claims.build());
+    }
+
+    private Long saveUserWithTokenVersion(int tokenVersion) {
+        User user = newUser(Role.STUDENT);
+        ReflectionTestUtils.setField(user, "tokenVersion", tokenVersion);
+        return userRepository.saveAndFlush(user).getId();
+    }
+
+    private String bearerWithVersion(Long userId, Object version) {
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .subject(String.valueOf(userId))
+                .claim("roles", List.of("STUDENT"))
+                .claim("ver", version)
+                .build();
+        return sign(claims);
     }
 
     private String sign(JwtClaimsSet claims) {

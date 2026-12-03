@@ -380,6 +380,56 @@ class PasswordChangeRevokesTokensIT {
                 .isFalse();
     }
 
+    // PATCH /users/me racing PUT /users/me/password: both take findByIdForUpdate, so whichever runs
+    // second reads the first one's commit and preserves both the new name and the new hash/token_version.
+    @Test
+    void profileRenameRacingPasswordChangePreservesBothChanges() throws Exception {
+        TestUser user = register("oldPass123");
+        String oldToken = login(user, "oldPass123");
+        CompletableFuture<MockHttpServletResponse> rename;
+        CompletableFuture<MockHttpServletResponse> change;
+        try (RowLock lock = lockRow(user)) {
+            rename = async(() -> mockMvc.perform(patch(ME)
+                            .header("Authorization", "Bearer " + oldToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"fullName\": \"Renamed Student\"}"))
+                    .andReturn()
+                    .getResponse());
+            change = async(() -> changePasswordResponse(oldToken, "oldPass123", "newPass456"));
+            lock.awaitBlocked(2);
+        }
+        MockHttpServletResponse renamed = rename.get(20, TimeUnit.SECONDS);
+        MockHttpServletResponse changed = change.get(20, TimeUnit.SECONDS);
+
+        assertThat(renamed.getStatus())
+                .as(
+                        "PATCH /users/me must succeed (body: %s); see UserService.updateMyProfile",
+                        renamed.getContentAsString())
+                .isEqualTo(200);
+        assertThat(changed.getStatus())
+                .as(
+                        "PUT /users/me/password must succeed (body: %s); see UserService.changePassword",
+                        changed.getContentAsString())
+                .isEqualTo(200);
+        assertThat(jdbcTemplate.queryForObject("SELECT full_name FROM users WHERE id = ?", String.class, user.id()))
+                .as(
+                        "the profile rename must survive a concurrent password change; see UserService.updateMyProfile (findByIdForUpdate)")
+                .isEqualTo("Renamed Student");
+        assertThat(versionOf(user))
+                .as(
+                        "the raised token_version must survive a concurrent profile rename; see UserService.updateMyProfile (findByIdForUpdate)")
+                .isEqualTo(1);
+        assertThat(me(oldToken).getStatus())
+                .as("the old token must stay revoked after both commit; see SecurityConfig.activeUserFromToken")
+                .isEqualTo(401);
+        assertThat(loginResponse(user, "oldPass123").getStatus())
+                .as("the old password must no longer work; see UserService.changePassword")
+                .isEqualTo(401);
+        assertThat(loginResponse(user, "newPass456").getStatus())
+                .as("the new password must work after both commit; see UserService.changePassword")
+                .isEqualTo(200);
+    }
+
     // ---- helpers --------------------------------------------------------------------------------
 
     private record TestUser(long id, String email) {}

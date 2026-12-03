@@ -1,5 +1,6 @@
 package com.campus.user.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -7,11 +8,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +30,9 @@ class AuthFlowIT {
 
     @Autowired
     MockMvc mockMvc;
+
+    @Autowired
+    JdbcTemplate jdbcTemplate;
 
     @Test
     void registeredStudentCanLogInAndUseTheToken() throws Exception {
@@ -76,12 +82,69 @@ class AuthFlowIT {
                 .andExpect(jsonPath("$.createdAt").value(JsonPath.<String>read(before, "$.createdAt")));
         mockMvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token))
                 .andExpect(jsonPath("$.fullName").value("Ana Popescu"));
+        long userId = ((Number) JsonPath.read(before, "$.id")).longValue();
+        List<String> profileAudits = jdbcTemplate.queryForList(
+                "SELECT details FROM audit_logs WHERE actor_id = ? AND action = 'USER_PROFILE_UPDATED'"
+                        + " AND entity_type = 'USER' AND entity_id = ?",
+                String.class,
+                userId,
+                userId);
+        assertThat(profileAudits)
+                .as(
+                        "renaming the profile must persist a USER_PROFILE_UPDATED audit row; see UserService.updateMyProfile")
+                .containsExactly("fullName: Flow Test -> Ana Popescu");
         mockMvc.perform(patch("/api/v1/users/me")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"fullName\": \"   \"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void settingsCanBeReadToggledAndIdempotentRepeatWritesNoSecondAuditRow() throws Exception {
+        register("settings@campus.test");
+        String token = login("settings@campus.test");
+        String meJson = mockMvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        long userId = ((Number) JsonPath.read(meJson, "$.id")).longValue();
+
+        mockMvc.perform(get("/api/v1/users/me/settings").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailNotifications").value(true));
+
+        mockMvc.perform(patch("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"emailNotifications\": false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailNotifications").value(false));
+
+        mockMvc.perform(get("/api/v1/users/me/settings").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailNotifications").value(false));
+
+        // Repeating the same value must stay 200 and must NOT write a second audit row.
+        mockMvc.perform(patch("/api/v1/users/me/settings")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"emailNotifications\": false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.emailNotifications").value(false));
+
+        List<String> settingsAudits = jdbcTemplate.queryForList(
+                "SELECT details FROM audit_logs WHERE actor_id = ? AND action = 'USER_SETTINGS_CHANGED'"
+                        + " AND entity_type = 'USER' AND entity_id = ?",
+                String.class,
+                userId,
+                userId);
+        assertThat(settingsAudits)
+                .as(
+                        "toggling settings writes one USER_SETTINGS_CHANGED audit row and repeating the same value writes none; see UserService.updateMySettings")
+                .containsExactly("emailNotifications=false");
     }
 
     // #116: the browser still sends the old token from localStorage when the user logs in again.
