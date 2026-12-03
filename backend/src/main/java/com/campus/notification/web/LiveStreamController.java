@@ -39,7 +39,7 @@ public class LiveStreamController {
             description =
                     "Opens a long-lived Server-Sent Events response (text/event-stream) for the logged-in user. "
                             + "The server keeps the response open for up to 10 minutes, sends ':hb' heartbeats every 20 seconds, "
-                            + "and emits 'notification' events as JSON payloads. At most 5 concurrent streams per user are allowed.")
+                            + "and emits 'notification' events as JSON payloads. At most 8 concurrent streams per user are allowed.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "SSE stream opened (stays open)"),
         @ApiResponse(responseCode = "401", description = "Unauthorized (missing/invalid JWT or account disabled)"),
