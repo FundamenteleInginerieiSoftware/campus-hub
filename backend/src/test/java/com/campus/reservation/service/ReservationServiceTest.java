@@ -1419,6 +1419,52 @@ class ReservationServiceTest {
         assertThat(current.get().status()).isEqualTo(ReservationStatus.OVERDUE);
     }
 
+    @Test
+    @DisplayName("ReservationApi: findById maps existing reservation into ReservationSummary")
+    void findByIdReturnsSummaryWhenFound() {
+        LocalDateTime start = LocalDateTime.of(2026, 11, 2, 14, 0);
+        LocalDateTime end = LocalDateTime.of(2026, 11, 2, 16, 0);
+        Reservation r = new Reservation(USER_ID, ASSET_ID, start, end, LocalDateTime.of(2026, 11, 2, 10, 0));
+        r.checkOut(start);
+        r.returnItem(end);
+        when(reservationRepository.findById(99L)).thenReturn(Optional.of(r));
+
+        Optional<ReservationSummary> found = reservationService.findById(99L);
+
+        assertThat(found)
+                .as(
+                        "findById must return a ReservationSummary when the booking exists; see ReservationService.findById")
+                .isPresent();
+        assertThat(found.get().userId())
+                .as("findById must preserve the reservation owner id; see ReservationService.findById")
+                .isEqualTo(USER_ID);
+        assertThat(found.get().assetId())
+                .as("findById must preserve the asset id; see ReservationService.findById")
+                .isEqualTo(ASSET_ID);
+        assertThat(found.get().start())
+                .as("findById must preserve the slot start time; see ReservationService.findById")
+                .isEqualTo(start);
+        assertThat(found.get().end())
+                .as("findById must preserve the slot end time; see ReservationService.findById")
+                .isEqualTo(end);
+        assertThat(found.get().status())
+                .as("findById must preserve RETURNED status for #409 return feedback; see ReservationService.findById")
+                .isEqualTo(ReservationStatus.RETURNED);
+    }
+
+    @Test
+    @DisplayName("ReservationApi: findById returns empty when reservation does not exist")
+    void findByIdReturnsEmptyWhenMissing() {
+        when(reservationRepository.findById(404L)).thenReturn(Optional.empty());
+
+        Optional<ReservationSummary> found = reservationService.findById(404L);
+
+        assertThat(found)
+                .as(
+                        "findById must return Optional.empty() for a missing reservation id; see ReservationService.findById")
+                .isEmpty();
+    }
+
     // --- Admin Desk Operations Tests ---
 
     @Test

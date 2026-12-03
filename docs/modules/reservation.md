@@ -23,6 +23,7 @@ public interface ReservationApi {
     Optional<Long> moveToAsset(Long reservationId, Long expectedSourceAssetId, Long newAssetId, String reason);
     Optional<Long> forceCancel(Long reservationId, Long expectedSourceAssetId, String reason);
     Optional<ReservationSummary> findCurrentCheckout(Long assetId);
+    Optional<ReservationSummary> findById(Long reservationId);
     UUID bookBundle(Long userId, List<Long> assetIds, LocalDateTime start, LocalDateTime end);
     int cancelUpcomingReservationsForUser(Long userId, String reason);
     Map<Long, Long> usedMinutesByAsset(LocalDateTime from, LocalDateTime to);

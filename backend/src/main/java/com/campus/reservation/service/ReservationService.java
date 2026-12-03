@@ -698,8 +698,7 @@ public class ReservationService implements ReservationApi {
     @Override
     public List<ReservationSummary> findUpcomingActiveByAsset(Long assetId, LocalDateTime from) {
         return reservationRepository.findUpcomingConfirmedByAsset(assetId, from).stream()
-                .map(r -> new ReservationSummary(
-                        r.getId(), r.getUserId(), r.getAssetId(), r.getStartTime(), r.getEndTime(), r.getStatus()))
+                .map(ReservationService::toSummary)
                 .toList();
     }
 
@@ -809,8 +808,18 @@ public class ReservationService implements ReservationApi {
         return reservationRepository
                 .findFirstByAssetIdAndStatusInOrderByStartTimeDesc(
                         assetId, EnumSet.of(ReservationStatus.CHECKED_OUT, ReservationStatus.OVERDUE))
-                .map(r -> new ReservationSummary(
-                        r.getId(), r.getUserId(), r.getAssetId(), r.getStartTime(), r.getEndTime(), r.getStatus()));
+                .map(ReservationService::toSummary);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ReservationSummary> findById(Long reservationId) {
+        return reservationRepository.findById(reservationId).map(ReservationService::toSummary);
+    }
+
+    private static ReservationSummary toSummary(Reservation r) {
+        return new ReservationSummary(
+                r.getId(), r.getUserId(), r.getAssetId(), r.getStartTime(), r.getEndTime(), r.getStatus());
     }
 
     /**
