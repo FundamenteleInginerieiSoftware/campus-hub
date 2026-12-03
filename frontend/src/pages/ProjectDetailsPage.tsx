@@ -15,7 +15,7 @@ import {
   Title,
 } from '@mantine/core'
 import { IconArrowLeft, IconCheck, IconX } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError } from '../api/client.ts'
 import {
@@ -123,36 +123,46 @@ function ComponentsTable({ components, checkedSlot }: { components: ComponentVie
             `${checkedSlot.start.slice(11, 16)}–${checkedSlot.end.slice(11, 16)}.`
           : '"In service": units not under repair right now. Pick a slot to see what is free then.'}
       </Text>
-      <Table verticalSpacing="sm">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Equipment</Table.Th>
-            <Table.Th>Needed</Table.Th>
-            <Table.Th>{checkedSlot ? 'Free' : 'In service'}</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {components.map((c) => {
-            const short = c.available < c.quantity
-            return (
-              <Table.Tr key={c.model}>
-                <Table.Td>
-                  <Text fw={500}>{c.model}</Text>
-                  <Text size="sm" c="dimmed">
-                    {c.why}
-                  </Text>
-                </Table.Td>
-                <Table.Td>{c.quantity}</Table.Td>
-                <Table.Td>
-                  <Text c={short ? 'red' : 'teal'} fw={600}>
-                    {c.available}
-                  </Text>
-                </Table.Td>
-              </Table.Tr>
-            )
-          })}
-        </Table.Tbody>
-      </Table>
+      <Table.ScrollContainer minWidth={480}>
+        <Table verticalSpacing="sm">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Equipment</Table.Th>
+              <Table.Th>Needed</Table.Th>
+              <Table.Th>{checkedSlot ? 'Free' : 'In service'}</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {components.map((c) => {
+              const short = c.available < c.quantity
+              return (
+                <Table.Tr key={c.model}>
+                  <Table.Td>
+                    <Text fw={500}>{c.model}</Text>
+                    <Text size="sm" c="dimmed">
+                      {c.why}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td>{c.quantity}</Table.Td>
+                  <Table.Td>
+                    <Group gap="xs" wrap="nowrap">
+                      <Text c={short ? 'red' : 'teal'} fw={600}>
+                        {c.available}
+                      </Text>
+                      {/* Text cue alongside red color so shortages stay clear for color-blind users and screen readers. */}
+                      {short && (
+                        <Badge size="xs" color="red" variant="light">
+                          Short
+                        </Badge>
+                      )}
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              )
+            })}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
     </>
   )
 }
@@ -169,9 +179,21 @@ export default function ProjectDetailsPage() {
   // overnight kept offering yesterday's slots. Fix: read the campus clock on every render, and again
   // right before checking or booking (dropSlotIfPast). The backend checks the real time when booking anyway.
   const now = nowInBucharest()
-  const days = bookableDays(now)
+  // Slots are on :00/:30 marks, so valid days and start times only change when the campus minute rolls over.
+  // Keying useMemo by the minute keeps the overnight freshness fix while avoiding rebuilding options on every render.
+  const nowMinuteMs = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    now.getHours(),
+    now.getMinutes(),
+  ).getTime()
+  const days = useMemo(() => bookableDays(new Date(nowMinuteMs)), [nowMinuteMs])
+  const dayOptions = useMemo(() => days.map((d) => ({ value: d, label: dayLabel(d) })), [days])
   const [day, setDay] = useState<string | null>(() => days[0] ?? null)
-  const [startTime, setStartTime] = useState<string | null>(() => (days[0] ? startTimesFor(days[0], now)[0] : null))
+  const startTimes = useMemo(() => (day ? startTimesFor(day, new Date(nowMinuteMs)) : []), [day, nowMinuteMs])
+  const [startTime, setStartTime] = useState<string | null>(() => startTimes[0] ?? null)
+  const endTimes = useMemo(() => (startTime ? endTimesFor(startTime) : []), [startTime])
   const [endTime, setEndTime] = useState<string | null>(() => (startTime ? defaultEnd(startTime) : null))
   // The slot to send with the next load (null = no slot). Setting it, even to an equal slot, reloads.
   const [slotToCheck, setSlotToCheck] = useState<Slot | null>(null)
@@ -344,8 +366,8 @@ export default function ProjectDetailsPage() {
           equipment (not after the steps), so the student sees the numbers change when checking. */}
       <Grid gap="lg">
         <Grid.Col span={{ base: 12, md: 8 }}>
-          <Paper withBorder p="md" radius="md" style={{ opacity: loading ? 0.6 : 1 }}>
-            <Title order={4} mb="sm">
+          <Paper withBorder p="md" radius="md" bg="var(--app-surface)" style={{ opacity: loading ? 0.6 : 1 }} aria-busy={loading}>
+            <Title order={2} size="h4" mb="sm">
               Equipment from the lab
             </Title>
             <ComponentsTable components={project.components} checkedSlot={checkedSlot} />
@@ -353,8 +375,8 @@ export default function ProjectDetailsPage() {
         </Grid.Col>
 
         <Grid.Col span={{ base: 12, md: 4 }}>
-          <Paper withBorder p="md" radius="md">
-            <Title order={4} mb="xs">
+          <Paper withBorder p="md" radius="md" bg="var(--app-surface)">
+            <Title order={2} size="h4" mb="xs">
               Book the kit
             </Title>
             <Text size="sm" c="dimmed" mb="md">
@@ -367,7 +389,7 @@ export default function ProjectDetailsPage() {
               <Stack gap="sm">
                 <Select
                   label="Day"
-                  data={days.map((d) => ({ value: d, label: dayLabel(d) }))}
+                  data={dayOptions}
                   value={day}
                   onChange={changeDay}
                   allowDeselect={false}
@@ -375,14 +397,14 @@ export default function ProjectDetailsPage() {
                 <Group grow>
                   <Select
                     label="From"
-                    data={day ? startTimesFor(day, now) : []}
+                    data={startTimes}
                     value={startTime}
                     onChange={changeStart}
                     allowDeselect={false}
                   />
                   <Select
                     label="To"
-                    data={startTime ? endTimesFor(startTime) : []}
+                    data={endTimes}
                     value={endTime}
                     onChange={(next) => next && setEndTime(next)}
                     allowDeselect={false}
@@ -414,7 +436,7 @@ export default function ProjectDetailsPage() {
                       <Text size="sm" c={kitReservable ? 'teal' : 'red'}>
                         {kitReservable
                           ? 'Every item is free in this slot.'
-                          : 'Some items are not free in this slot (in red).'}
+                          : 'Some items do not have enough free units in this slot.'}
                       </Text>
                     </Group>
                   ) : (
@@ -430,8 +452,8 @@ export default function ProjectDetailsPage() {
 
       <Stack gap="lg" maw={900}>
         {project.bringYourself.length > 0 && (
-          <Paper withBorder p="md" radius="md">
-            <Title order={4} mb="sm">
+          <Paper withBorder p="md" radius="md" bg="var(--app-surface)">
+            <Title order={2} size="h4" mb="sm">
               Bring it yourself
             </Title>
             <List spacing="xs">
@@ -442,8 +464,8 @@ export default function ProjectDetailsPage() {
           </Paper>
         )}
 
-        <Paper withBorder p="md" radius="md">
-          <Title order={4} mb="sm">
+        <Paper withBorder p="md" radius="md" bg="var(--app-surface)">
+          <Title order={2} size="h4" mb="sm">
             Steps
           </Title>
           <List type="ordered" spacing="md">
@@ -459,8 +481,8 @@ export default function ProjectDetailsPage() {
         </Paper>
 
         {project.mistakes.length > 0 && (
-          <Paper withBorder p="md" radius="md">
-            <Title order={4} mb="sm">
+          <Paper withBorder p="md" radius="md" bg="var(--app-surface)">
+            <Title order={2} size="h4" mb="sm">
               Common mistakes
             </Title>
             <List spacing="xs">
