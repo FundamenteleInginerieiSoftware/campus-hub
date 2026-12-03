@@ -1,6 +1,6 @@
 import { Box, Group, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core'
 import { IconFlask } from '@tabler/icons-react'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 
 type Props = {
   title: string
@@ -11,9 +11,15 @@ type Props = {
 // Split screen shared by the login and register pages, as in the prototype:
 // the form on the left, the blue panel on the right (hidden on phones).
 export default function AuthLayout({ title, subtitle, children }: Props) {
+  // #467 item 10, same idea as AppLayout: the browser tab says which page this is.
+  useEffect(() => {
+    document.title = `${title} · Campus Hub`
+  }, [title])
+
   return (
     <SimpleGrid cols={{ base: 1, md: 2 }} spacing={0} mih="100vh">
-      <Stack justify="center" p={40} maw={440} w="100%" mx="auto">
+      {/* #467 item 9: the form column is the page's <main> landmark (the login pages have no AppShell). */}
+      <Stack component="main" justify="center" p={40} maw={440} w="100%" mx="auto">
         <Group gap="xs" mb="md">
           <ThemeIcon size={28} radius="md">
             <IconFlask size={16} />
@@ -28,7 +34,9 @@ export default function AuthLayout({ title, subtitle, children }: Props) {
           </div>
         </Group>
 
-        <Title order={2}>{title}</Title>
+        <Title order={1} size="h2">
+          {title}
+        </Title>
         <Text c="dimmed" mb="sm">
           {subtitle}
         </Text>

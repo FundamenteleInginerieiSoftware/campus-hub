@@ -13,7 +13,11 @@ export default function PageHeader({ title, description, actions }: Props) {
   return (
     <Group justify="space-between" align="flex-end" mb="lg" wrap="wrap">
       <div>
-        <Title order={2}>{title}</Title>
+        {/* #467 item 8: the page title is the page's only <h1> (size h2 keeps the old look). tabIndex -1 lets
+            AppLayout move the focus here after a menu click, so screen readers announce the new page. */}
+        <Title order={1} size="h2" tabIndex={-1} style={{ outline: 'none' }}>
+          {title}
+        </Title>
         {description && (
           <Text c="dimmed" mt={4} maw="60ch">
             {description}

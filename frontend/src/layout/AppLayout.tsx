@@ -5,6 +5,7 @@ import {
   Burger,
   Group,
   NavLink,
+  ScrollArea,
   Stack,
   Text,
   ThemeIcon,
@@ -15,9 +16,12 @@ import {
 } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { IconFlask, IconLogout, IconMoon, IconSun } from '@tabler/icons-react'
+import { Suspense, useEffect, useRef } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth.ts'
+import PageLoader from '../components/PageLoader.tsx'
 import LiveToasts from '../live/LiveToasts.tsx'
+import './AppLayout.css'
 import { menuFor, titleFor } from './navigation.ts'
 
 function initials(fullName: string): string {
@@ -37,6 +41,26 @@ export default function AppLayout() {
   const [menuOpen, { toggle: toggleMenu, close: closeMenu }] = useDisclosure(false)
   const { setColorScheme } = useMantineColorScheme()
   const colorScheme = useComputedColorScheme('light')
+  const firstRender = useRef(true)
+  const pageTitle = titleFor(location.pathname)
+
+  // #467 item 10: a menu click does not reload the page, so the browser tab and screen readers would never learn
+  // that the page changed. We set the tab title, then move the focus to the new page's <h1> (PageHeader gives it
+  // tabIndex -1), which screen readers read out. Not on the first render: there the browser already starts at the top.
+  // Hooks must run before the early "return null" below.
+  useEffect(() => {
+    document.title = `${pageTitle} · Campus Hub`
+    if (firstRender.current) {
+      firstRender.current = false
+      return
+    }
+    // Next frame: by then the (lazy) page has rendered its heading. Falls back to <main> if a page has no <h1> yet.
+    const frame = requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>('main h1') ?? document.getElementById('main-content')
+      target?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [location.pathname, pageTitle])
 
   if (!user) {
     return null
@@ -50,10 +74,24 @@ export default function AppLayout() {
       navbar={{ width: 236, breakpoint: 'sm', collapsed: { mobile: !menuOpen } }}
       padding="lg"
     >
+      {/* #467 item 10: hidden until a keyboard user presses Tab; Enter skips the 10-entry menu (AppLayout.css). */}
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
       <AppShell.Header px="lg">
         <Group h="100%" gap="sm">
-          <Burger opened={menuOpen} onClick={toggleMenu} hiddenFrom="sm" size="sm" aria-label="Menu" />
-          <Text fw={600}>{titleFor(location.pathname)}</Text>
+          {/* #467 item 11: screen readers hear whether the menu is open and which element it controls. */}
+          <Burger
+            opened={menuOpen}
+            onClick={toggleMenu}
+            hiddenFrom="sm"
+            size="sm"
+            aria-label="Menu"
+            aria-expanded={menuOpen}
+            aria-controls="app-navbar"
+          />
+          <Text fw={600}>{pageTitle}</Text>
           <Tooltip label={colorScheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
             <ActionIcon
               ml="auto"
@@ -68,7 +106,7 @@ export default function AppLayout() {
         </Group>
       </AppShell.Header>
 
-      <AppShell.Navbar p="sm" bg="var(--app-surface)">
+      <AppShell.Navbar id="app-navbar" p="sm" bg="var(--app-surface)">
         <AppShell.Section>
           <Group gap="xs" px="xs" pb="md" wrap="nowrap">
             <ThemeIcon size={28} radius="md">
@@ -85,7 +123,8 @@ export default function AppLayout() {
           </Group>
         </AppShell.Section>
 
-        <AppShell.Section grow>
+        {/* #467 item 11: the menu scrolls on a short screen or at 200% zoom, so the user card stays reachable. */}
+        <AppShell.Section grow component={ScrollArea}>
           {menuFor(user.role).map((group) => (
             <Stack key={group.title} gap={2} mb="sm">
               <Text size="xs" fw={600} c="dimmed" px="xs" pt="xs">
@@ -99,6 +138,8 @@ export default function AppLayout() {
                   label={item.label}
                   leftSection={<item.icon size={16} />}
                   active={location.pathname.startsWith(item.path)}
+                  // The active entry was shown only by colour; aria-current tells screen readers too (#467 item 11).
+                  aria-current={location.pathname.startsWith(item.path) ? 'page' : undefined}
                   onClick={closeMenu}
                   style={{ borderRadius: 'var(--mantine-radius-md)' }}
                 />
@@ -146,13 +187,16 @@ export default function AppLayout() {
         </AppShell.Section>
       </AppShell.Navbar>
 
-      <AppShell.Main>
-        <Outlet />
+      {/* id + tabIndex: target of the skip link and the focus fallback (#467 item 10). Suspense keeps the menu on
+          screen while a lazy page downloads (#467 item 7): a lazy page waits at the nearest Suspense above it. */}
+      <AppShell.Main id="main-content" tabIndex={-1} style={{ outline: 'none' }}>
+        <Suspense fallback={<PageLoader />}>
+          <Outlet />
+        </Suspense>
       </AppShell.Main>
 
       {/* Live notifications (#290): mounted here once, so the stream opens after login and closes on logout. */}
       <LiveToasts />
-
     </AppShell>
   )
 }
