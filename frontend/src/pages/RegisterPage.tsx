@@ -97,7 +97,7 @@ export default function RegisterPage() {
 
       <Text size="sm" ta="center" mt="xs">
         Already have an account?{' '}
-        <Anchor component={Link} to="/login">
+        <Anchor component={Link} to="/login" underline="always">
           Sign in
         </Anchor>
       </Text>

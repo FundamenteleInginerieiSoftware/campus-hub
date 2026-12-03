@@ -70,14 +70,14 @@ export default function LoginPage() {
       </form>
 
       <Text size="sm" ta="center" mt="xs">
-        <Anchor component={Link} to="/forgot-password">
+        <Anchor component={Link} to="/forgot-password" underline="always">
           Forgot password?
         </Anchor>
       </Text>
 
       <Text size="sm" ta="center" mt="xs">
         New here?{' '}
-        <Anchor component={Link} to="/register">
+        <Anchor component={Link} to="/register" underline="always">
           Create an account
         </Anchor>
       </Text>
