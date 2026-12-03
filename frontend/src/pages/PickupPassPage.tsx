@@ -109,7 +109,7 @@ export default function PickupPassPage() {
                 The key makes React draw a new image whenever the code rotates. The digits below stay
                 as the fallback for a desk without a camera. */}
             <div style={{ background: '#fff', padding: 12, borderRadius: 8 }}>
-              <QRCodeSVG key={pass.qrText} value={pass.qrText} size={220} level="M" marginSize={0} aria-label="Pickup QR code" />
+              <QRCodeSVG key={pass.qrText} value={pass.qrText} size={220} level="M" marginSize={0} role="img" aria-label="Pickup QR code" />
             </div>
             {/* Visible label instead of aria-label on <Text> (which would hide the digits or be ignored on a <p>);
                 aria-live="polite" lets screen readers announce each rotated code without interrupting. */}
