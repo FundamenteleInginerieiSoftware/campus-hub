@@ -109,15 +109,22 @@ export default function PickupPassPage() {
                 The key makes React draw a new image whenever the code rotates. The digits below stay
                 as the fallback for a desk without a camera. */}
             <div style={{ background: '#fff', padding: 12, borderRadius: 8 }}>
-              <QRCodeSVG key={pass.qrText} value={pass.qrText} size={220} level="M" marginSize={0} aria-label="Pickup QR code" />
+              <QRCodeSVG key={pass.qrText} value={pass.qrText} size={220} level="M" marginSize={0} role="img" aria-label="Pickup QR code" />
             </div>
-            <Text fz={48} fw={700} ff="monospace" aria-label="Pickup code">
-              {spaced(pass.code)}
-            </Text>
+            {/* Visible label instead of aria-label on <Text> (which would hide the digits or be ignored on a <p>);
+                aria-live="polite" lets screen readers announce each rotated code without interrupting. */}
+            <Stack align="center" gap={2}>
+              <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+                Pickup code
+              </Text>
+              <Text fz={48} fw={700} ff="monospace" lh={1.1} aria-live="polite" aria-atomic="true">
+                {spaced(pass.code)}
+              </Text>
+            </Stack>
             <RingProgress
               size={120}
               thickness={10}
-              sections={[{ value: (secondsLeft / STEP_SECONDS) * 100, color: 'blue' }]}
+              sections={[{ value: (secondsLeft / STEP_SECONDS) * 100, color: 'campus' }]}
               label={
                 <Text ta="center" fw={600}>
                   {secondsLeft}s

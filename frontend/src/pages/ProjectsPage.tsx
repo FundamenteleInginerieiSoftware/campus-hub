@@ -1,8 +1,8 @@
-import { Anchor, Button, Center, Chip, Group, Loader, Paper, Stack, Table, Text, TextInput } from '@mantine/core'
+import { Anchor, Button, Center, Group, Loader, Paper, Stack, Table, Text, TextInput } from '@mantine/core'
 import { useDebouncedCallback } from '@mantine/hooks'
 import { IconSearch } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import {
   loadProjectLang,
   saveProjectLang,
@@ -16,7 +16,6 @@ import { DifficultyBadge, LangSwitch, ProjectErrorAlert } from './ProjectsParts.
 // Projects list + search (spec §8). The search itself runs on the backend (ProjectSearch.java):
 // it matches both languages, so "termometre" finds the thermometer whatever the switch says.
 export default function ProjectsPage() {
-  const navigate = useNavigate()
   const [input, setInput] = useState('') // what is in the box
   const [query, setQuery] = useState('') // what we last searched for (trimmed)
   const [lang, setLang] = useState<ProjectLang>(loadProjectLang)
@@ -110,9 +109,9 @@ export default function ProjectsPage() {
             Did you mean:
           </Text>
           {items.slice(0, 2).map((item) => (
-            <Chip key={item.slug} checked={false} variant="outline" onChange={() => navigate(`/projects/${item.slug}`)}>
+            <Button key={item.slug} component={Link} to={`/projects/${item.slug}`} variant="outline" size="xs" radius="xl">
               {item.title}
-            </Chip>
+            </Button>
           ))}
         </Group>
       )}
@@ -122,7 +121,7 @@ export default function ProjectsPage() {
           <Loader />
         </Center>
       ) : items.length === 0 && !error ? (
-        <Paper withBorder p="xl" radius="md">
+        <Paper withBorder p="xl" radius="md" bg="var(--app-surface)">
           <Stack align="center" gap="sm">
             <Text fw={500}>{query ? `No project matches “${query}”.` : 'No projects yet.'}</Text>
             {query && (
@@ -139,41 +138,43 @@ export default function ProjectsPage() {
         </Paper>
       ) : (
         items.length > 0 && (
-          <Paper withBorder radius="md" style={{ opacity: loading ? 0.6 : 1 }}>
-            <Table highlightOnHover verticalSpacing="sm">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Project</Table.Th>
-                  <Table.Th>Difficulty</Table.Th>
-                  {/* Below "sm" (phone) only the title and difficulty fit. */}
-                  <Table.Th visibleFrom="sm">Hours</Table.Th>
-                  <Table.Th visibleFrom="sm">Equipment</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {items.map((item) => (
-                  <Table.Tr key={item.slug}>
-                    <Table.Td>
-                      <Anchor component={Link} to={`/projects/${item.slug}`} fw={500}>
-                        {item.title}
-                      </Anchor>
-                      <Text size="sm" c="dimmed" lineClamp={2}>
-                        {item.summary}
-                      </Text>
-                    </Table.Td>
-                    <Table.Td>
-                      <DifficultyBadge difficulty={item.difficulty} />
-                    </Table.Td>
-                    <Table.Td visibleFrom="sm" style={{ whiteSpace: 'nowrap' }}>
-                      ~{item.estimatedHours} h
-                    </Table.Td>
-                    <Table.Td visibleFrom="sm" style={{ whiteSpace: 'nowrap' }}>
-                      {item.componentCount} {item.componentCount === 1 ? 'item' : 'items'}
-                    </Table.Td>
+          <Paper withBorder radius="md" bg="var(--app-surface)" style={{ opacity: loading ? 0.6 : 1 }} aria-busy={loading}>
+            <Table.ScrollContainer minWidth={540}>
+              <Table highlightOnHover verticalSpacing="sm">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Project</Table.Th>
+                    <Table.Th>Difficulty</Table.Th>
+                    {/* Below "sm" (phone) only the title and difficulty fit. */}
+                    <Table.Th visibleFrom="sm">Hours</Table.Th>
+                    <Table.Th visibleFrom="sm">Equipment</Table.Th>
                   </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+                </Table.Thead>
+                <Table.Tbody>
+                  {items.map((item) => (
+                    <Table.Tr key={item.slug}>
+                      <Table.Td>
+                        <Anchor component={Link} to={`/projects/${item.slug}`} fw={500}>
+                          {item.title}
+                        </Anchor>
+                        <Text size="sm" c="dimmed" lineClamp={2}>
+                          {item.summary}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <DifficultyBadge difficulty={item.difficulty} />
+                      </Table.Td>
+                      <Table.Td visibleFrom="sm" style={{ whiteSpace: 'nowrap' }}>
+                        ~{item.estimatedHours} h
+                      </Table.Td>
+                      <Table.Td visibleFrom="sm" style={{ whiteSpace: 'nowrap' }}>
+                        {item.componentCount} {item.componentCount === 1 ? 'item' : 'items'}
+                      </Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
           </Paper>
         )
       )}

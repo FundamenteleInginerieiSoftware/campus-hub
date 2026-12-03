@@ -19,9 +19,11 @@ import { fetchAdminUser, type AdminUser } from '../api/adminUsers.ts'
 import { errorMessage } from '../api/errorMessages.ts'
 import { checkOutReservation, returnReservation, searchReservations } from '../api/reservationDesk.ts'
 import { takesOutOfUseAtOnce, type Incident } from '../api/incidents.ts'
+import { MAX_SUBJECT_LENGTH } from '../api/notifications.ts'
 import type { VerifiedStudent } from '../api/pickupPass.ts'
 import { fetchAssetSummary, type AssetSummary, type Reservation, type ReservationStatus } from '../api/reservations.ts'
 import type { PageResponse } from '../api/types.ts'
+import ContactUserModal from '../components/ContactUserModal.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import ReportIncidentModal from '../components/ReportIncidentModal.tsx'
@@ -30,6 +32,7 @@ import { VerifiedMark, VerifyStudentDialog } from './ReservationsDeskParts.tsx'
 
 type Tab = 'pickup' | 'out' | 'overdue'
 type VerifyDialogTarget = { kind: 'any' } | { kind: 'student'; userId: number }
+type ContactTarget = { userId: number; recipientLabel: string; initialSubject: string }
 
 // Each tab is one status. Only "To pick up" uses the chosen day: equipment that is out or overdue
 // has to come back whatever day it was booked for, so those tabs show all of it.
@@ -38,6 +41,8 @@ const TAB_STATUS: Record<Tab, ReservationStatus> = {
   out: 'CHECKED_OUT',
   overdue: 'OVERDUE',
 }
+
+const ALL_TABS: Tab[] = ['pickup', 'out', 'overdue']
 
 const PAGE_SIZE = 20
 
@@ -58,6 +63,11 @@ function dayOf(iso: string): string {
   return `${day}.${month}.${year}`
 }
 
+function defaultContactSubject(reservation: Reservation, assetName: string): string {
+  const prefix = reservation.status === 'OVERDUE' ? 'Overdue return: ' : 'About your booking of '
+  return `${prefix}${assetName} (#${reservation.id})`.slice(0, MAX_SUBJECT_LENGTH)
+}
+
 function searchFor(tab: Tab, date: string, page: number, userId?: number) {
   return searchReservations({
     status: TAB_STATUS[tab],
@@ -70,6 +80,8 @@ function searchFor(tab: Tab, date: string, page: number, userId?: number) {
 
 export default function ReservationsDeskPage() {
   const [tab, setTab] = useState<Tab>('pickup')
+  // Mirrors the active tab so the counts effect can skip it without re-running on every tab switch.
+  const activeTabRef = useRef<Tab>('pickup')
   const [date, setDate] = useState(todayInBucharest)
   const [pageNumber, setPageNumber] = useState(0)
   const [pageData, setPageData] = useState<PageResponse<Reservation> | null>(null)
@@ -90,6 +102,8 @@ export default function ReservationsDeskPage() {
   const [notice, setNotice] = useState<string | null>(null)
   // The asset whose "Report damage" form is open (Stefania's modal, pre-filled with this asset).
   const [reportAssetId, setReportAssetId] = useState<number | null>(null)
+  // The student whose "Contact" form is open (Liviu's ContactUserModal -> POST /api/v1/admin/notifications/users/{userId}).
+  const [contactTarget, setContactTarget] = useState<ContactTarget | null>(null)
 
   // Students whose pickup code was checked at the desk, by user id (kept until the page is left).
   const [verified, setVerified] = useState<Record<number, VerifiedStudent>>({})
@@ -129,6 +143,8 @@ export default function ReservationsDeskPage() {
         // screen, so early bookings landed on the last page. Fix: ask the backend for ascending order
         // (sortDir=asc, Calin's #172, sent by searchReservations) and show the rows as they come.
         setPageData(response)
+        // Reuse the active tab's total from this response so the counts effect only fetches the other 2 tabs.
+        setCounts((prev) => ({ ...prev, [tab]: response.totalElements }))
         setLoadError(null)
 
         // Asset names come from Liviu's public GET /api/v1/assets/{id} and student names from Stefania's
@@ -202,22 +218,31 @@ export default function ReservationsDeskPage() {
     }
   }, [tab, date, filteredUserId, pageNumber, reloadToken])
 
-  // The numbers on the three tabs: size=1 is enough, we only read totalElements.
+  // The numbers on the other two tabs: size=1 is enough, we only read totalElements.
+  // The active tab's count already comes from the list effect above, saving one request per load/refresh.
   useEffect(() => {
     let ignore = false
-    const tabs: Tab[] = ['pickup', 'out', 'overdue']
+    const otherTabs = ALL_TABS.filter((t) => t !== activeTabRef.current)
     Promise.all(
-      tabs.map((t) =>
+      otherTabs.map((t) =>
         searchReservations({
           status: TAB_STATUS[t],
           userId: filteredUserId,
           date: t === 'pickup' ? date : undefined,
           size: 1,
-        }),
+        }).then((res) => [t, res.totalElements] as const),
       ),
     )
-      .then(([pickup, out, overdue]) => {
-        if (!ignore) setCounts({ pickup: pickup.totalElements, out: out.totalElements, overdue: overdue.totalElements })
+      .then((entries) => {
+        if (!ignore) {
+          setCounts((prev) => {
+            const next = { ...prev }
+            for (const [t, total] of entries) {
+              next[t] = total
+            }
+            return next
+          })
+        }
       })
       .catch(() => {
         // The counts are extra; the list above already shows the error if the backend is down.
@@ -231,8 +256,10 @@ export default function ReservationsDeskPage() {
   // that something really changed: if the effect didn't run, nothing would set loading back to false.
   function changeTab(value: string) {
     if (value === tab) return
+    const nextTab = value as Tab
+    activeTabRef.current = nextTab
     setLoading(true)
-    setTab(value as Tab)
+    setTab(nextTab)
     setPageNumber(0)
     setPageData(null) // don't show the old tab's rows with the new tab's buttons
   }
@@ -326,6 +353,29 @@ export default function ReservationsDeskPage() {
     reload()
   }
 
+  // Larger touch targets (36px vs 30px) on phone cards where admins tap with a thumb.
+  const actionButtonSize = isPhone ? 'sm' : 'xs'
+
+  function studentLabelFor(userId: number): string {
+    return verified[userId]?.fullName ?? users[userId]?.fullName ?? `Student #${userId}`
+  }
+
+  function openContact(reservation: Reservation) {
+    const assetName = assets[reservation.assetId]?.name ?? `Asset #${reservation.assetId}`
+    setContactTarget({
+      userId: reservation.userId,
+      recipientLabel: studentLabelFor(reservation.userId),
+      initialSubject: defaultContactSubject(reservation, assetName),
+    })
+  }
+
+  // Liviu's ContactUserModal calls POST /api/v1/admin/notifications/users/{userId} and closes itself.
+  // Sending a message does not change any booking, so we show a confirmation notice without reloading.
+  function handleContactSent(recipientLabel: string) {
+    setActionError(null)
+    setNotice(`Message sent to ${recipientLabel}.`)
+  }
+
   const columns: Column<Reservation>[] = [
     {
       header: 'Time',
@@ -386,13 +436,25 @@ export default function ReservationsDeskPage() {
     {
       header: 'Action',
       render: (r) => {
+        const assetName = assets[r.assetId]?.name ?? `Asset #${r.assetId}`
+        const studentName = studentLabelFor(r.userId)
+        const contactButton = (
+          <Button
+            size={actionButtonSize}
+            variant="light"
+            aria-label={`Contact ${studentName} about ${assetName}`}
+            onClick={() => openContact(r)}
+          >
+            Contact
+          </Button>
+        )
         const reportButton = (
           <Button
-            size="xs"
+            size={actionButtonSize}
             variant="light"
             color="red"
             // Every row has the same button text, so a screen reader needs the asset to tell them apart.
-            aria-label={`Report damage for ${assets[r.assetId]?.name ?? `asset #${r.assetId}`}`}
+            aria-label={`Report damage for ${assetName}`}
             onClick={() => setReportAssetId(r.assetId)}
           >
             Report damage
@@ -400,15 +462,22 @@ export default function ReservationsDeskPage() {
         )
         if (r.status === 'CONFIRMED') {
           return (
-            <Group gap="xs" justify="flex-end" wrap="nowrap">
+            <Group gap="xs" justify="flex-end" wrap="wrap">
+              {contactButton}
               {reportButton}
               {!verified[r.userId] && (
-                <Button size="xs" variant="default" onClick={() => setVerifyTarget({ kind: 'student', userId: r.userId })}>
+                <Button
+                  size={actionButtonSize}
+                  variant="default"
+                  aria-label={`Verify ${studentName}`}
+                  onClick={() => setVerifyTarget({ kind: 'student', userId: r.userId })}
+                >
                   Verify
                 </Button>
               )}
               <Button
-                size="xs"
+                size={actionButtonSize}
+                aria-label={`Check out ${assetName} for ${studentName}`}
                 loading={busyId === r.id}
                 disabled={busyId !== null && busyId !== r.id}
                 onClick={() => runAction(r, 'checkout')}
@@ -420,11 +489,13 @@ export default function ReservationsDeskPage() {
         }
         if (r.status === 'CHECKED_OUT' || r.status === 'OVERDUE') {
           return (
-            <Group gap="xs" justify="flex-end" wrap="nowrap">
+            <Group gap="xs" justify="flex-end" wrap="wrap">
+              {contactButton}
               {reportButton}
               <Button
-                size="xs"
+                size={actionButtonSize}
                 color="teal"
+                aria-label={`Return ${assetName} from ${studentName}`}
                 loading={busyId === r.id}
                 disabled={busyId !== null && busyId !== r.id}
                 onClick={() => runAction(r, 'return')}
@@ -508,6 +579,7 @@ export default function ReservationsDeskPage() {
 
       <Group justify="space-between" align="flex-end" mb="sm" wrap="wrap">
         <SegmentedControl
+          aria-label="Reservation status filter"
           value={tab}
           onChange={changeTab}
           data={[
@@ -555,15 +627,46 @@ export default function ReservationsDeskPage() {
           onVerified={(student) => handleVerified(student, verifyTarget.kind === 'any')}
         />
       )}
+
+      {contactTarget !== null && (
+        <ContactUserModal
+          userId={contactTarget.userId}
+          recipientLabel={contactTarget.recipientLabel}
+          initialSubject={contactTarget.initialSubject}
+          onClose={() => setContactTarget(null)}
+          onSent={() => handleContactSent(contactTarget.recipientLabel)}
+        />
+      )}
     </>
   )
 }
 
 function StatusBadge({ status }: { status: ReservationStatus }) {
-  if (status === 'CONFIRMED') return <Badge color="blue">To pick up</Badge>
-  if (status === 'CHECKED_OUT') return <Badge color="teal">Out</Badge>
-  if (status === 'OVERDUE') return <Badge color="red">Overdue</Badge>
-  return <Badge color="gray">{status}</Badge>
+  // Keeps status pills untruncated ("TO PICK UP") inside narrow columns, phone cards, or four-button rows.
+  const style = { minWidth: 'max-content' } as const
+  if (status === 'CONFIRMED')
+    return (
+      <Badge color="campus" style={style}>
+        To pick up
+      </Badge>
+    )
+  if (status === 'CHECKED_OUT')
+    return (
+      <Badge color="teal" style={style}>
+        Out
+      </Badge>
+    )
+  if (status === 'OVERDUE')
+    return (
+      <Badge color="red" style={style}>
+        Overdue
+      </Badge>
+    )
+  return (
+    <Badge color="gray" style={style}>
+      {status}
+    </Badge>
+  )
 }
 
 type PhoneListProps = {

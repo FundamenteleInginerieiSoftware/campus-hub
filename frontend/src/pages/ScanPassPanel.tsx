@@ -73,8 +73,10 @@ export function ScanPassPanel({ userId, paused, onScan, onUnavailable }: Props) 
           onError={(error) => onUnavailable(cameraMessage(error, userId === undefined))}
         />
       </div>
+      {/* role="alert": a screen reader announces "not a pickup pass" as soon as it appears,
+          the desk admin doesn't have to look back at the screen after each scan. */}
       {hint && (
-        <Text size="sm" c="red" ta="center">
+        <Text size="sm" c="red" ta="center" role="alert">
           {hint}
         </Text>
       )}
