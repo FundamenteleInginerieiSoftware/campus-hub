@@ -13,9 +13,10 @@ import {
   useMantineColorScheme,
 } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { IconFlask, IconKey, IconLogout, IconMoon, IconSun } from '@tabler/icons-react'
+import { IconFlask, IconKey, IconLogout, IconMoon, IconSettings, IconSun } from '@tabler/icons-react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth.ts'
+import AccountSettingsModal from '../components/AccountSettingsModal.tsx'
 import ChangePasswordModal from '../components/ChangePasswordModal.tsx'
 import LiveToasts from '../live/LiveToasts.tsx'
 import { menuFor, titleFor } from './navigation.ts'
@@ -36,6 +37,7 @@ export default function AppLayout() {
   const location = useLocation()
   const [menuOpen, { toggle: toggleMenu, close: closeMenu }] = useDisclosure(false)
   const [passwordOpen, { open: openPassword, close: closePassword }] = useDisclosure(false)
+  const [settingsOpen, { open: openSettings, close: closeSettings }] = useDisclosure(false)
   const { setColorScheme } = useMantineColorScheme()
   const colorScheme = useComputedColorScheme('light')
 
@@ -109,8 +111,10 @@ export default function AppLayout() {
         </AppShell.Section>
 
         <AppShell.Section>
+          {/* Matei's review of #427: with three buttons the card left ~25px for the name and the role ran into the
+              icons. The buttons now sit in one tight group and both texts are cut with "..." when they don't fit. */}
           <Group
-            gap="sm"
+            gap="xs"
             p="xs"
             wrap="nowrap"
             style={{ border: '1px solid var(--mantine-color-default-border)', borderRadius: 'var(--mantine-radius-md)' }}
@@ -122,20 +126,27 @@ export default function AppLayout() {
               <Text size="sm" fw={600} truncate>
                 {user.fullName}
               </Text>
-              <Text size="xs" c="dimmed">
+              <Text size="xs" c="dimmed" truncate>
                 {user.role === 'ADMIN' ? 'Administrator' : 'Student'}
               </Text>
             </div>
-            <Tooltip label="Change password">
-              <ActionIcon variant="subtle" color="gray" onClick={openPassword} aria-label="Change password">
-                <IconKey size={16} />
-              </ActionIcon>
-            </Tooltip>
-            <Tooltip label="Log out">
-              <ActionIcon variant="subtle" color="gray" onClick={logout} aria-label="Log out">
-                <IconLogout size={16} />
-              </ActionIcon>
-            </Tooltip>
+            <Group gap={0} wrap="nowrap">
+              <Tooltip label="Account settings">
+                <ActionIcon size="sm" variant="subtle" color="gray" onClick={openSettings} aria-label="Account settings">
+                  <IconSettings size={16} />
+                </ActionIcon>
+              </Tooltip>
+              <Tooltip label="Change password">
+                <ActionIcon size="sm" variant="subtle" color="gray" onClick={openPassword} aria-label="Change password">
+                  <IconKey size={16} />
+                </ActionIcon>
+              </Tooltip>
+              <Tooltip label="Log out">
+                <ActionIcon size="sm" variant="subtle" color="gray" onClick={logout} aria-label="Log out">
+                  <IconLogout size={16} />
+                </ActionIcon>
+              </Tooltip>
+            </Group>
           </Group>
         </AppShell.Section>
       </AppShell.Navbar>
@@ -149,6 +160,7 @@ export default function AppLayout() {
 
       {/* Mounted only while open, so the fields are empty every time it opens (#380). */}
       {passwordOpen && <ChangePasswordModal onClose={closePassword} />}
+      {settingsOpen && <AccountSettingsModal onClose={closeSettings} />}
     </AppShell>
   )
 }

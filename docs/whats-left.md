@@ -115,6 +115,7 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 | W9 | ~~#392 query string lost on the login redirect~~ (✅ #421, `RequireAuth` keeps `pathname + search`) | – |
 | W9 | ~~Frontend for Matei's #422 (old tokens rejected after a password change)~~ (✅ #425, `changePassword` saves the new token, 204 still accepted; `apiFetch` clears only the token it sent) | – |
 | W9 | ~~#393 missing error texts~~ (✅ #428, 17 codes added; every backend `code` and every code in the api-contract table now has a text) | – |
+| W9 | ~~"E-mail notifications" switch for Matei's #416~~ (✅ #427, gear button → `AccountSettingsModal`, Closes #408) | – |
 | W9 | ~~#430 "Forgot password?" link on Login + `/forgot-password`, `/reset-password` routes for Matei's pages~~ (✅ #440, public routes, `INVALID_RESET_TOKEN` text) | – |
 | W9 | Full flow locally and on AWS · responsive layout · give Matei the prod build command and output folder | Matei's deploy |
 | W10–W12 | Coverage ≥ 70% (`incident.service`, user admin) · **manual E2E checklist** · final use case + incident state diagrams · **Observer doc** · **user manual** with screenshots · **demo script** + 2 rehearsals + video backup (you lead the demo) | – |
