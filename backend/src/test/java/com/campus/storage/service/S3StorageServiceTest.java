@@ -86,6 +86,16 @@ class S3StorageServiceTest {
                 .isEqualTo("PHOTO_NOT_FOUND");
     }
 
+    @Test
+    void loadRefusesATraversalKeyWithoutCallingS3() {
+        assertThatThrownBy(() -> storage.load("../other-bucket/secret.png"))
+                .as("invalid/traversal key must be rejected before calling S3; see S3StorageService.load")
+                .isInstanceOf(NotFoundException.class)
+                .extracting("code")
+                .isEqualTo("PHOTO_NOT_FOUND");
+        verifyNoInteractions(s3);
+    }
+
     // #148: without s3:ListBucket, S3 answers 403 instead of 404 for a missing key. That is a setup
     // error on our side, not a missing photo, so it stays an error and the log names the fix.
     @Test
@@ -96,6 +106,20 @@ class S3StorageServiceTest {
 
         assertThatThrownBy(() -> storage.load(KEY)).isSameAs(denied);
         assertThat(output).contains("s3:ListBucket");
+    }
+
+    @Test
+    void loadNon403S3ExceptionIsRethrownWithoutListBucketHint(CapturedOutput output) {
+        S3Exception serverError = (S3Exception)
+                S3Exception.builder().statusCode(500).message("Internal Error").build();
+        when(s3.getObjectAsBytes(any(GetObjectRequest.class))).thenThrow(serverError);
+
+        assertThatThrownBy(() -> storage.load(KEY))
+                .as("non-403 S3 failures must be rethrown as-is; see S3StorageService.load")
+                .isSameAs(serverError);
+        assertThat(output)
+                .as("non-403 S3 failures must not log the s3:ListBucket hint; see S3StorageService.load")
+                .doesNotContain("s3:ListBucket");
     }
 
     @Test

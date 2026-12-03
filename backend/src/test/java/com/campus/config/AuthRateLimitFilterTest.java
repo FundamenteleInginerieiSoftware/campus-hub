@@ -317,12 +317,37 @@ class AuthRateLimitFilterTest {
         assertThat(AuthRateLimitFilter.networkOf("not-an-ip"))
                 .as("junk never becomes its own entry; see AuthRateLimitFilter.networkOf")
                 .isEqualTo("invalid");
+        assertThat(AuthRateLimitFilter.networkOf(null))
+                .as("null remote address maps to 'invalid' instead of throwing NPE; see AuthRateLimitFilter.networkOf")
+                .isEqualTo("invalid");
+    }
+
+    @Test
+    void behindCloudFrontMissingForwardedForFallsBackToRemoteAddrAndNullRemoteAddrIsInvalid() {
+        limits.setTrustForwardedFor(true);
+        MockHttpServletRequest missingHeader = post("/api/v1/auth/login", "130.176.0.4");
+        MockHttpServletRequest blankHeader = post("/api/v1/auth/login", "130.176.0.4");
+        blankHeader.addHeader("X-Forwarded-For", "   ");
+        MockHttpServletRequest nullRemoteAddr = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        nullRemoteAddr.setRemoteAddr(null);
+
+        assertThat(filter.clientOf(missingHeader))
+                .as("missing X-Forwarded-For falls back to remoteAddr; see AuthRateLimitFilter.clientOf")
+                .isEqualTo("130.176.0.4");
+        assertThat(filter.clientOf(blankHeader))
+                .as("blank X-Forwarded-For entry resolves to 'invalid'; see AuthRateLimitFilter.networkOf")
+                .isEqualTo("invalid");
+        assertThat(filter.clientOf(nullRemoteAddr))
+                .as("null remoteAddr resolves to 'invalid'; see AuthRateLimitFilter.networkOf")
+                .isEqualTo("invalid");
     }
 
     // Forgot password (#430): a 204 still counts (unlike a login that worked), because it may have
     // sent an e-mail; a reset counts whatever it answers.
     @Test
     void forgotAndResetPasswordCountEveryAttemptEvenA204() throws Exception {
+        // Distinct from forgot/reset (1) so misrouting forgot-password to the login bucket fails this test.
+        limits.setMaxLoginAttempts(5);
         limits.setMaxForgotPasswordRequests(1);
         limits.setMaxResetPasswordAttempts(1);
         chainStatus = 204;
@@ -336,6 +361,10 @@ class AuthRateLimitFilterTest {
                 .as(
                         "2nd forgot-password with max 1 must get 429 even though the 1st answered 204; see AuthRateLimitFilter.doFilterInternal (everyAttemptCounts)")
                 .isEqualTo(429);
+        assertThat(secondForgot.getHeader("Retry-After"))
+                .as(
+                        "forgot-password uses the 15-minute passwordResetWindow (900 s), not login's 60 s; see AuthRateLimitFilter.endpointOf")
+                .isEqualTo("900");
         assertThat(secondReset.getStatus())
                 .as(
                         "reset-password has its own count: its 1st passes, its 2nd gets 429; see AuthRateLimiter.tryPasswordReset")

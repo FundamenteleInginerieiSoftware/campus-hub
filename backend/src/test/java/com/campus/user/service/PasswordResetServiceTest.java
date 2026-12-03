@@ -216,8 +216,11 @@ class PasswordResetServiceTest {
     @Test
     void eventNeverPrintsTheToken() {
         assertThat(new PasswordResetLinkRequested("a@campus.test", TOKEN).toString())
-                .as("the event may end up in a log line; see PasswordResetLinkRequested.toString")
-                .doesNotContain(TOKEN);
+                .as(
+                        "the event may end up in a log line: show email and <hidden>, never the token; see PasswordResetLinkRequested.toString")
+                .doesNotContain(TOKEN)
+                .contains("a@campus.test")
+                .contains("<hidden>");
     }
 
     // ---- reset password -------------------------------------------------------------------------
@@ -331,6 +334,19 @@ class PasswordResetServiceTest {
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.empty());
 
         assertInvalidToken(() -> service.resetPassword(new ResetPasswordRequest(TOKEN, "newpass123")));
+    }
+
+    @Test
+    void tokenRowGoneAfterUserLockIsRefused() {
+        String hash = PasswordResetService.sha256Hex(TOKEN);
+        when(tokenRepository.findUsableUserIdByTokenHash(hash, now)).thenReturn(Optional.of(USER_ID));
+        when(passwordEncoder.encode("newpass123")).thenReturn("{bcrypt}new");
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user()));
+        when(tokenRepository.findByTokenHashForUpdate(hash)).thenReturn(Optional.empty());
+
+        assertInvalidToken(() -> service.resetPassword(new ResetPasswordRequest(TOKEN, "newpass123")));
+        verify(tokenRepository, never()).markUnusedAsUsed(anyLong(), any());
+        verifyNoInteractions(auditService);
     }
 
     // ---- helpers --------------------------------------------------------------------------------

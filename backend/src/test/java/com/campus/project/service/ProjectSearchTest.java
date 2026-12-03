@@ -56,6 +56,8 @@ class ProjectSearchTest {
         "termometre, termometru",
         "termometrul, termometru",
         "senzori, senzor",
+        "senzorii, senzorul",
+        "semnalele, semnalul",
         "multimetre, multimetru",
         "motors, motor",
         "batteries, battery"
