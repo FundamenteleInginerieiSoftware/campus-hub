@@ -1,0 +1,28 @@
+stateDiagram-v2
+    %% Incident report states (IncidentReport.IncidentStatus). Source: IncidentReport + IncidentService on main.
+    %% Every transition writes an audit row (INCIDENT_REPORTED, INCIDENT_REPAIR_STARTED, INCIDENT_RESOLVED, INCIDENT_REJECTED).
+
+    [*] --> OPEN: Student or admin reports (POST /incidents). Asset must exist and not be RETIRED. Student max 3 OPEN reports. Linked to the reporter's current check-out (issue 394)
+
+    state OPEN {
+        [*] --> HighOrCritical
+        [*] --> LowOrMedium
+        HighOrCritical: HIGH / CRITICAL - asset UNDER_MAINTENANCE at once + AssetDamagedEvent after commit (reassignment engine moves future bookings)
+        LowOrMedium: LOW / MEDIUM - asset stays in use until an admin starts the repair
+    }
+
+    OPEN --> IN_REPAIR: Admin starts repair (POST /admin/incidents/{id}/start-repair). LOW/MEDIUM on an AVAILABLE asset - asset UNDER_MAINTENANCE + AssetDamagedEvent now
+    OPEN --> RESOLVED: Admin resolves with a note
+    OPEN --> REJECTED: Admin rejects (not a real problem)
+    IN_REPAIR --> RESOLVED: Admin resolves with a note (POST /admin/incidents/{id}/resolve)
+    IN_REPAIR --> REJECTED: Admin rejects (POST /admin/incidents/{id}/reject)
+
+    RESOLVED --> [*]: Asset AVAILABLE again if no other incident keeps it out of use (a RETIRED asset stays RETIRED). Reporter notified after commit (issue 395), unless the admin closed their own report
+    REJECTED --> [*]: Same asset release and reporter notification as RESOLVED
+
+    note right of IN_REPAIR
+        Photo can be added or replaced only while OPEN or IN_REPAIR.
+        Repeating the same action (start, resolve or reject twice) returns the incident unchanged;
+        any other move out of RESOLVED/REJECTED gives 409 INVALID_INCIDENT_STATUS_TRANSITION.
+        The asset is released only if this incident kept it out of use (an OPEN LOW/MEDIUM never did).
+    end note
