@@ -260,7 +260,7 @@ function IncidentDetails({ id }: { id: string | undefined }) {
         <Grid.Col span={{ base: 12, md: 7 }}>
           <Stack gap="md">
             <Paper withBorder p="md" bg="var(--app-surface)">
-              <Title order={4} mb="xs">
+              <Title order={2} size="h4" mb="xs">
                 What is wrong
               </Title>
               {/* pre-wrap keeps the line breaks the reporter typed */}
@@ -268,7 +268,7 @@ function IncidentDetails({ id }: { id: string | undefined }) {
             </Paper>
 
             <Paper withBorder p="md" bg="var(--app-surface)">
-              <Title order={4} mb="sm">
+              <Title order={2} size="h4" mb="sm">
                 Details
               </Title>
               <Stack gap="xs">
@@ -317,7 +317,7 @@ function IncidentDetails({ id }: { id: string | undefined }) {
         <Grid.Col span={{ base: 12, md: 5 }}>
           <Stack gap="md">
             <Paper withBorder p="md" bg="var(--app-surface)">
-              <Title order={4} mb="sm">
+              <Title order={2} size="h4" mb="sm">
                 History
               </Title>
               <Timeline active={closed ? 2 : incident.status === 'IN_REPAIR' ? 1 : 0} bulletSize={24} lineWidth={2}>
@@ -461,7 +461,7 @@ function PhotoPanel({
 
   return (
     <Paper withBorder p="md" bg="var(--app-surface)">
-      <Title order={4} mb="sm">
+      <Title order={2} size="h4" mb="sm">
         Photo
       </Title>
       {hasPhoto ? (

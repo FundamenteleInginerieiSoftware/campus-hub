@@ -94,7 +94,8 @@ export default function AccountPage() {
           </Avatar>
           <div style={{ minWidth: 0 }}>
             <Group gap="sm" wrap="wrap">
-              <Title order={2} style={{ overflowWrap: 'anywhere' }}>
+              {/* The page has no PageHeader: the user's name is its <h1> (#467 item 8). */}
+              <Title order={1} size="h2" tabIndex={-1} style={{ overflowWrap: 'anywhere', outline: 'none' }}>
                 {user.fullName}
               </Title>
               <Badge variant="light" color={user.role === 'ADMIN' ? 'grape' : 'blue'}>
@@ -124,7 +125,7 @@ export default function AccountPage() {
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg" style={{ alignItems: 'start' }}>
         <Stack gap="lg">
           <Card withBorder padding="lg">
-            <Title order={4}>Profile</Title>
+            <Title order={2} size="h4">Profile</Title>
             <Text size="sm" c="dimmed" mb="md">
               The name teammates and the desk see on your bookings and reports.
             </Text>
@@ -165,7 +166,7 @@ export default function AccountPage() {
           </Card>
 
           <Card withBorder padding="lg">
-            <Title order={4} mb="md">
+            <Title order={2} size="h4" mb="md">
               Notifications
             </Title>
             <EmailNotificationsSwitch />
@@ -173,7 +174,7 @@ export default function AccountPage() {
         </Stack>
 
         <Card withBorder padding="lg">
-          <Title order={4}>Security</Title>
+          <Title order={2} size="h4">Security</Title>
           <Text size="sm" c="dimmed" mb="md">
             After a change, every other device has to log in again with the new password.
           </Text>

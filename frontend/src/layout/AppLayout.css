@@ -1,0 +1,15 @@
+/* #467 item 10: hidden above the screen until a keyboard user tabs to it. */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -60px;
+  z-index: 1000;
+  padding: 8px 12px;
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-text);
+  border: 2px solid var(--mantine-color-campus-6);
+  border-radius: var(--mantine-radius-md);
+}
+.skip-link:focus {
+  top: 8px;
+}

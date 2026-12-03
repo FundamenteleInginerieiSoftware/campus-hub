@@ -12,7 +12,7 @@ import {
   useMantineColorScheme,
 } from '@mantine/core'
 import { IconFlask, IconMoon, IconSun } from '@tabler/icons-react'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 
 type Props = {
   title: string
@@ -25,6 +25,11 @@ type Props = {
 export default function AuthLayout({ title, subtitle, children }: Props) {
   const { setColorScheme } = useMantineColorScheme()
   const colorScheme = useComputedColorScheme('light')
+
+  // #467 item 10, same idea as AppLayout: the browser tab says which page this is.
+  useEffect(() => {
+    document.title = `${title} · Campus Hub`
+  }, [title])
 
   return (
     <SimpleGrid cols={{ base: 1, md: 2 }} spacing={0} mih="100vh" pos="relative">
@@ -44,9 +49,10 @@ export default function AuthLayout({ title, subtitle, children }: Props) {
           {colorScheme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
         </ActionIcon>
       </Tooltip>
-      {/* px 40, py 16 (was 40 all round): with the dev accounts the column was taller than a laptop screen,
+      {/* #467 item 9: the form column is the page's <main> landmark (the login pages have no AppShell).
+          px 40, py 16 (was 40 all round): with the dev accounts the column was taller than a laptop screen,
           so the page scrolled and the form no longer looked centred. */}
-      <Stack justify="center" px={40} py={16} maw={440} w="100%" mx="auto">
+      <Stack component="main" justify="center" px={40} py={16} maw={440} w="100%" mx="auto">
         <Group gap="xs" mb="sm">
           <ThemeIcon size={28} radius="md">
             <IconFlask size={16} />
@@ -61,7 +67,9 @@ export default function AuthLayout({ title, subtitle, children }: Props) {
           </div>
         </Group>
 
-        <Title order={2}>{title}</Title>
+        <Title order={1} size="h2">
+          {title}
+        </Title>
         <Text c="dimmed" mb="sm">
           {subtitle}
         </Text>
