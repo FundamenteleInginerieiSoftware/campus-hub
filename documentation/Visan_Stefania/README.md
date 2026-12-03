@@ -45,6 +45,7 @@ Every document has two parts:
 | 23 | [`23-keep-tab-logged-in-after-password-change.md`](./23-keep-tab-logged-in-after-password-change.md) | Staying logged in after a password change | #425 (Refs #422) | saving the token from the 200 answer, still working with 204, why `apiFetch` only clears the token it sent |
 | 24 | [`24-email-notifications-switch.md`](./24-email-notifications-switch.md) | E-mail notifications switch | #427 (Closes #408) | gear button, switch saved at once and put back on error, why no Save button, what local testing can and can't show |
 | 25 | [`25-missing-error-texts.md`](./25-missing-error-texts.md) | The last missing error texts | #428 (Closes #393) | how the missing codes were found (backend scan + contract table), 17 texts, why some say "reload the page" |
+| 26 | [`26-forgot-password-link.md`](./26-forgot-password-link.md) | "Forgot password?" on Login | #440 (Refs #430) | two public routes outside `RequireAuth`, why the `?token=` link must not bounce to Login, `INVALID_RESET_TOKEN` text |
 
 ---
 
