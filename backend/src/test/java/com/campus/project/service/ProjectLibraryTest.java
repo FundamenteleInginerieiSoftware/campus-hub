@@ -12,6 +12,8 @@ import com.campus.project.domain.LocalizedText;
 import com.campus.project.domain.Project;
 import com.campus.project.domain.ProjectComponent;
 import com.campus.project.domain.ProjectStep;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -273,9 +275,11 @@ class ProjectLibraryTest {
                         new Project("bad", Difficulty.BEGINNER, 1, ok, ok, kw, comps, null, steps, mistakes),
                         "f.json",
                         new HashSet<>()))
-                .as("null bringYourself list must fail validation; see ProjectLibrary.validateLocalizedList")
+                .as(
+                        "null bringYourself list must fail with 'must not be null'; see ProjectLibrary.validateLocalizedList")
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("bringYourself");
+                .hasMessageContaining("bringYourself")
+                .hasMessageContaining("must not be null");
 
         assertThatThrownBy(() -> ProjectLibrary.validate(
                         new Project(
@@ -335,9 +339,262 @@ class ProjectLibraryTest {
                         new Project("bad", Difficulty.BEGINNER, 1, ok, ok, kw, comps, List.of(), steps, List.of()),
                         "f.json",
                         new HashSet<>()))
-                .as("empty mistakes list must fail validation; see ProjectLibrary.validateLocalizedList")
+                .as("empty mistakes list must fail with 'must not be empty'; see ProjectLibrary.validateLocalizedList")
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("mistakes");
+                .hasMessageContaining("mistakes")
+                .hasMessageContaining("must not be empty");
+    }
+
+    @Test
+    void sortsLoadedProjectsBySlugEvenWhenFilenamesAreOutOfOrder() {
+        ProjectLibrary library = new ProjectLibrary(MAPPER, "classpath:projects-valid/unsorted-filenames/*.json");
+
+        assertThat(library.all())
+                .as("loaded projects must be sorted by slug, not just by filename; see ProjectLibrary.<init>")
+                .extracting(Project::slug)
+                .containsExactly("alpha-project", "zeta-project");
+    }
+
+    @Test
+    void rejectsNullRootJson() {
+        assertThatThrownBy(() -> new ProjectLibrary(MAPPER, "classpath:projects-invalid/null-root/*.json"))
+                .as("JSON literal null at root must fail startup; see ProjectLibrary.readProject")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("null.json")
+                .hasMessageContaining("must be a JSON object");
+    }
+
+    @Test
+    void validatesNullAndBlankStructuralBranchesAndKeywordsAll() {
+        LocalizedText ok = new LocalizedText("Ro", "En");
+        Keywords kw = new Keywords(List.of("ro"), List.of("en"));
+        List<ProjectComponent> comps = List.of(new ProjectComponent("M1", 1, ok));
+        List<ProjectStep> steps = List.of(new ProjectStep(ok, ok));
+        List<LocalizedText> mistakes = List.of(ok);
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project(null, Difficulty.BEGINNER, 1, ok, ok, kw, comps, List.of(), steps, mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null slug must fail validation; see ProjectLibrary.validate")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("slug")
+                .hasMessageContaining("must not be blank");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project("   ", Difficulty.BEGINNER, 1, ok, ok, kw, comps, List.of(), steps, mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("blank slug must fail validation; see ProjectLibrary.validate")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("slug")
+                .hasMessageContaining("must not be blank");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project("ok", Difficulty.BEGINNER, 1, null, ok, kw, comps, List.of(), steps, mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null LocalizedText must fail validation; see ProjectLibrary.requireLocalizedText")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("title")
+                .hasMessageContaining("is required");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project(
+                                "ok",
+                                Difficulty.BEGINNER,
+                                1,
+                                new LocalizedText(null, "En"),
+                                ok,
+                                kw,
+                                comps,
+                                List.of(),
+                                steps,
+                                mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null ro translation must fail validation; see ProjectLibrary.requireLocalizedText")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("title.ro");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project(
+                                "ok",
+                                Difficulty.BEGINNER,
+                                1,
+                                new LocalizedText("Ro", null),
+                                ok,
+                                kw,
+                                comps,
+                                List.of(),
+                                steps,
+                                mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null en translation must fail validation; see ProjectLibrary.requireLocalizedText")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("title.en");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project("ok", Difficulty.BEGINNER, 1, ok, ok, null, comps, List.of(), steps, mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null keywords object must fail validation; see ProjectLibrary.validate")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("keywords");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project(
+                                "ok",
+                                Difficulty.BEGINNER,
+                                1,
+                                ok,
+                                ok,
+                                new Keywords(null, List.of("en")),
+                                comps,
+                                List.of(),
+                                steps,
+                                mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null keywords.ro list must fail validation; see ProjectLibrary.requireKeywords")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("keywords.ro");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project(
+                                "ok",
+                                Difficulty.BEGINNER,
+                                1,
+                                ok,
+                                ok,
+                                new Keywords(Arrays.asList((String) null), List.of("en")),
+                                comps,
+                                List.of(),
+                                steps,
+                                mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null keyword entry must fail validation; see ProjectLibrary.requireKeywords")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("keywords.ro[0]");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project("ok", Difficulty.BEGINNER, 1, ok, ok, kw, null, List.of(), steps, mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null components list must fail validation; see ProjectLibrary.validateComponents")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("components");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project("ok", Difficulty.BEGINNER, 1, ok, ok, kw, List.of(), List.of(), steps, mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("empty components list must fail validation; see ProjectLibrary.validateComponents")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("components");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project(
+                                "ok",
+                                Difficulty.BEGINNER,
+                                1,
+                                ok,
+                                ok,
+                                kw,
+                                Collections.singletonList(null),
+                                List.of(),
+                                steps,
+                                mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null component entry must fail validation; see ProjectLibrary.validateComponents")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("components[0]")
+                .hasMessageContaining("must not be null");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project(
+                                "ok",
+                                Difficulty.BEGINNER,
+                                1,
+                                ok,
+                                ok,
+                                kw,
+                                List.of(new ProjectComponent("  ", 1, ok)),
+                                List.of(),
+                                steps,
+                                mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("blank component model must fail validation; see ProjectLibrary.validateComponents")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("components[0].model");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project(
+                                "ok",
+                                Difficulty.BEGINNER,
+                                1,
+                                ok,
+                                ok,
+                                kw,
+                                List.of(new ProjectComponent(null, 1, ok)),
+                                List.of(),
+                                steps,
+                                mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null component model must fail validation; see ProjectLibrary.validateComponents")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("components[0].model");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project("ok", Difficulty.BEGINNER, 1, ok, ok, kw, comps, List.of(), null, mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null steps list must fail validation; see ProjectLibrary.validateSteps")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("steps");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project(
+                                "ok",
+                                Difficulty.BEGINNER,
+                                1,
+                                ok,
+                                ok,
+                                kw,
+                                comps,
+                                List.of(),
+                                Collections.singletonList(null),
+                                mistakes),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null step entry must fail validation; see ProjectLibrary.validateSteps")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("steps[0]")
+                .hasMessageContaining("must not be null");
+
+        assertThatThrownBy(() -> ProjectLibrary.validate(
+                        new Project("ok", Difficulty.BEGINNER, 1, ok, ok, kw, comps, List.of(), steps, null),
+                        "f.json",
+                        new HashSet<>()))
+                .as("null mistakes list must fail with 'must not be empty'; see ProjectLibrary.validateLocalizedList")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("mistakes")
+                .hasMessageContaining("must not be empty");
+
+        assertThat(new Keywords(null, List.of("en")).all())
+                .as("Keywords.all skips null ro list; see Keywords.all")
+                .containsExactly("en");
+        assertThat(new Keywords(List.of("ro"), null).all())
+                .as("Keywords.all skips null en list; see Keywords.all")
+                .containsExactly("ro");
+        assertThat(new Keywords(null, null).all())
+                .as("Keywords.all returns empty list when both ro and en are null; see Keywords.all")
+                .isEmpty();
     }
 
     @Test

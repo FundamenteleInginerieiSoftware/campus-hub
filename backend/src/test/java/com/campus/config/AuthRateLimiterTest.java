@@ -213,6 +213,16 @@ class AuthRateLimiterTest {
     }
 
     @Test
+    void passwordCheckSucceededIsANoOpWhenNoFailedEntryExists() {
+        limiter.passwordCheckSucceeded("login", "198.51.100.99", clock.instant());
+
+        assertThat(limiter.tryPasswordCheck("login", "198.51.100.99").waitSeconds())
+                .as(
+                        "calling passwordCheckSucceeded for an untracked or evicted client must not throw or block future attempts; see AuthRateLimiter.passwordCheckSucceeded")
+                .isZero();
+    }
+
+    @Test
     void whenFullTheQuietestClientIsForgottenAndTheNewcomerIsAllowed() {
         limits.setMaxTrackedClients(4); // each login client uses two entries: "login" and "login-all"
         for (int i = 0; i < 3; i++) {
