@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-03
-**Branch / PR:** `feat/frontend-desk-contact` (Refs #432)
+**Branch / PR:** `feat/frontend-desk-contact` (#455, Refs #432)
 **See also:** `documentation/Necula_Matei/26-reservations-desk-page.md`, `documentation/Necula_Matei/77-desk-report-damage-button.md`, `documentation/Necula_Matei/83-decision-forgot-password-account-contact.md`, `docs/api-contract.md` (admin contact), `docs/whats-left.md` section 4
 
 ---
