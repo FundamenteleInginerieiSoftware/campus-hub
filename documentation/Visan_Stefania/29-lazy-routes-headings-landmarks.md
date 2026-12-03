@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-12-04
 **Files:** `frontend/src/App.tsx`, `frontend/src/components/PageLoader.tsx` (new), `frontend/src/layout/AppLayout.tsx`, `frontend/src/layout/AppLayout.css` (new), `frontend/src/components/PageHeader.tsx`, `frontend/src/components/AuthLayout.tsx`, `frontend/src/pages/NotFoundPage.tsx`, `frontend/src/pages/AccountPage.tsx`, `frontend/src/pages/IncidentDetailsPage.tsx`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** #TBD (Refs #467, items 7–11)
+**PR:** #474 (Refs #467, items 7–11)
 
 ---
 
