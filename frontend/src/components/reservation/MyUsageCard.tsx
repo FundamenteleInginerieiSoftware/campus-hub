@@ -42,7 +42,7 @@ export default function MyUsageCard({ summary }: Props) {
 
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
         <Group gap="sm" wrap="nowrap">
-          <ThemeIcon size={34} radius="md" variant="light" color="blue">
+          <ThemeIcon size={34} radius="md" variant="light" color="campus">
             <IconCalendarStats size={18} />
           </ThemeIcon>
           <div>

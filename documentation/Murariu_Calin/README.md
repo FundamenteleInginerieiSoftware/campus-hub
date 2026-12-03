@@ -93,6 +93,7 @@ Each document is structured in two parts:
 | 74 | [`74-my-usage-summary.md`](./74-my-usage-summary.md) | Student "My Usage" Summary (#410) | Extended `GET /api/v1/reservations/me/summary` with monthly bookings, used minutes, no-shows, and top asset + `MyUsageCard` on `MyReservationsPage` |
 | 75 | [`75-clearer-reassignment-notification-texts.md`](./75-clearer-reassignment-notification-texts.md) | Clearer Move & Cancel Notification Texts (#399) | Named slot day/time, original & substitute asset names, and strategy label across `ReassignmentService` and preventive cascade notifications |
 | 76 | [`76-reservation-and-waitlist-defense-walkthrough.md`](./76-reservation-and-waitlist-defense-walkthrough.md) | Defense Walkthrough: `ReservationService` & `WaitlistService` (#401) | One-page walkthrough of booking/extension/cancel/waitlist flows, global lock DAG, `RETRY_FOR_EARLIER_HEAD`, and why preventive cascade bypasses `reassignment_log` |
+| 78 | [`78-calendar-accessibility-and-mobile-reflow.md`](./78-calendar-accessibility-and-mobile-reflow.md) | Calendar Keyboard Accessibility & Mobile Reflow (#457) | Native `<UnstyledButton>` day/slot controls, mobile scroll container, `useReducedMotion()`, ARIA/Tooltip/heading fixes, duplicate header guard |
 
 
 

@@ -604,20 +604,22 @@ export default function MyReservationsPage() {
                     : 'Pre-fill this equipment at the same weekday and time next week'
                 }
               >
-                <Button
-                  size="xs"
-                  variant="light"
-                  color="campus"
-                  disabled={cachedAsset.status === 'UNDER_MAINTENANCE'}
-                  aria-label={`Book ${cachedAsset.name} again`}
-                  leftSection={<IconRepeat size={14} />}
-                  onClick={() => {
-                    const slot = computeBookAgainSlot(r.startTime, r.endTime, now)
-                    setRebookingTarget({ asset: cachedAsset, ...slot })
-                  }}
-                >
-                  Book again
-                </Button>
+                <span style={{ display: 'inline-block' }}>
+                  <Button
+                    size="xs"
+                    variant="light"
+                    color="campus"
+                    disabled={cachedAsset.status === 'UNDER_MAINTENANCE'}
+                    aria-label={`Book ${cachedAsset.name} again`}
+                    leftSection={<IconRepeat size={14} />}
+                    onClick={() => {
+                      const slot = computeBookAgainSlot(r.startTime, r.endTime, now)
+                      setRebookingTarget({ asset: cachedAsset, ...slot })
+                    }}
+                  >
+                    Book again
+                  </Button>
+                </span>
               </Tooltip>
             )}
 
@@ -885,6 +887,7 @@ export default function MyReservationsPage() {
       {/* Filter Tabs & Table */}
       <Group justify="space-between" mb="sm">
         <SegmentedControl
+          aria-label="Filter reservations"
           value={filterTab}
           onChange={handleTabChange}
           data={[
