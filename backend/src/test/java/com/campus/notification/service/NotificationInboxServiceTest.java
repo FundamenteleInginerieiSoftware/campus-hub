@@ -121,6 +121,15 @@ class NotificationInboxServiceTest {
         assertThat(n.getReadAt())
                 .as("marking unread notification must set readAt to now; see Notification.markRead")
                 .isEqualTo(EXPECTED_NOW);
+
+        Clock laterClock = Clock.fixed(FIXED_INSTANT.plusSeconds(3600), CAMPUS_ZONE);
+        NotificationInboxService laterService =
+                new NotificationInboxService(notificationRepository, currentUser, laterClock);
+        laterService.markMyNotificationRead(100L);
+
+        assertThat(n.getReadAt())
+                .as("re-marking an already-read notification must keep the original readAt; see Notification.markRead")
+                .isEqualTo(EXPECTED_NOW);
     }
 
     @Test

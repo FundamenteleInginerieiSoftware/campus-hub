@@ -194,6 +194,7 @@ The frontend shows a message per `code` (fall back to `detail`). Never put stack
 | `USER_NOT_FOUND` | 404 | Stefania |
 | `CANNOT_MODIFY_SELF` | 409 | Stefania |
 | `LAST_ADMIN_REQUIRED` | 409 | Stefania |
+| `NOTIFICATION_NOT_FOUND` | 404 | Liviu (missing or another user's saved notification, #411) |
 
 ### Catalog (Liviu)
 

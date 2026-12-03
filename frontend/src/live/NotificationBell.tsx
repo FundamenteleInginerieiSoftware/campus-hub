@@ -59,22 +59,34 @@ export default function NotificationBell() {
   const [error, setError] = useState<unknown>(null)
 
   const openedRef = useRef(opened)
+  const requestSeqRef = useRef(0)
+  const markingIdsRef = useRef(new Set<number>())
   useEffect(() => {
     openedRef.current = opened
   }, [opened])
 
   const loadPage = useCallback(async (targetPage: number, append: boolean) => {
+    const seq = ++requestSeqRef.current
     setLoading(true)
     setError(null)
     try {
       const data = await getMyNotifications(targetPage, PAGE_SIZE)
-      setItems((prev) => (append ? [...prev, ...data.content] : data.content))
+      if (seq !== requestSeqRef.current) return
+      setItems((prev) => {
+        if (!append) return data.content
+        const seen = new Set(prev.map((n) => n.id))
+        return [...prev, ...data.content.filter((n) => !seen.has(n.id))]
+      })
       setPage(data.page)
       setTotalPages(data.totalPages)
     } catch (err) {
-      setError(err)
+      if (seq === requestSeqRef.current) {
+        setError(err)
+      }
     } finally {
-      setLoading(false)
+      if (seq === requestSeqRef.current) {
+        setLoading(false)
+      }
     }
   }, [])
 
@@ -108,6 +120,11 @@ export default function NotificationBell() {
     setOpened(next)
     if (next) {
       void loadPage(0, false)
+      getUnreadNotificationCount()
+        .then((res) => setUnreadCount(res.unreadCount))
+        .catch(() => {
+          // Keep current badge count if refresh fails transiently.
+        })
     }
   }
 
@@ -127,14 +144,18 @@ export default function NotificationBell() {
   }
 
   const handleMarkOneRead = async (item: SavedNotification) => {
-    if (item.readAt) return
+    if (item.readAt || markingIdsRef.current.has(item.id)) return
+    markingIdsRef.current.add(item.id)
+    setError(null)
     try {
       await markNotificationRead(item.id)
       const nowIso = nowIsoStamp()
       setItems((prev) => prev.map((n) => (n.id === item.id ? { ...n, readAt: nowIso } : n)))
       setUnreadCount((prev) => Math.max(0, prev - 1))
-    } catch {
-      // Ignore transient click error; user can retry or use "Mark all read".
+    } catch (err) {
+      setError(err)
+    } finally {
+      markingIdsRef.current.delete(item.id)
     }
   }
 
@@ -206,6 +227,7 @@ export default function NotificationBell() {
                 return (
                   <UnstyledButton
                     key={item.id}
+                    disabled={!isUnread}
                     onClick={() => void handleMarkOneRead(item)}
                     style={{
                       display: 'block',

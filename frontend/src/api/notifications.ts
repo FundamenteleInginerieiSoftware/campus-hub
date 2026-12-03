@@ -22,7 +22,7 @@ export interface SavedNotification {
  * and records an ADMIN_MESSAGE_SENT audit entry (#432).
  */
 export function sendAdminMessage(userId: number, payload: AdminMessagePayload): Promise<void> {
-  return apiFetch<void>(`/admin/notifications/users/${userId}`, {
+  return apiFetch<void>(`/api/v1/admin/notifications/users/${userId}`, {
     method: 'POST',
     body: payload,
   })
@@ -30,20 +30,20 @@ export function sendAdminMessage(userId: number, payload: AdminMessagePayload): 
 
 /** Lists the logged-in user's saved notifications, newest first (#411). */
 export function getMyNotifications(page = 0, size = 15): Promise<PageResponse<SavedNotification>> {
-  return apiFetch<PageResponse<SavedNotification>>(`/notifications/me?page=${page}&size=${size}`)
+  return apiFetch<PageResponse<SavedNotification>>(`/api/v1/notifications/me?page=${page}&size=${size}`)
 }
 
 /** Returns the logged-in user's unread notification count for the header bell badge (#411). */
 export function getUnreadNotificationCount(): Promise<{ unreadCount: number }> {
-  return apiFetch<{ unreadCount: number }>('/notifications/me/unread-count')
+  return apiFetch<{ unreadCount: number }>('/api/v1/notifications/me/unread-count')
 }
 
 /** Marks all unread notifications of the logged-in user as read (#411). */
 export function markAllNotificationsRead(): Promise<void> {
-  return apiFetch<void>('/notifications/me/read-all', { method: 'POST' })
+  return apiFetch<void>('/api/v1/notifications/me/read-all', { method: 'POST' })
 }
 
 /** Marks one notification owned by the logged-in user as read (#411). */
 export function markNotificationRead(id: number): Promise<void> {
-  return apiFetch<void>(`/notifications/me/${id}/read`, { method: 'POST' })
+  return apiFetch<void>(`/api/v1/notifications/me/${id}/read`, { method: 'POST' })
 }
