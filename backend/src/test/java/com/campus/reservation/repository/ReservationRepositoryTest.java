@@ -838,4 +838,52 @@ class ReservationRepositoryTest {
                 .extracting(Reservation::getId)
                 .containsExactly(r1.getId(), r2.getId());
     }
+
+    @Test
+    @DisplayName(
+            "findConfirmedDueForPickupReminder and findCheckedOutDueForReturnReminder respect window, status, and reminded timestamps (#406)")
+    void reminderQueries_filterByStatusWindowAndUnremindedFlag() {
+        LocalDateTime now = LocalDateTime.now(TEST_CLOCK).truncatedTo(ChronoUnit.SECONDS); // 2026-11-02T10:00:00
+
+        Reservation pickupDue =
+                new Reservation(USER_ID, ASSET_ID, now.plusMinutes(30), now.plusMinutes(90), now.minusDays(1));
+        pickupDue = reservationRepository.saveAndFlush(pickupDue);
+
+        Reservation pickupAlreadyReminded =
+                new Reservation(USER_ID, ASSET_ID, now.plusMinutes(20), now.plusMinutes(80), now.minusDays(1));
+        pickupAlreadyReminded.markPickupReminded(now.minusMinutes(5));
+        reservationRepository.saveAndFlush(pickupAlreadyReminded);
+
+        Reservation pickupTooFar =
+                new Reservation(USER_ID, ASSET_ID, now.plusMinutes(31), now.plusMinutes(91), now.minusDays(1));
+        reservationRepository.saveAndFlush(pickupTooFar);
+
+        Reservation returnDue =
+                new Reservation(USER_ID, ASSET_ID, now.minusMinutes(45), now.plusMinutes(15), now.minusDays(1));
+        returnDue.checkOut(now.minusMinutes(40));
+        returnDue = reservationRepository.saveAndFlush(returnDue);
+
+        Reservation returnAlreadyReminded =
+                new Reservation(USER_ID, ASSET_ID, now.minusMinutes(45), now.plusMinutes(10), now.minusDays(1));
+        returnAlreadyReminded.checkOut(now.minusMinutes(40));
+        returnAlreadyReminded.markReturnReminded(now.minusMinutes(2));
+        reservationRepository.saveAndFlush(returnAlreadyReminded);
+
+        List<Reservation> duePickup = reservationRepository.findConfirmedDueForPickupReminder(now, now.plusMinutes(30));
+        List<Reservation> dueReturn =
+                reservationRepository.findCheckedOutDueForReturnReminder(now, now.plusMinutes(15));
+
+        assertThat(duePickup)
+                .as(
+                        "findConfirmedDueForPickupReminder must return only unreminded CONFIRMED rows inside (now, now+30m]; "
+                                + "see ReservationRepository.findConfirmedDueForPickupReminder")
+                .extracting(Reservation::getId)
+                .containsExactly(pickupDue.getId());
+        assertThat(dueReturn)
+                .as(
+                        "findCheckedOutDueForReturnReminder must return only unreminded CHECKED_OUT rows inside (now, now+15m]; "
+                                + "see ReservationRepository.findCheckedOutDueForReturnReminder")
+                .extracting(Reservation::getId)
+                .containsExactly(returnDue.getId());
+    }
 }
