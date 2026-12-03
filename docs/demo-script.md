@@ -5,8 +5,7 @@
 
 One story, two browsers, every module on screen: a student books, the equipment breaks while another booking is coming up, the engine moves that booking by itself, the student is told, and the admin can see what happened and why.
 
-> **On `main` since 30 Nov:** desk **Report damage** (#415, Matei) · reporter notified on resolve (#420) · report linked to the check-out (#426, Closes #394) · phone photo shrink + **Take photo** (#419) · tab stays logged in after a password change (#425).
-> **Still open (re-check before each rehearsal):** My reservations refreshing by itself on a notification (#398, Calin). Until it lands, the student presses **F5** in step 6. Toasts lost after several reloads in a row (#439): see P6.
+> **On `main`:** desk **Report damage** (#415, Matei) · reporter notified on resolve (#420) · report linked to the check-out (#426, Closes #394) · phone photo shrink + **Take photo** (#419) · tab stays logged in after a password change (#425) · My reservations refreshes by itself on a notification (#444, Calin) · move/cancel toasts name the slot, both units and the strategy (#449, Calin) · dead live streams freed at once, so reloads no longer lose toasts (#452, Liviu).
 
 ---
 
@@ -37,7 +36,7 @@ Put A on the left half of the projector and B on the right (Win+←, Win+→). Z
 | P3 | As `student1`, on Unit 1, book **booking B**: a slot later today or tomorrow (e.g. 16:00–17:00). Leave Unit 2 free at that time | Two upcoming bookings on Unit 1. (Max 2 active bookings per student, so book nothing else) |
 | P4 | Optional, for the Equipment health step: report **two LOW** incidents on Unit 1 and resolve both as admin | Equipment health lists Unit 1 as WATCH |
 | P5 | From 15 min before the start of booking A, as admin on the Reservations desk (opens on the **To pick up** tab): **Check out** booking A | Booking A moves to the **Out now** tab (the window is −15 / +30 min around the start; outside it the button still works but answers "pick-up window closed") |
-| P6 | Close every other tab; log both windows in; open the start pages from §0. **Open window A once and don't reload it** before step 3: several reloads in a row keep old live-stream slots busy for ~20–40 s, and a toast sent in that gap is lost (#439). After a reload storm, wait ~1 min | No old toasts on screen |
+| P6 | Close every other tab; log both windows in; open the start pages from §0. Open window A once and avoid reloading it right before step 3 (general demo hygiene; since #452 a reload no longer blocks the live stream) | No old toasts on screen |
 
 Booking rules to remember if something is refused: Mon–Fri 08:00–20:00 campus time, half-hour marks, 30 min to 4 h, at most 14 days ahead, at most 2 active bookings.
 
@@ -48,11 +47,11 @@ Booking rules to remember if something is refused: Mon–Fri 08:00–20:00 campu
 | # | Window | Click | What the audience should see | Say (one line) |
 |---|---|---|---|---|
 | 1 | A | My reservations | Booking A `CHECKED_OUT` on Unit 1, booking B `CONFIRMED` on Unit 1 later | "I have this oscilloscope right now, and I booked it again for this afternoon." |
-| 2 | B | Reservations desk → row of booking A → **Report damage** | The Report a problem form opens with Unit 1 already chosen | "The student brings it back to the desk: the screen is cracked." |
+| 2 | B | Reservations desk → **Out now** tab → row of booking A → **Report damage** | The Report a problem form opens with Unit 1 already chosen | "The student brings it back to the desk: the screen is cracked." |
 | 3 | B | Description "Display cracked", severity **High**, **Take photo** / **Choose file** a photo, **Report** | Green notice "Incident #N reported", equipment out of use | "High takes the unit out of use at once. A phone photo is shrunk before upload, so it never hits the 5 MB limit." |
 | 4 | — | (nothing, wait ~2 s) | — | "The report is saved first. Only after the commit an event goes out, and the reassignment engine reacts to it: Observer pattern." |
-| 5 | A | A toast appears (bottom-right, closes by itself after 8 s, so point to it at once): "Your reservation #B has been reassigned to asset Rigol DS1054Z Digital Oscilloscope 2 due to equipment maintenance." | The student did nothing | "Nobody called me: the engine found a free unit of the same model. That's the Strategy pattern: same model first, then same category, else cancel." |
-| 6 | A | My reservations (F5 until #398) | Booking B now on **Unit 2**, with the badge "Moved from Rigol … 1" | "Same time, different unit, and the booking stays confirmed." |
+| 5 | A | A toast appears (bottom-right, closes by itself after 8 s, so point to it at once): "Your reservation #B (<day> <start>–<end>) has been moved from Rigol DS1054Z Digital Oscilloscope 1 to Rigol DS1054Z Digital Oscilloscope 2 (same model substitute) due to equipment maintenance." | The student did nothing | "Nobody called me: the engine found a free unit of the same model. That's the Strategy pattern: same model first, then same category, else cancel." |
+| 6 | A | My reservations (updates by itself, #444) | Booking B now on **Unit 2**, with the badge "Moved from Rigol … 1" | "Same time, different unit, and the booking stays confirmed." |
 | 7 | B | Incident queue → the new incident `#` → Incident details | Description, photo, history, "Booking: Reported during booking #A" | "The report knows which booking it came from." |
 | 8 | B | Reservations desk → **Out now** tab → booking A → **Return** | Green banner "Reservation #A returned. The equipment is back at the desk."; the row leaves **Out now** (the desk has no Returned tab) | "The broken unit can still be handed back." |
 | 9 | B | Reassignment log | A row: booking B, Unit 1 → Unit 2, incident #N, strategy | "Every automatic move is logged with its reason." |
@@ -70,7 +69,7 @@ Step 12 note: in this script the **admin** reported the damage (desk), and an ad
 |---|---|---|
 | Booking in P2/P3 refused | outside 08–20 / weekend / not on :00 or :30 / limit of 2 | read the error text, pick another slot |
 | **Check out** in P5 answers "pick-up window closed" | more than 15 min before the start, or more than 30 min after it | wait, or book a slot that starts sooner |
-| No toast in step 5 | live stream dropped (Wi-Fi, CloudFront idle), or window A was reloaded several times just before (#439) | don't reload again; on AWS the same message also arrives by **e-mail** (show the inbox); the move itself is in My reservations and the Reassignment log anyway |
+| No toast in step 5 | live stream dropped (Wi-Fi, CloudFront idle), or the network blipped | reload window A once; on AWS the same message also arrives by **e-mail** (show the inbox); the move itself is in My reservations and the Reassignment log anyway |
 | Booking B **cancelled** instead of moved | no free unit of the same model **or** the same category (Oscilloscopes) at that time | show the "Force-cancelled by engine" badge (tooltip "Equipment failure, incident #N"): "no substitute, so the engine cancels and says why"; fix the prep next time |
 | Photo upload fails | very large or HEIC file from an old phone | skip the photo: the report works without one |
 | 429 on login | rate limit (#388): too many logins from one network | wait one minute; don't log in and out during the demo |
@@ -84,7 +83,7 @@ Keep the **backup video** of a full run (recorded after the first rehearsal) ope
 
 - **The student reports it** (shows #394 and #420 from the student side): in window A, My reservations → booking A → the yellow report button (opens `/incidents?assetId=…`) → High. The incident says "Reported during booking #A". After the admin resolves it, window A gets the "was resolved" toast.
 - **Another student reports someone else's item:** log in as `student2` (exists locally; on AWS register it first at `/register`), report Unit 1 → the incident is **not** linked (booking ids of other students stay private).
-- **No substitute:** before step 3, as `admin` (not limited to 2 bookings), book **every other oscilloscope** at booking B's time: Rigol 2, Rigol 3, Keysight 1 and Keysight 2. Blocking only Unit 2 is not enough: the engine falls back from the same model to the same category. Booking B is then force-cancelled: the toast and e-mail say "cancelled due to equipment failure (incident #N)", the badge tooltip says "Equipment failure, incident #N".
+- **No substitute:** before step 3, as `admin` (not limited to 2 bookings), book **every other oscilloscope** at booking B's time: Rigol 2, Rigol 3, Keysight 1 and Keysight 2. Blocking only Unit 2 is not enough: the engine falls back from the same model to the same category. Booking B is then force-cancelled: the toast and e-mail say "Your reservation #B for Rigol … 1 (<slot>) has been cancelled due to equipment failure (incident #N); no substitute was available.", the badge tooltip says "Equipment failure, incident #N".
 - **Dry run:** Maintenance simulator on Unit 1 shows which bookings *would* move, without changing anything (Calin, #58). Its list shows only `AVAILABLE` units, so show it before step 3 or after step 11.
 
 ---
