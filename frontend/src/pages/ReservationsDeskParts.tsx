@@ -1,10 +1,24 @@
-import { Alert, Button, Group, Modal, PinInput, SegmentedControl, Stack, Text, TextInput } from '@mantine/core'
+import {
+  Alert,
+  Button,
+  Center,
+  Group,
+  Loader,
+  Modal,
+  PinInput,
+  SegmentedControl,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core'
 import { IconAlertTriangle, IconCircleCheckFilled } from '@tabler/icons-react'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client.ts'
 import { errorMessage } from '../api/errorMessages.ts'
 import { verifyPickupPass, type VerifiedStudent } from '../api/pickupPass.ts'
-import { ScanPassPanel } from './ScanPassPanel.tsx'
+
+// Lazy-loaded so the QR scanner and zxing-wasm glue stay out of the main bundle until an admin opens the camera.
+const ScanPassPanel = lazy(() => import('./ScanPassPanel.tsx').then((m) => ({ default: m.ScanPassPanel })))
 
 type Props = {
   // When set, the dialog verifies that specific student from a table row;
@@ -111,6 +125,7 @@ export function VerifyStudentDialog({ userId, studentName, onClose, onVerified }
       >
         <Stack align="center">
           <SegmentedControl
+            aria-label="Verification method"
             value={mode}
             onChange={(next) => {
               setError(null)
@@ -123,15 +138,23 @@ export function VerifyStudentDialog({ userId, studentName, onClose, onVerified }
             disabled={busy}
           />
           {mode === 'scan' ? (
-            <ScanPassPanel
-              userId={userId}
-              paused={busy}
-              onScan={(scanned) => void submit(scanned.userId, scanned.code, true)}
-              onUnavailable={(message) => {
-                setError(message)
-                setMode('type')
-              }}
-            />
+            <Suspense
+              fallback={
+                <Center py="md">
+                  <Loader size="sm" />
+                </Center>
+              }
+            >
+              <ScanPassPanel
+                userId={userId}
+                paused={busy}
+                onScan={(scanned) => void submit(scanned.userId, scanned.code, true)}
+                onUnavailable={(message) => {
+                  setError(message)
+                  setMode('type')
+                }}
+              />
+            </Suspense>
           ) : (
             <>
               {isAnyStudent && (

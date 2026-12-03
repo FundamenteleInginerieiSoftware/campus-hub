@@ -42,6 +42,8 @@ const TAB_STATUS: Record<Tab, ReservationStatus> = {
   overdue: 'OVERDUE',
 }
 
+const ALL_TABS: Tab[] = ['pickup', 'out', 'overdue']
+
 const PAGE_SIZE = 20
 
 // Today's date as "YYYY-MM-DD" in the lab's time zone, not the browser's ("en-CA" formats as YYYY-MM-DD).
@@ -78,6 +80,8 @@ function searchFor(tab: Tab, date: string, page: number, userId?: number) {
 
 export default function ReservationsDeskPage() {
   const [tab, setTab] = useState<Tab>('pickup')
+  // Mirrors the active tab so the counts effect can skip it without re-running on every tab switch.
+  const activeTabRef = useRef<Tab>('pickup')
   const [date, setDate] = useState(todayInBucharest)
   const [pageNumber, setPageNumber] = useState(0)
   const [pageData, setPageData] = useState<PageResponse<Reservation> | null>(null)
@@ -139,6 +143,8 @@ export default function ReservationsDeskPage() {
         // screen, so early bookings landed on the last page. Fix: ask the backend for ascending order
         // (sortDir=asc, Calin's #172, sent by searchReservations) and show the rows as they come.
         setPageData(response)
+        // Reuse the active tab's total from this response so the counts effect only fetches the other 2 tabs.
+        setCounts((prev) => ({ ...prev, [tab]: response.totalElements }))
         setLoadError(null)
 
         // Asset names come from Liviu's public GET /api/v1/assets/{id} and student names from Stefania's
@@ -212,22 +218,31 @@ export default function ReservationsDeskPage() {
     }
   }, [tab, date, filteredUserId, pageNumber, reloadToken])
 
-  // The numbers on the three tabs: size=1 is enough, we only read totalElements.
+  // The numbers on the other two tabs: size=1 is enough, we only read totalElements.
+  // The active tab's count already comes from the list effect above, saving one request per load/refresh.
   useEffect(() => {
     let ignore = false
-    const tabs: Tab[] = ['pickup', 'out', 'overdue']
+    const otherTabs = ALL_TABS.filter((t) => t !== activeTabRef.current)
     Promise.all(
-      tabs.map((t) =>
+      otherTabs.map((t) =>
         searchReservations({
           status: TAB_STATUS[t],
           userId: filteredUserId,
           date: t === 'pickup' ? date : undefined,
           size: 1,
-        }),
+        }).then((res) => [t, res.totalElements] as const),
       ),
     )
-      .then(([pickup, out, overdue]) => {
-        if (!ignore) setCounts({ pickup: pickup.totalElements, out: out.totalElements, overdue: overdue.totalElements })
+      .then((entries) => {
+        if (!ignore) {
+          setCounts((prev) => {
+            const next = { ...prev }
+            for (const [t, total] of entries) {
+              next[t] = total
+            }
+            return next
+          })
+        }
       })
       .catch(() => {
         // The counts are extra; the list above already shows the error if the backend is down.
@@ -241,8 +256,10 @@ export default function ReservationsDeskPage() {
   // that something really changed: if the effect didn't run, nothing would set loading back to false.
   function changeTab(value: string) {
     if (value === tab) return
+    const nextTab = value as Tab
+    activeTabRef.current = nextTab
     setLoading(true)
-    setTab(value as Tab)
+    setTab(nextTab)
     setPageNumber(0)
     setPageData(null) // don't show the old tab's rows with the new tab's buttons
   }
@@ -336,6 +353,9 @@ export default function ReservationsDeskPage() {
     reload()
   }
 
+  // Larger touch targets (36px vs 30px) on phone cards where admins tap with a thumb.
+  const actionButtonSize = isPhone ? 'sm' : 'xs'
+
   function studentLabelFor(userId: number): string {
     return verified[userId]?.fullName ?? users[userId]?.fullName ?? `Student #${userId}`
   }
@@ -420,7 +440,7 @@ export default function ReservationsDeskPage() {
         const studentName = studentLabelFor(r.userId)
         const contactButton = (
           <Button
-            size="xs"
+            size={actionButtonSize}
             variant="light"
             aria-label={`Contact ${studentName} about ${assetName}`}
             onClick={() => openContact(r)}
@@ -430,11 +450,11 @@ export default function ReservationsDeskPage() {
         )
         const reportButton = (
           <Button
-            size="xs"
+            size={actionButtonSize}
             variant="light"
             color="red"
             // Every row has the same button text, so a screen reader needs the asset to tell them apart.
-            aria-label={`Report damage for ${assets[r.assetId]?.name ?? `asset #${r.assetId}`}`}
+            aria-label={`Report damage for ${assetName}`}
             onClick={() => setReportAssetId(r.assetId)}
           >
             Report damage
@@ -446,12 +466,18 @@ export default function ReservationsDeskPage() {
               {contactButton}
               {reportButton}
               {!verified[r.userId] && (
-                <Button size="xs" variant="default" onClick={() => setVerifyTarget({ kind: 'student', userId: r.userId })}>
+                <Button
+                  size={actionButtonSize}
+                  variant="default"
+                  aria-label={`Verify ${studentName}`}
+                  onClick={() => setVerifyTarget({ kind: 'student', userId: r.userId })}
+                >
                   Verify
                 </Button>
               )}
               <Button
-                size="xs"
+                size={actionButtonSize}
+                aria-label={`Check out ${assetName} for ${studentName}`}
                 loading={busyId === r.id}
                 disabled={busyId !== null && busyId !== r.id}
                 onClick={() => runAction(r, 'checkout')}
@@ -467,8 +493,9 @@ export default function ReservationsDeskPage() {
               {contactButton}
               {reportButton}
               <Button
-                size="xs"
+                size={actionButtonSize}
                 color="teal"
+                aria-label={`Return ${assetName} from ${studentName}`}
                 loading={busyId === r.id}
                 disabled={busyId !== null && busyId !== r.id}
                 onClick={() => runAction(r, 'return')}
@@ -552,6 +579,7 @@ export default function ReservationsDeskPage() {
 
       <Group justify="space-between" align="flex-end" mb="sm" wrap="wrap">
         <SegmentedControl
+          aria-label="Reservation status filter"
           value={tab}
           onChange={changeTab}
           data={[
@@ -614,12 +642,31 @@ export default function ReservationsDeskPage() {
 }
 
 function StatusBadge({ status }: { status: ReservationStatus }) {
-  // Keep the pill text untruncated ("TO PICK UP") even when the Action column has four buttons.
+  // Keeps status pills untruncated ("TO PICK UP") inside narrow columns, phone cards, or four-button rows.
   const style = { minWidth: 'max-content' } as const
-  if (status === 'CONFIRMED') return <Badge color="blue" style={style}>To pick up</Badge>
-  if (status === 'CHECKED_OUT') return <Badge color="teal" style={style}>Out</Badge>
-  if (status === 'OVERDUE') return <Badge color="red" style={style}>Overdue</Badge>
-  return <Badge color="gray" style={style}>{status}</Badge>
+  if (status === 'CONFIRMED')
+    return (
+      <Badge color="campus" style={style}>
+        To pick up
+      </Badge>
+    )
+  if (status === 'CHECKED_OUT')
+    return (
+      <Badge color="teal" style={style}>
+        Out
+      </Badge>
+    )
+  if (status === 'OVERDUE')
+    return (
+      <Badge color="red" style={style}>
+        Overdue
+      </Badge>
+    )
+  return (
+    <Badge color="gray" style={style}>
+      {status}
+    </Badge>
+  )
 }
 
 type PhoneListProps = {
