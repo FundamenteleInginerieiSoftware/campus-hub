@@ -37,7 +37,8 @@ It also:
 | Problem | Fix |
 |---|---|
 | The login pages had no theme button, so dark mode came only from the operating system | `AuthLayout` has the same sun/moon button as the top bar, top right; the choice is remembered after the login |
-| On a laptop screen (657 px high) the login page was 710 px: it scrolled and the form no longer looked centred | `AuthLayout` padding 24 px top/bottom (was 40), and the three dev-account buttons on `LoginPage` are one row of small buttons (`student1`, `student2`, `admin`; the full e-mail is the button title). Now 657 of 657 px, no scroll |
+| On a laptop screen (657 px high) the login page was 710 px: it scrolled and the form no longer looked centred | `AuthLayout` padding 16 px top/bottom (was 40) and the three test-account buttons are `compact-sm` instead of `xs` (same full-width buttons with the full e-mail). Now 657 of 657 px in light and dark mode, no scroll |
+| "Dev accounts, password password" read like a typo | the label says "Test accounts (password: `password`)", with the password in a Mantine `Code` chip |
 
 ### 3. Teammates' files
 

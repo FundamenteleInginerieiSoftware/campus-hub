@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Group, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
+import { Alert, Anchor, Button, Code, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { errorMessage } from '../api/errorMessages.ts'
@@ -85,26 +85,24 @@ export default function LoginPage() {
       {import.meta.env.DEV && (
         <Stack gap={4} mt="md">
           <Text size="xs" c="dimmed">
-            Dev accounts, password <code>password</code>
+            Test accounts (password: <Code>password</Code>)
           </Text>
-          {/* One row instead of three full-width buttons, so the login page fits a 768px-high screen without
-              scrolling (Stefania's check while taking the #473 screenshots). The e-mail is the button's title. */}
-          <Group gap={6} wrap="wrap">
-            {DEMO_ACCOUNTS.map((account) => (
-              <Button
-                key={account}
-                variant="default"
-                size="compact-xs"
-                title={account}
-                onClick={() => {
-                  setEmail(account)
-                  setPassword('password')
-                }}
-              >
-                {account.split('@')[0]}
-              </Button>
-            ))}
-          </Group>
+          {/* size "compact-sm" instead of "xs": same full-width buttons with the full e-mail, a little shorter, so the
+              page fits a laptop screen (657 px) without a scroll bar. Only shown in npm run dev, never in the build. */}
+          {DEMO_ACCOUNTS.map((account) => (
+            <Button
+              key={account}
+              variant="default"
+              size="compact-sm"
+              justify="space-between"
+              onClick={() => {
+                setEmail(account)
+                setPassword('password')
+              }}
+            >
+              {account}
+            </Button>
+          ))}
         </Stack>
       )}
     </AuthLayout>

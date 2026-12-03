@@ -44,9 +44,9 @@ export default function AuthLayout({ title, subtitle, children }: Props) {
           {colorScheme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
         </ActionIcon>
       </Tooltip>
-      {/* px 40, py 24 (was 40 all round): with the dev accounts the column was taller than a laptop screen,
+      {/* px 40, py 16 (was 40 all round): with the dev accounts the column was taller than a laptop screen,
           so the page scrolled and the form no longer looked centred. */}
-      <Stack justify="center" px={40} py={24} maw={440} w="100%" mx="auto">
+      <Stack justify="center" px={40} py={16} maw={440} w="100%" mx="auto">
         <Group gap="xs" mb="sm">
           <ThemeIcon size={28} radius="md">
             <IconFlask size={16} />
