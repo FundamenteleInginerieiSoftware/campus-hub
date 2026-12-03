@@ -69,7 +69,15 @@ export default function AuthLayout({ title, subtitle, children }: Props) {
         {children}
       </Stack>
 
-      <Box visibleFrom="md" bg="campus.6" c="white" p={48} style={{ display: 'grid', alignContent: 'end' }}>
+      {/* The panel uses the same blue as the buttons (Mantine's filled primary colour): campus.6 in light mode,
+          the darker campus.8 in dark mode. With a fixed campus.6 the dark page showed two different blues. */}
+      <Box
+        visibleFrom="md"
+        bg="var(--mantine-primary-color-filled)"
+        c="white"
+        p={48}
+        style={{ display: 'grid', alignContent: 'end' }}
+      >
         <Title order={2} c="white" mb="sm">
           Book the bench. Report what breaks.
         </Title>
