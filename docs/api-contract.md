@@ -754,3 +754,11 @@ Server-Sent Events (SSE) stream for pushing notifications to open browser tabs i
 event: notification
 data: {"type":"NOTIFICATION","title":"Reservation Reassigned","message":"Your reservation #12 has been reassigned to asset Oscilloscope DS1054Z #3 due to equipment maintenance.","at":"2026-11-20T10:42:07"}
 ```
+
+### Admin notifications (Liviu)
+
+Direct admin-to-student messaging (#432). Scoped to a `userId` (not a booking or incident) so `notification` does not depend on `reservation` or `incident`.
+
+| Method & Path | Access | Request | Response | Errors |
+|---|---|---|---|---|
+| `POST /api/v1/admin/notifications/users/{userId}` | admin | `{"subject": "Late return", "body": "Please return Oscilloscope #1."}` (`subject` 1–150 chars, `body` 1–2000 chars, trimmed) | `204 No Content`. Records an `ADMIN_MESSAGE_SENT` audit entry (`entityType = USER`, `entityId = userId`, `details = "Subject: <subject>"`) and dispatches `NotificationService.notifyUser(...)` after commit (live SSE toast + e-mail in prod unless opted out) | `400 VALIDATION_FAILED`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 USER_NOT_FOUND` |
