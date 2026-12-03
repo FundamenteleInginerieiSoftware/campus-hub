@@ -172,6 +172,13 @@ Students can queue for occupied slots (`waitlist_entries` table, partial unique 
 - **`DELETE /api/v1/reservations/waitlist/{id}`:** Owner (or admin) cancellation (`404 WAITLIST_ENTRY_NOT_FOUND` for foreign entries, `409 INVALID_WAITLIST_STATUS_TRANSITION` if not `WAITING`).
 - **FIFO Promotion & Disable Cleanup:** `WaitlistService.processPromotionsForAsset` peeks the next promotable FIFO candidate in a lock-free read-only `REQUIRES_NEW` transaction and then executes at most one promotion/skip/disable step per write `REQUIRES_NEW` transaction in strict global DAG order (`Quota -> Asset -> Waitlist -> Hold`), re-peeking if an earlier FIFO entry frees between peek and lock (never skipping newly freed earlier slots via a visited set). It expires past-start, disabled-user, or retired-asset entries (`EXPIRED`), marks 2-booking-limit students `SKIPPED_QUOTA_FULL`, locks & confirms overlapping owned holds (`FOR UPDATE ORDER BY id ASC`), promotes the first eligible waiter to `CONFIRMED` with system audit (`actorId = null`), and notifies after commit. `SlotFreedEvent` + `AFTER_COMMIT` `WaitlistPromotionListener` trigger promotion automatically on reservation/bundle/disable cancellation, desk return (including `OVERDUE` items), auto-no-show, and hold release/expiry, while `ReservationLifecycleService.runLifecycleSweep` expires stale entries and promotes waiting entries on repaired (`AVAILABLE`) or previously failed assets. `UserDisabledReservationListener` runs two separate `REQUIRES_NEW` transactions: Step 1 locks `Quota -> Reservation` to cancel upcoming reservations (skipping if re-enabled); Step 2 locks `Quota -> Waitlist` inside `cancelWaitingEntriesForUser` so a waitlist error cannot roll back Step 1 and neither step can deadlock with bookings or promotions. `WaitlistEntryRepository.expireOldEntries` uses an ordered `FOR UPDATE SKIP LOCKED` subquery so sweeps cannot deadlock with FIFO row locks.
 
+---
+
+## 14. Pre-Pickup & Pre-Return Reminders (`#406`)
+
+- **`ReservationLifecycleService.sendUpcomingReminders()`:** `@Scheduled` job (default 60s delay) that finds `CONFIRMED` bookings starting within `(now, now + 30 min]` (`pickup_reminded_at IS NULL`) and `CHECKED_OUT` bookings ending within `(now, now + 15 min]` (`return_reminded_at IS NULL`), using PostgreSQL partial indexes (`idx_reservations_pickup_reminders`, `idx_reservations_return_reminders`).
+- **Idempotency & Concurrency:** Each candidate is locked (`findByIdForUpdate`) and stamped via `ReservationService.markPickupReminded` / `markReturnReminded` in its own transaction before `NotificationService.notifyUser` runs after commit, guaranteeing each booking is reminded at most once per type even across concurrent cancellations, transfers, or sweeps.
+
 
 
 

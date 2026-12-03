@@ -327,4 +327,53 @@ class ReservationTest {
                 .isInstanceOf(InvalidStateTransitionException.class)
                 .hasFieldOrPropertyWithValue("code", "INVALID_RESERVATION_STATUS_TRANSITION");
     }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = ReservationStatus.class,
+            names = {"CHECKED_OUT", "RETURNED", "CANCELLED", "FORCE_CANCELLED", "OVERDUE", "NO_SHOW"})
+    @DisplayName("markPickupReminded throws InvalidStateTransitionException from non-CONFIRMED statuses")
+    void markPickupRemindedInvalidFromOtherStatuses(ReservationStatus initialStatus) {
+        Reservation r = createReservationInStatus(initialStatus);
+
+        assertThatThrownBy(() -> r.markPickupReminded(now))
+                .as("pickup reminders apply only to CONFIRMED bookings; see Reservation.markPickupReminded")
+                .isInstanceOf(InvalidStateTransitionException.class)
+                .hasFieldOrPropertyWithValue("code", "INVALID_RESERVATION_STATUS_TRANSITION");
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = ReservationStatus.class,
+            names = {"CONFIRMED", "RETURNED", "CANCELLED", "FORCE_CANCELLED", "OVERDUE", "NO_SHOW"})
+    @DisplayName("markReturnReminded throws InvalidStateTransitionException from non-CHECKED_OUT statuses")
+    void markReturnRemindedInvalidFromOtherStatuses(ReservationStatus initialStatus) {
+        Reservation r = createReservationInStatus(initialStatus);
+
+        assertThatThrownBy(() -> r.markReturnReminded(now))
+                .as("return reminders apply only to CHECKED_OUT bookings; see Reservation.markReturnReminded")
+                .isInstanceOf(InvalidStateTransitionException.class)
+                .hasFieldOrPropertyWithValue("code", "INVALID_RESERVATION_STATUS_TRANSITION");
+    }
+
+    @Test
+    @DisplayName("extendEndTime clears returnRemindedAt and transferOwnership clears pickupRemindedAt (#406)")
+    void reminderTimestampsResetOnExtendAndTransfer() {
+        Reservation checkedOut = createReservationInStatus(ReservationStatus.CHECKED_OUT);
+        checkedOut.markReturnReminded(end.minusMinutes(10));
+        checkedOut.extendEndTime(end.plusHours(1));
+
+        assertThat(checkedOut.getReturnRemindedAt())
+                .as(
+                        "extending endTime must reset returnRemindedAt so a new return reminder fires; see Reservation.extendEndTime")
+                .isNull();
+
+        reservation.markPickupReminded(start.minusMinutes(20));
+        reservation.transferOwnership(88L);
+
+        assertThat(reservation.getPickupRemindedAt())
+                .as(
+                        "transferring ownership must reset pickupRemindedAt for the new student; see Reservation.transferOwnership")
+                .isNull();
+    }
 }

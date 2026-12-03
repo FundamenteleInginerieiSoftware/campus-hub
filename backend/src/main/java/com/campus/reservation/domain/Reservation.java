@@ -70,6 +70,12 @@ public class Reservation {
     @Column(name = "bundle_id")
     private UUID bundleId;
 
+    @Column(name = "pickup_reminded_at")
+    private LocalDateTime pickupRemindedAt;
+
+    @Column(name = "return_reminded_at")
+    private LocalDateTime returnRemindedAt;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
@@ -135,6 +141,16 @@ public class Reservation {
         this.status = ReservationStatus.NO_SHOW;
     }
 
+    public void markPickupReminded(LocalDateTime now) {
+        requireStatus(ReservationStatus.CONFIRMED);
+        this.pickupRemindedAt = Objects.requireNonNull(now, "now must not be null");
+    }
+
+    public void markReturnReminded(LocalDateTime now) {
+        requireStatus(ReservationStatus.CHECKED_OUT);
+        this.returnRemindedAt = Objects.requireNonNull(now, "now must not be null");
+    }
+
     public void assignBundle(UUID bundleId) {
         this.bundleId = bundleId;
     }
@@ -149,6 +165,9 @@ public class Reservation {
             throw new IllegalArgumentException("newEndTime must be after current endTime");
         }
         this.endTime = Objects.requireNonNull(newEndTime, "newEndTime must not be null");
+        // Extending pushes the return deadline forward, so clear any prior return reminder so the
+        // student is still reminded 15 minutes before the new end time (#406).
+        this.returnRemindedAt = null;
     }
 
     public void transferOwnership(Long newUserId) {
@@ -156,6 +175,8 @@ public class Reservation {
         this.userId = Objects.requireNonNull(newUserId, "newUserId must not be null");
         // Clear bundle association on transfer to isolate item from original multi-asset kit (#228 point 1)
         this.bundleId = null;
+        // Transferring hands pickup responsibility to a new student, so clear any earlier pickup reminder (#406).
+        this.pickupRemindedAt = null;
     }
 
     private void requireStatus(ReservationStatus expected) {
