@@ -196,15 +196,22 @@ class ReservationControllerTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/reservations/me/summary returns 200 OK with summary counts")
+    @DisplayName("GET /api/v1/reservations/me/summary returns 200 OK with summary and usage counts")
     void getMySummaryReturns200() throws Exception {
-        when(reservationService.getMySummary()).thenReturn(new ReservationSummaryResponse(2L, 5L, 1L));
+        when(reservationService.getMySummary())
+                .thenReturn(new ReservationSummaryResponse(2L, 5L, 1L, 4L, 180L, 1L, 10L, "Rigol Scope", 3L));
 
         mockMvc.perform(get("/api/v1/reservations/me/summary"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.activeCount").value(2))
                 .andExpect(jsonPath("$.completedCount").value(5))
-                .andExpect(jsonPath("$.reassignedCount").value(1));
+                .andExpect(jsonPath("$.reassignedCount").value(1))
+                .andExpect(jsonPath("$.bookingsThisMonth").value(4))
+                .andExpect(jsonPath("$.usedMinutes").value(180))
+                .andExpect(jsonPath("$.noShowCount").value(1))
+                .andExpect(jsonPath("$.topAssetId").value(10))
+                .andExpect(jsonPath("$.topAssetName").value("Rigol Scope"))
+                .andExpect(jsonPath("$.topAssetCount").value(3));
     }
 
     @Test
