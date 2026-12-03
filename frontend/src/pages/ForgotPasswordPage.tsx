@@ -66,7 +66,7 @@ export default function ForgotPasswordPage() {
 
       <Text size="sm" ta="center" mt="xs">
         Remembered it?{' '}
-        <Anchor component={Link} to="/login">
+        <Anchor component={Link} to="/login" underline="always">
           Sign in
         </Anchor>
       </Text>

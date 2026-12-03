@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
+import { Alert, Anchor, Button, Code, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { errorMessage } from '../api/errorMessages.ts'
@@ -70,14 +70,14 @@ export default function LoginPage() {
       </form>
 
       <Text size="sm" ta="center" mt="xs">
-        <Anchor component={Link} to="/forgot-password">
+        <Anchor component={Link} to="/forgot-password" underline="always">
           Forgot password?
         </Anchor>
       </Text>
 
       <Text size="sm" ta="center" mt="xs">
         New here?{' '}
-        <Anchor component={Link} to="/register">
+        <Anchor component={Link} to="/register" underline="always">
           Create an account
         </Anchor>
       </Text>
@@ -85,13 +85,15 @@ export default function LoginPage() {
       {import.meta.env.DEV && (
         <Stack gap={4} mt="md">
           <Text size="xs" c="dimmed">
-            Dev accounts, password <code>password</code>
+            Test accounts (password: <Code>password</Code>)
           </Text>
+          {/* size "compact-sm" instead of "xs": same full-width buttons with the full e-mail, a little shorter, so the
+              page fits a laptop screen (657 px) without a scroll bar. Only shown in npm run dev, never in the build. */}
           {DEMO_ACCOUNTS.map((account) => (
             <Button
               key={account}
               variant="default"
-              size="xs"
+              size="compact-sm"
               justify="space-between"
               onClick={() => {
                 setEmail(account)
