@@ -39,10 +39,11 @@ public class LiveStreams {
     public static final long HEARTBEAT_EVERY_MS = 20_000L;
 
     /**
-     * At most 5 open streams per user; a 6th tab is refused (409) rather than closing the oldest,
-     * which would cause 6 open tabs to kick each other out in a reconnect loop.
+     * At most 8 open streams per user (raised from 5 in #439 to give headroom for rapid reloads);
+     * before returning 409 we probe existing emitters with a heartbeat so already-closed tabs free
+     * their slots immediately instead of waiting up to 20–40 s for the next scheduled heartbeat.
      */
-    public static final int MAX_STREAMS_PER_USER = 5;
+    public static final int MAX_STREAMS_PER_USER = 8;
 
     private final ConcurrentHashMap<Long, List<SseEmitter>> streamsByUser = new ConcurrentHashMap<>();
 
@@ -57,11 +58,18 @@ public class LiveStreams {
 
     // Package-private entry point so unit tests can inject recording/broken SseEmitter subclasses.
     SseEmitter register(Long userId, SseEmitter emitter) {
+        // Bug fixed (#439): rapid page reloads left closed-tab emitters in the map until the next
+        // 20 s heartbeat failed, causing 409 LIVE_STREAM_LIMIT and dropped toasts. Probing existing
+        // emitters outside compute() evicts dead sockets immediately before checking the limit.
+        if (openCount(userId) >= MAX_STREAMS_PER_USER) {
+            reapDeadStreams(userId);
+        }
         // Check the limit and add under one atomic map computation per user so two tabs opening
-        // concurrently cannot both slip through as the 5th stream.
+        // concurrently cannot both slip through as the last stream.
         streamsByUser.compute(userId, (id, existing) -> {
             List<SseEmitter> list = existing != null ? existing : new CopyOnWriteArrayList<>();
             if (list.size() >= MAX_STREAMS_PER_USER) {
+                log.info("Live stream limit reached for user {}: {} active streams", userId, list.size());
                 throw new ConflictException("LIVE_STREAM_LIMIT", "Too many open tabs for this account");
             }
             list.add(emitter);
@@ -105,6 +113,16 @@ public class LiveStreams {
                 sendSafely(userId, emitter, SseEmitter.event().comment("hb"));
             }
         });
+    }
+
+    private void reapDeadStreams(Long userId) {
+        List<SseEmitter> emitters = streamsByUser.get(userId);
+        if (emitters == null || emitters.isEmpty()) {
+            return;
+        }
+        for (SseEmitter existing : emitters) {
+            sendSafely(userId, existing, SseEmitter.event().comment("hb"));
+        }
     }
 
     /** Returns the number of currently registered streams for {@code userId}. */

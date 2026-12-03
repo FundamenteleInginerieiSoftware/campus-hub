@@ -746,7 +746,7 @@ Server-Sent Events (SSE) stream for pushing notifications to open browser tabs i
 
 | Method & Path | Access | Response | Errors |
 |---|---|---|---|
-| `GET /api/v1/live/stream` | any logged-in user | `200` `text/event-stream`, `Cache-Control: no-store` (response stays open up to 10 minutes; `:hb` comment heartbeat every 20 s; `event: notification` JSON frames) | `401 UNAUTHORIZED`, `409 LIVE_STREAM_LIMIT` (more than 5 open streams for the same user) |
+| `GET /api/v1/live/stream` | any logged-in user | `200` `text/event-stream`, `Cache-Control: no-store` (response stays open up to 10 minutes; `:hb` comment heartbeat every 20 s; `event: notification` JSON frames) | `401 UNAUTHORIZED`, `409 LIVE_STREAM_LIMIT` (more than 8 active open streams for the same user; dead closed-tab emitters are probed and evicted before returning 409) |
 
 ```text
 :hb

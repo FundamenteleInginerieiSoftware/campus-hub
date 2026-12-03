@@ -10,9 +10,9 @@ export type LiveEvent = {
 type LiveListener = (event: LiveEvent) => void
 
 const RETRY_DELAYS_MS = [1000, 2000, 5000, 15000, 30000]
-// On 409 LIVE_STREAM_LIMIT (e.g. rapid page reloads before the 20 s server heartbeat drops
-// closed tabs), wait 30 s before retrying so we recover without hammering the server.
-const LIMIT_RETRY_DELAY_MS = 30000
+// Bug fixed (#439): 30 s wait on 409 LIVE_STREAM_LIMIT dropped toasts arriving right after a
+// reload burst. Retry after 5 s so a tab recovers quickly once closed-tab slots are freed.
+const LIMIT_RETRY_DELAY_MS = 5000
 
 const listeners = new Set<LiveListener>()
 

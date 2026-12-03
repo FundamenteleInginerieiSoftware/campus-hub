@@ -87,21 +87,41 @@ class LiveStreamsTest {
     }
 
     @Test
-    void sixthStreamIsRefused() {
+    void streamOverLimitIsRefusedWhenAllAreHealthy() {
         for (int i = 0; i < LiveStreams.MAX_STREAMS_PER_USER; i++) {
             liveStreams.register(1L, new RecordingEmitter());
         }
 
         assertThatThrownBy(() -> liveStreams.register(1L, new RecordingEmitter()))
                 .as(
-                        "6th concurrent stream for one user must throw ConflictException(LIVE_STREAM_LIMIT); see LiveStreams.register")
+                        "stream beyond MAX_STREAMS_PER_USER must throw ConflictException(LIVE_STREAM_LIMIT); see LiveStreams.register")
                 .isInstanceOf(ConflictException.class)
                 .extracting(ex -> ((ConflictException) ex).getCode())
                 .isEqualTo("LIVE_STREAM_LIMIT");
 
         assertThat(liveStreams.openCount(1L))
-                .as("refusing the 6th stream must keep the 5 existing streams intact; see LiveStreams.register")
-                .isEqualTo(5);
+                .as("refusing the over-limit stream must keep all existing streams intact; see LiveStreams.register")
+                .isEqualTo(LiveStreams.MAX_STREAMS_PER_USER);
+    }
+
+    @Test
+    void staleBrokenStreamsAreReapedBeforeRejectingNewStream() {
+        BrokenEmitter staleClosedTab = new BrokenEmitter();
+        liveStreams.register(1L, staleClosedTab);
+        for (int i = 1; i < LiveStreams.MAX_STREAMS_PER_USER; i++) {
+            liveStreams.register(1L, new RecordingEmitter());
+        }
+
+        RecordingEmitter reloadedTab = new RecordingEmitter();
+        assertThatCode(() -> liveStreams.register(1L, reloadedTab))
+                .as(
+                        "a dead closed-tab emitter must be evicted on probe so the reloaded tab succeeds; see LiveStreams.register")
+                .doesNotThrowAnyException();
+
+        assertThat(liveStreams.openCount(1L))
+                .as(
+                        "reaping the broken emitter and adding the new one must keep count at MAX_STREAMS_PER_USER; see LiveStreams.register")
+                .isEqualTo(LiveStreams.MAX_STREAMS_PER_USER);
     }
 
     @Test
@@ -131,7 +151,7 @@ class LiveStreamsTest {
 
         assertThat(liveStreams.openCount(1L))
                 .as("completing a stream must free its slot; see LiveStreams.register")
-                .isEqualTo(4);
+                .isEqualTo(LiveStreams.MAX_STREAMS_PER_USER - 1);
         assertThatCode(() -> liveStreams.register(1L, new RecordingEmitter()))
                 .as("a new stream must succeed once a slot is freed; see LiveStreams.register")
                 .doesNotThrowAnyException();
