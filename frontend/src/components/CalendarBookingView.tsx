@@ -12,9 +12,12 @@ import {
   Stack,
   Text,
   Tooltip,
+  UnstyledButton,
 } from '@mantine/core'
+import { useReducedMotion } from '@mantine/hooks'
 import {
   IconArrowLeft,
+  IconBulb,
   IconCalendar,
   IconCheck,
   IconChevronLeft,
@@ -67,6 +70,7 @@ type Props = {
   initialDay?: string
   initialStartTime?: string
   initialDurationMinutes?: number
+  showEquipmentHeader?: boolean
 }
 
 const WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
@@ -171,8 +175,11 @@ export default function CalendarBookingView({
   initialDay,
   initialStartTime,
   initialDurationMinutes,
+  showEquipmentHeader,
 }: Props) {
   const navigate = useNavigate()
+  const prefersReducedMotion = useReducedMotion()
+  const showBanner = showEquipmentHeader ?? Boolean(onBack)
   // Allows in-place switching to a free same-model substitute unit while keeping the selected slot
   const [switchedAsset, setSwitchedAsset] = useState<{
     baseAssetId: number
@@ -537,40 +544,44 @@ export default function CalendarBookingView({
   return (
     <Stack gap="lg">
       {/* Top Header with Back Button (if provided) */}
-      <Group justify="space-between" align="center">
-        {onBack ? (
-          <Button
-            variant="subtle"
-            leftSection={<IconArrowLeft size={16} />}
-            onClick={onBack}
-          >
-            Back to equipment
-          </Button>
-        ) : (
-          <Box />
-        )}
+      {showBanner && (
+        <>
+          <Group justify="space-between" align="center">
+            {onBack ? (
+              <Button
+                variant="subtle"
+                leftSection={<IconArrowLeft size={16} />}
+                onClick={onBack}
+              >
+                Back to equipment
+              </Button>
+            ) : (
+              <Box />
+            )}
 
-        <Badge
-          size="lg"
-          color={asset.status === 'AVAILABLE' ? 'green' : 'orange'}
-        >
-          {asset.status === 'AVAILABLE' ? 'Available for booking' : asset.status}
-        </Badge>
-      </Group>
+            <Badge
+              size="lg"
+              color={asset.status === 'AVAILABLE' ? 'green' : 'orange'}
+            >
+              {asset.status === 'AVAILABLE' ? 'Available for booking' : asset.status}
+            </Badge>
+          </Group>
 
-      {/* Equipment info banner */}
-      <Paper withBorder p="md" radius="md" bg="var(--app-surface)">
-        <Group justify="space-between" align="center">
-          <div>
-            <Text size="xl" fw={700}>
-              {asset.name}
-            </Text>
-            <Text size="sm" c="dimmed">
-              Model: <b>{asset.model}</b> · Serial: <span style={{ fontFamily: 'monospace' }}>{asset.serialNumber}</span>
-            </Text>
-          </div>
-        </Group>
-      </Paper>
+          {/* Equipment info banner (hidden when embedded in AssetDetailsPage, which already shows it) */}
+          <Paper withBorder p="md" radius="md" bg="var(--app-surface)">
+            <Group justify="space-between" align="center">
+              <div>
+                <Text size="xl" fw={700}>
+                  {asset.name}
+                </Text>
+                <Text size="sm" c="dimmed">
+                  Model: <b>{asset.model}</b> · Serial: <span style={{ fontFamily: 'monospace' }}>{asset.serialNumber}</span>
+                </Text>
+              </div>
+            </Group>
+          </Paper>
+        </>
+      )}
 
       {asset.status !== 'AVAILABLE' && (
         <Alert color="orange" title="Equipment Unavailable">
@@ -641,19 +652,21 @@ export default function CalendarBookingView({
                         }
                         disabled={!isDisabled}
                       >
-                        <Button
-                          size="xs"
-                          variant={isSelected ? 'filled' : 'default'}
-                          color={isSelected ? 'campus' : undefined}
-                          disabled={isDisabled}
-                          onClick={() => handleDurationChange(dur.value)}
-                          style={{
-                            opacity: isDisabled ? 0.4 : 1,
-                            cursor: isDisabled ? 'not-allowed' : 'pointer',
-                          }}
-                        >
-                          {dur.label}
-                        </Button>
+                        <span style={{ display: 'inline-block', cursor: isDisabled ? 'not-allowed' : undefined }}>
+                          <Button
+                            size="xs"
+                            variant={isSelected ? 'filled' : 'default'}
+                            color={isSelected ? 'campus' : undefined}
+                            disabled={isDisabled}
+                            onClick={() => handleDurationChange(dur.value)}
+                            style={{
+                              opacity: isDisabled ? 0.4 : 1,
+                              cursor: isDisabled ? 'not-allowed' : 'pointer',
+                            }}
+                          >
+                            {dur.label}
+                          </Button>
+                        </span>
                       </Tooltip>
                     )
                   })}
@@ -661,175 +674,199 @@ export default function CalendarBookingView({
               </Group>
             </Group>
 
-            {/* Calendar Grid Container */}
+            {/* Calendar Grid Container (horizontally scrollable on narrow phones so columns never squish) */}
             <Box
               style={{
-                display: 'grid',
-                gridTemplateColumns: '60px repeat(5, 1fr)',
+                overflowX: 'auto',
+                WebkitOverflowScrolling: 'touch',
                 border: '1px solid var(--mantine-color-default-border)',
                 borderRadius: '8px',
-                overflow: 'hidden',
               }}
             >
-              {/* Header Row: Corner + 5 Day Headers */}
               <Box
                 style={{
-                  padding: '8px',
-                  borderBottom: '1px solid var(--mantine-color-default-border)',
-                  borderRight: '1px solid var(--mantine-color-default-border)',
-                  background: 'var(--mantine-color-body)',
+                  display: 'grid',
+                  gridTemplateColumns: '60px repeat(5, 1fr)',
+                  minWidth: 520,
                 }}
-              />
-              {weekDays.map((d) => {
-                const dayKey = formatDateKey(d)
-                const isSelectedDay = dayKey === selectedDay
-                const isPast = d < new Date(today.getFullYear(), today.getMonth(), today.getDate())
-                // Check the day's first slot (08:00) for the header; each 30-min cell checks its exact timestamp.
-                const isOutOfHorizon = toSlotDate(d, OPENING_TIME) > maxBookingDate
-                const isToday = formatDateKey(d) === formatDateKey(today)
-                const firstTodaySlot = isToday ? findFirstValidSlotForDay(d, today) : DEFAULT_START_TIME
-                const isHeaderDisabled = isPast || isOutOfHorizon || firstTodaySlot === null
+              >
+                {/* Header Row: Corner + 5 Day Headers */}
+                <Box
+                  style={{
+                    padding: '8px',
+                    borderBottom: '1px solid var(--mantine-color-default-border)',
+                    borderRight: '1px solid var(--mantine-color-default-border)',
+                    background: 'var(--mantine-color-body)',
+                  }}
+                />
+                {weekDays.map((d) => {
+                  const dayKey = formatDateKey(d)
+                  const isSelectedDay = dayKey === selectedDay
+                  const isPast = d < new Date(today.getFullYear(), today.getMonth(), today.getDate())
+                  // Check the day's first slot (08:00) for the header; each 30-min cell checks its exact timestamp.
+                  const isOutOfHorizon = toSlotDate(d, OPENING_TIME) > maxBookingDate
+                  const isToday = formatDateKey(d) === formatDateKey(today)
+                  const firstTodaySlot = isToday ? findFirstValidSlotForDay(d, today) : DEFAULT_START_TIME
+                  const isHeaderDisabled = isPast || isOutOfHorizon || firstTodaySlot === null
+                  const weekdayLabel = WEEKDAY_NAMES[d.getDay() === 0 ? 6 : d.getDay() - 1]
+                  const dayLabel = `${weekdayLabel} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]}`
 
-                return (
-                  <Box
-                    key={dayKey}
-                    style={{
-                      padding: '8px 4px',
-                      textAlign: 'center',
-                      borderBottom: '1px solid var(--mantine-color-default-border)',
-                      borderRight: '1px solid var(--mantine-color-default-border)',
-                      background: isSelectedDay
-                        ? 'var(--mantine-color-campus-light)'
-                        : isToday
-                          ? 'var(--mantine-color-blue-light-hover)'
-                          : 'var(--mantine-color-body)',
-                      cursor: isHeaderDisabled ? 'not-allowed' : 'pointer',
-                      opacity: isHeaderDisabled ? 0.5 : 1,
-                    }}
-                    onClick={() => {
-                      if (!isHeaderDisabled) {
-                        let newTime = selectedStartTime
-                        if (isToday) {
-                          const currentTotalMins = today.getHours() * 60 + today.getMinutes()
-                          const [selH, selM] = selectedStartTime.split(':').map(Number)
-                          if (selH * 60 + selM <= currentTotalMins) {
-                            if (firstTodaySlot === null) return
-                            newTime = firstTodaySlot
-                          }
-                        }
-                        if (toSlotDate(d, newTime) > maxBookingDate) {
-                          newTime = OPENING_TIME
-                        }
-                        selectSlot(dayKey, newTime)
-                      }
-                    }}
-                  >
-                    <Text size="xs" fw={700} c={isSelectedDay ? 'campus' : 'dimmed'}>
-                      {WEEKDAY_NAMES[d.getDay() === 0 ? 6 : d.getDay() - 1]}
-                    </Text>
-                    <Text size="sm" fw={isSelectedDay || isToday ? 700 : 500}>
-                      {d.getDate()} {MONTH_NAMES[d.getMonth()]}
-                    </Text>
-                  </Box>
-                )
-              })}
-
-              {/* Time Rows */}
-              {TIME_STEPS.map((stepTime) => {
-                const isHourMark = stepTime.endsWith(':00')
-
-                return (
-                  <Box key={stepTime} style={{ display: 'contents' }}>
-                    {/* Time Label on left axis */}
-                    <Box
+                  return (
+                    <UnstyledButton
+                      key={dayKey}
+                      type="button"
+                      disabled={isHeaderDisabled}
+                      aria-pressed={isSelectedDay}
+                      aria-label={`Select ${dayLabel}`}
                       style={{
-                        padding: '4px 6px',
-                        fontSize: '11px',
-                        textAlign: 'right',
-                        color: 'var(--mantine-color-dimmed)',
-                        borderBottom: isHourMark
-                          ? '1px solid var(--mantine-color-default-border)'
-                          : '1px dashed var(--mantine-color-default-border)',
+                        display: 'block',
+                        width: '100%',
+                        padding: '8px 4px',
+                        textAlign: 'center',
+                        borderBottom: '1px solid var(--mantine-color-default-border)',
                         borderRight: '1px solid var(--mantine-color-default-border)',
-                        background: 'var(--mantine-color-body)',
-                        userSelect: 'none',
+                        background: isSelectedDay
+                          ? 'var(--mantine-color-campus-light)'
+                          : isToday
+                            ? 'var(--mantine-color-blue-light-hover)'
+                            : 'var(--mantine-color-body)',
+                        cursor: isHeaderDisabled ? 'not-allowed' : 'pointer',
+                        opacity: isHeaderDisabled ? 0.5 : 1,
+                      }}
+                      onClick={() => {
+                        if (!isHeaderDisabled) {
+                          let newTime = selectedStartTime
+                          if (isToday) {
+                            const currentTotalMins = today.getHours() * 60 + today.getMinutes()
+                            const [selH, selM] = selectedStartTime.split(':').map(Number)
+                            if (selH * 60 + selM <= currentTotalMins) {
+                              if (firstTodaySlot === null) return
+                              newTime = firstTodaySlot
+                            }
+                          }
+                          if (toSlotDate(d, newTime) > maxBookingDate) {
+                            newTime = OPENING_TIME
+                          }
+                          selectSlot(dayKey, newTime)
+                        }
                       }}
                     >
-                      {stepTime}
+                      <Text size="xs" fw={700} c={isSelectedDay ? 'campus' : 'dimmed'}>
+                        {weekdayLabel}
+                      </Text>
+                      <Text size="sm" fw={isSelectedDay || isToday ? 700 : 500}>
+                        {d.getDate()} {MONTH_NAMES[d.getMonth()]}
+                      </Text>
+                    </UnstyledButton>
+                  )
+                })}
+
+                {/* Time Rows */}
+                {TIME_STEPS.map((stepTime) => {
+                  const isHourMark = stepTime.endsWith(':00')
+
+                  return (
+                    <Box key={stepTime} style={{ display: 'contents' }}>
+                      {/* Time Label on left axis */}
+                      <Box
+                        style={{
+                          padding: '4px 6px',
+                          fontSize: '12px',
+                          textAlign: 'right',
+                          color: 'var(--mantine-color-dimmed)',
+                          borderBottom: isHourMark
+                            ? '1px solid var(--mantine-color-default-border)'
+                            : '1px dashed var(--mantine-color-default-border)',
+                          borderRight: '1px solid var(--mantine-color-default-border)',
+                          background: 'var(--mantine-color-body)',
+                          userSelect: 'none',
+                        }}
+                      >
+                        {stepTime}
+                      </Box>
+
+                      {/* 5 Day Cells for this time step */}
+                      {weekDays.map((d) => {
+                        const dayKey = formatDateKey(d)
+                        const isPastDay = d < new Date(today.getFullYear(), today.getMonth(), today.getDate())
+                        const isToday = formatDateKey(d) === formatDateKey(today)
+                        const [stepH, stepM] = stepTime.split(':').map(Number)
+                        const currentTotalMins = today.getHours() * 60 + today.getMinutes()
+                        const stepTotalMins = stepH * 60 + stepM
+                        const isPastTimeToday = isToday && stepTotalMins <= currentTotalMins
+                        const isPastSlot = isPastDay || isPastTimeToday
+                        const isOutOfHorizon = toSlotDate(d, stepTime) > maxBookingDate
+                        const isCellDisabled = isPastSlot || isOutOfHorizon
+                        const isSelectedSlot = dayKey === selectedDay && stepTime === selectedStartTime
+                        const weekdayLabel = WEEKDAY_NAMES[d.getDay() === 0 ? 6 : d.getDay() - 1]
+
+                        // Check if this cell is inside the selected time block:
+                        const [selH, selM] = selectedStartTime.split(':').map(Number)
+                        const selStartMins = selH * 60 + selM
+                        const isInsideSelectedBlock =
+                          dayKey === selectedDay &&
+                          stepTotalMins >= selStartMins &&
+                          stepTotalMins < selStartMins + effectiveDuration
+
+                        return (
+                          <UnstyledButton
+                            key={`${dayKey}-${stepTime}`}
+                            type="button"
+                            disabled={isCellDisabled}
+                            aria-pressed={isSelectedSlot}
+                            aria-label={`${weekdayLabel} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} at ${stepTime}${isSelectedSlot ? ', selected start time' : isInsideSelectedBlock ? ', inside selected window' : ''}`}
+                            data-time={stepTime}
+                            data-day={dayKey}
+                            onClick={() => {
+                              if (!isCellDisabled) {
+                                selectSlot(dayKey, stepTime)
+                              }
+                            }}
+                            style={{
+                              width: '100%',
+                              height: '32px',
+                              borderBottom: isHourMark
+                                ? '1px solid var(--mantine-color-default-border)'
+                                : '1px dashed var(--mantine-color-default-border)',
+                              borderRight: '1px solid var(--mantine-color-default-border)',
+                              background: isInsideSelectedBlock
+                                ? 'var(--mantine-color-campus-filled)'
+                                : isSelectedSlot
+                                  ? 'var(--mantine-color-campus-light)'
+                                  : 'transparent',
+                              color: isInsideSelectedBlock ? 'var(--mantine-color-white)' : undefined,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: isCellDisabled ? 'not-allowed' : 'pointer',
+                              opacity: isCellDisabled ? 0.35 : 1,
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              transition: prefersReducedMotion ? 'none' : 'background 0.15s ease',
+                            }}
+                          >
+                            {isSelectedSlot && (
+                              <Group gap={2} wrap="nowrap">
+                                <IconCheck size={12} />
+                                <span>Start</span>
+                              </Group>
+                            )}
+                          </UnstyledButton>
+                        )
+                      })}
                     </Box>
-
-                    {/* 5 Day Cells for this time step */}
-                    {weekDays.map((d) => {
-                      const dayKey = formatDateKey(d)
-                      const isPastDay = d < new Date(today.getFullYear(), today.getMonth(), today.getDate())
-                      const isToday = formatDateKey(d) === formatDateKey(today)
-                      const [stepH, stepM] = stepTime.split(':').map(Number)
-                      const currentTotalMins = today.getHours() * 60 + today.getMinutes()
-                      const stepTotalMins = stepH * 60 + stepM
-                      const isPastTimeToday = isToday && stepTotalMins <= currentTotalMins
-                      const isPastSlot = isPastDay || isPastTimeToday
-                      const isOutOfHorizon = toSlotDate(d, stepTime) > maxBookingDate
-                      const isCellDisabled = isPastSlot || isOutOfHorizon
-                      const isSelectedSlot = dayKey === selectedDay && stepTime === selectedStartTime
-
-                      // Check if this cell is inside the selected time block:
-                      const [selH, selM] = selectedStartTime.split(':').map(Number)
-                      const selStartMins = selH * 60 + selM
-                      const isInsideSelectedBlock =
-                        dayKey === selectedDay &&
-                        stepTotalMins >= selStartMins &&
-                        stepTotalMins < selStartMins + effectiveDuration
-
-                      return (
-                        <Box
-                          key={`${dayKey}-${stepTime}`}
-                          data-time={stepTime}
-                          data-day={dayKey}
-                          onClick={() => {
-                            if (!isCellDisabled) {
-                              selectSlot(dayKey, stepTime)
-                            }
-                          }}
-                          style={{
-                            height: '32px',
-                            borderBottom: isHourMark
-                              ? '1px solid var(--mantine-color-default-border)'
-                              : '1px dashed var(--mantine-color-default-border)',
-                            borderRight: '1px solid var(--mantine-color-default-border)',
-                            background: isInsideSelectedBlock
-                              ? 'var(--mantine-color-campus-filled)'
-                              : isSelectedSlot
-                                ? 'var(--mantine-color-campus-light)'
-                                : 'transparent',
-                            color: isInsideSelectedBlock ? '#ffffff' : undefined,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: isCellDisabled ? 'not-allowed' : 'pointer',
-                            opacity: isCellDisabled ? 0.35 : 1,
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            transition: 'background 0.15s ease',
-                          }}
-                        >
-                          {isSelectedSlot && (
-                            <Group gap={2} wrap="nowrap">
-                              <IconCheck size={12} />
-                              <span>Start</span>
-                            </Group>
-                          )}
-                        </Box>
-                      )
-                    })}
-                  </Box>
-                )
-              })}
+                  )
+                })}
+              </Box>
             </Box>
 
             <Group justify="space-between" mt="sm">
-              <Text size="xs" c="dimmed">
-                💡 Click any {SLOT_STEP_MINUTES}-min slot cell on the grid to set your reservation start time.
-              </Text>
+              <Group gap={6} wrap="nowrap">
+                <IconBulb size={14} color="var(--mantine-color-dimmed)" aria-hidden="true" />
+                <Text size="xs" c="dimmed">
+                  Click any {SLOT_STEP_MINUTES}-min slot cell on the grid to set your reservation start time.
+                </Text>
+              </Group>
               <Group gap="xs">
                 <Group gap={4}>
                   <Box w={12} h={12} style={{ background: 'var(--mantine-color-campus-filled)', borderRadius: 2 }} />
@@ -1028,7 +1065,7 @@ export default function CalendarBookingView({
               )}
 
               {showWaitlistPanel && (
-                <Paper withBorder p="xs" radius="sm">
+                <Paper withBorder p="xs" radius="sm" bg="var(--app-surface)">
                   <Stack gap={6}>
                     <Text size="xs" fw={600}>
                       Need this exact slot?
@@ -1065,15 +1102,24 @@ export default function CalendarBookingView({
 
               {/* Rules reminders */}
               <Stack gap={4} p="xs" style={{ background: 'var(--mantine-color-body)', borderRadius: 6 }}>
-                <Text size="xs" c="dimmed">
-                  ✓ Labs open: <b>{OPENING_TIME} – {CLOSING_TIME} (Mon–Fri)</b>
-                </Text>
-                <Text size="xs" c="dimmed">
-                  ✓ Maximum <b>{MAX_ACTIVE_RESERVATIONS} active reservations</b> per student
-                </Text>
-                <Text size="xs" c="dimmed">
-                  ✓ Book up to <b>{MAX_ADVANCE_DAYS} days</b> in advance
-                </Text>
+                <Group gap={6} wrap="nowrap">
+                  <IconCheck size={12} color="var(--mantine-color-teal-filled)" aria-hidden="true" />
+                  <Text size="xs" c="dimmed">
+                    Labs open: <b>{OPENING_TIME} – {CLOSING_TIME} (Mon–Fri)</b>
+                  </Text>
+                </Group>
+                <Group gap={6} wrap="nowrap">
+                  <IconCheck size={12} color="var(--mantine-color-teal-filled)" aria-hidden="true" />
+                  <Text size="xs" c="dimmed">
+                    Maximum <b>{MAX_ACTIVE_RESERVATIONS} active reservations</b> per student
+                  </Text>
+                </Group>
+                <Group gap={6} wrap="nowrap">
+                  <IconCheck size={12} color="var(--mantine-color-teal-filled)" aria-hidden="true" />
+                  <Text size="xs" c="dimmed">
+                    Book up to <b>{MAX_ADVANCE_DAYS} days</b> in advance
+                  </Text>
+                </Group>
               </Stack>
 
               <ErrorAlert error={holdError || bookingError} />
