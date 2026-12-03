@@ -91,6 +91,7 @@ Each document is structured in two parts:
 | 72 | [`72-pickup-and-return-reminders.md`](./72-pickup-and-return-reminders.md) | Pre-Pickup & Pre-Return Reminders (#406) | `pickup_reminded_at` / `return_reminded_at` Flyway migration + partial indexes, idempotent `FOR UPDATE` reminder stamps, `@Scheduled` `sendUpcomingReminders` job |
 | 73 | [`73-book-again-past-reservations.md`](./73-book-again-past-reservations.md) | "Book Again" on Past Reservations (#407) | `computeBookAgainSlot` helper, prefilled `CalendarBookingView` props, one-click **Book again** modal on past rows in `MyReservationsPage` |
 | 74 | [`74-my-usage-summary.md`](./74-my-usage-summary.md) | Student "My Usage" Summary (#410) | Extended `GET /api/v1/reservations/me/summary` with monthly bookings, used minutes, no-shows, and top asset + `MyUsageCard` on `MyReservationsPage` |
+| 75 | [`75-clearer-reassignment-notification-texts.md`](./75-clearer-reassignment-notification-texts.md) | Clearer Move & Cancel Notification Texts (#399) | Named slot day/time, original & substitute asset names, and strategy label across `ReassignmentService` and preventive cascade notifications |
 
 
 

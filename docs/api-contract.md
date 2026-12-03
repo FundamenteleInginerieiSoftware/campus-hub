@@ -758,7 +758,7 @@ Server-Sent Events (SSE) stream for pushing notifications to open browser tabs i
 :hb
 
 event: notification
-data: {"type":"NOTIFICATION","title":"Reservation Reassigned","message":"Your reservation #12 has been reassigned to asset Oscilloscope DS1054Z #3 due to equipment maintenance.","at":"2026-11-20T10:42:07"}
+data: {"type":"NOTIFICATION","title":"Reservation Reassigned","message":"Your reservation #12 (Mon, 3 Nov 14:00–16:00) has been moved from Oscilloscope DS1054Z #1 to Oscilloscope DS1054Z #3 (same model substitute) due to equipment maintenance.","at":"2026-11-20T10:42:07"}
 ```
 
 ### Admin notifications (Liviu)

@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -45,6 +46,8 @@ public class ReservationLifecycleService {
     static final int PICKUP_REMINDER_HORIZON_MINUTES = 30;
     static final int RETURN_REMINDER_HORIZON_MINUTES = 15;
     private static final DateTimeFormatter REMINDER_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter SLOT_DAY_FORMATTER =
+            DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH);
 
     private final ReservationRepository reservationRepository;
     private final ReservationService reservationService;
@@ -306,7 +309,7 @@ public class ReservationLifecycleService {
                                 .toList();
 
                 for (Reservation threatened : threatenedBookings) {
-                    if (tryPreventiveMove(threatened, overdueAssetId, orderedSubstitutes)) {
+                    if (tryPreventiveMove(threatened, currentAsset, orderedSubstitutes)) {
                         cascadedReservationIds.add(threatened.getId());
                     }
                 }
@@ -320,7 +323,10 @@ public class ReservationLifecycleService {
     }
 
     private boolean tryPreventiveMove(
-            Reservation threatened, Long overdueAssetId, List<AssetSummary> orderedSubstitutes) {
+            Reservation threatened, AssetSummary overdueAsset, List<AssetSummary> orderedSubstitutes) {
+        String slot = threatened.getStartTime().format(SLOT_DAY_FORMATTER) + " "
+                + threatened.getStartTime().format(REMINDER_TIME_FORMATTER) + "–"
+                + threatened.getEndTime().format(REMINDER_TIME_FORMATTER);
         for (AssetSummary sub : orderedSubstitutes) {
             if (!reservationService.isAssetFree(
                     sub.id(), threatened.getStartTime(), threatened.getEndTime(), threatened.getId())) {
@@ -331,16 +337,17 @@ public class ReservationLifecycleService {
                 // snapshot (handles concurrent P2P transfer acceptance before cascade, #362 §2.1).
                 Optional<Long> movedOwnerId = reservationService.moveToAsset(
                         threatened.getId(),
-                        overdueAssetId,
+                        overdueAsset.id(),
                         sub.id(),
-                        "Preventive cascade reassignment: previous holder on asset #" + overdueAssetId + " is OVERDUE");
+                        "Preventive cascade reassignment: previous holder on " + overdueAsset.name() + " is OVERDUE");
                 if (movedOwnerId.isPresent()) {
                     notifySafely(
                             movedOwnerId.get(),
                             "Proactive Reservation Reassignment",
-                            "Because the previous holder has not yet returned asset #" + overdueAssetId
+                            "Because the previous holder has not yet returned " + overdueAsset.name()
                                     + ", your upcoming reservation #" + threatened.getId()
-                                    + " has been proactively moved to substitute asset " + sub.name() + ".");
+                                    + " (" + slot + ") has been proactively moved from " + overdueAsset.name()
+                                    + " to " + sub.name() + " (same model substitute).");
                     return true;
                 }
                 return false;

@@ -140,7 +140,12 @@ class ReservationLifecycleServiceTest {
         verify(holdService, never()).sweepExpiredHolds(any());
         verify(notificationService).notifyUser(eq(101L), eq("Reservation Marked as No-Show"), any());
         verify(notificationService).notifyUser(eq(102L), eq("Equipment Overdue"), any());
-        verify(notificationService).notifyUser(eq(103L), eq("Proactive Reservation Reassignment"), any());
+        verify(notificationService)
+                .notifyUser(
+                        eq(103L),
+                        eq("Proactive Reservation Reassignment"),
+                        eq(
+                                "Because the previous holder has not yet returned Scope 1, your upcoming reservation #33 (Mon, 2 Nov 10:30–12:00) has been proactively moved from Scope 1 to Scope 2 (same model substitute)."));
     }
 
     @Test

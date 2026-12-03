@@ -426,7 +426,7 @@ export default function MyReservationsPage() {
             )}
             {r.originalAssetId && (
               <Tooltip
-                label={`Moved by reassignment engine because ${origAsset?.name ?? `Asset #${r.originalAssetId}`} was damaged.`}
+                label={`Moved by reassignment engine because ${origAsset?.name ?? `Asset #${r.originalAssetId}`} became unavailable.`}
               >
                 <Badge
                   size="xs"
