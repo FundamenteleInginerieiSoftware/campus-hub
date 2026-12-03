@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-12-04
 **Files:** `frontend/src/theme.ts`, `frontend/src/components/PhotoPicker.tsx`, `CloseIncidentModal.tsx`, `ReportIncidentModal.tsx`, `IncidentPhotoModal.tsx`, `PagedTable.tsx`, `frontend/src/pages/IncidentQueuePage.tsx`, `AdminReliabilityPage.tsx`, `IncidentDetailsPage.tsx`, `AdminUsersPage.tsx`, `PlaceholderPage.tsx` (deleted), `docs/modules/frontend.md`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** PR C of #467 (items 12–19)
+**PR:** #478, PR C of #467 (items 12–19)
 
 ---
 
