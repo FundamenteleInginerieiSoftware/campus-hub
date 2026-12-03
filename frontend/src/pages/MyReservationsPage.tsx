@@ -26,6 +26,7 @@ import {
 } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
+import { subscribeLive } from '../api/live.ts'
 import {
   acceptTransfer,
   cancelWaitlistEntry,
@@ -187,6 +188,32 @@ export default function MyReservationsPage() {
     setLoading(true)
     setReloadToken((t) => t + 1)
   }
+
+  // Subscribe to Liviu's SSE live stream (#290, #398) so damage reassignments, force-cancellations,
+  // or waitlist promotions update the student's rows in place without a manual page reload.
+  // Debounce rapid event bursts (e.g., multi-item bundle notifications) into a single refresh.
+  useEffect(() => {
+    let refreshTimer: number | undefined
+    const off = subscribeLive(() => {
+      if (refreshTimer !== undefined) {
+        window.clearTimeout(refreshTimer)
+      }
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined
+        // Call the state setters inline rather than reloadReservations() so this mount-only ([])
+        // effect stays free of non-memoized function dependencies under react-hooks/exhaustive-deps.
+        setError(null)
+        setLoading(true)
+        setReloadToken((t) => t + 1)
+      }, 250)
+    })
+    return () => {
+      off()
+      if (refreshTimer !== undefined) {
+        window.clearTimeout(refreshTimer)
+      }
+    }
+  }, [])
 
   // Fetch summary counts and pending transfers for the student.
   useEffect(() => {
