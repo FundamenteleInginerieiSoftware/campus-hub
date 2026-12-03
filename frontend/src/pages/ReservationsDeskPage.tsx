@@ -19,9 +19,11 @@ import { fetchAdminUser, type AdminUser } from '../api/adminUsers.ts'
 import { errorMessage } from '../api/errorMessages.ts'
 import { checkOutReservation, returnReservation, searchReservations } from '../api/reservationDesk.ts'
 import { takesOutOfUseAtOnce, type Incident } from '../api/incidents.ts'
+import { MAX_SUBJECT_LENGTH } from '../api/notifications.ts'
 import type { VerifiedStudent } from '../api/pickupPass.ts'
 import { fetchAssetSummary, type AssetSummary, type Reservation, type ReservationStatus } from '../api/reservations.ts'
 import type { PageResponse } from '../api/types.ts'
+import ContactUserModal from '../components/ContactUserModal.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import ReportIncidentModal from '../components/ReportIncidentModal.tsx'
@@ -30,6 +32,7 @@ import { VerifiedMark, VerifyStudentDialog } from './ReservationsDeskParts.tsx'
 
 type Tab = 'pickup' | 'out' | 'overdue'
 type VerifyDialogTarget = { kind: 'any' } | { kind: 'student'; userId: number }
+type ContactTarget = { userId: number; recipientLabel: string; initialSubject: string }
 
 // Each tab is one status. Only "To pick up" uses the chosen day: equipment that is out or overdue
 // has to come back whatever day it was booked for, so those tabs show all of it.
@@ -58,6 +61,11 @@ function timeOf(iso: string): string {
 function dayOf(iso: string): string {
   const [year, month, day] = iso.split('T')[0].split('-')
   return `${day}.${month}.${year}`
+}
+
+function defaultContactSubject(reservation: Reservation, assetName: string): string {
+  const prefix = reservation.status === 'OVERDUE' ? 'Overdue return: ' : 'About your booking of '
+  return `${prefix}${assetName} (#${reservation.id})`.slice(0, MAX_SUBJECT_LENGTH)
 }
 
 function searchFor(tab: Tab, date: string, page: number, userId?: number) {
@@ -94,6 +102,8 @@ export default function ReservationsDeskPage() {
   const [notice, setNotice] = useState<string | null>(null)
   // The asset whose "Report damage" form is open (Stefania's modal, pre-filled with this asset).
   const [reportAssetId, setReportAssetId] = useState<number | null>(null)
+  // The student whose "Contact" form is open (Liviu's ContactUserModal -> POST /api/v1/admin/notifications/users/{userId}).
+  const [contactTarget, setContactTarget] = useState<ContactTarget | null>(null)
 
   // Students whose pickup code was checked at the desk, by user id (kept until the page is left).
   const [verified, setVerified] = useState<Record<number, VerifiedStudent>>({})
@@ -346,6 +356,26 @@ export default function ReservationsDeskPage() {
   // Larger touch targets (36px vs 30px) on phone cards where admins tap with a thumb.
   const actionButtonSize = isPhone ? 'sm' : 'xs'
 
+  function studentLabelFor(userId: number): string {
+    return verified[userId]?.fullName ?? users[userId]?.fullName ?? `Student #${userId}`
+  }
+
+  function openContact(reservation: Reservation) {
+    const assetName = assets[reservation.assetId]?.name ?? `Asset #${reservation.assetId}`
+    setContactTarget({
+      userId: reservation.userId,
+      recipientLabel: studentLabelFor(reservation.userId),
+      initialSubject: defaultContactSubject(reservation, assetName),
+    })
+  }
+
+  // Liviu's ContactUserModal calls POST /api/v1/admin/notifications/users/{userId} and closes itself.
+  // Sending a message does not change any booking, so we show a confirmation notice without reloading.
+  function handleContactSent(recipientLabel: string) {
+    setActionError(null)
+    setNotice(`Message sent to ${recipientLabel}.`)
+  }
+
   const columns: Column<Reservation>[] = [
     {
       header: 'Time',
@@ -406,8 +436,18 @@ export default function ReservationsDeskPage() {
     {
       header: 'Action',
       render: (r) => {
-        const assetName = assets[r.assetId]?.name ?? `asset #${r.assetId}`
-        const studentName = verified[r.userId]?.fullName ?? users[r.userId]?.fullName ?? `student #${r.userId}`
+        const assetName = assets[r.assetId]?.name ?? `Asset #${r.assetId}`
+        const studentName = studentLabelFor(r.userId)
+        const contactButton = (
+          <Button
+            size={actionButtonSize}
+            variant="light"
+            aria-label={`Contact ${studentName} about ${assetName}`}
+            onClick={() => openContact(r)}
+          >
+            Contact
+          </Button>
+        )
         const reportButton = (
           <Button
             size={actionButtonSize}
@@ -422,7 +462,8 @@ export default function ReservationsDeskPage() {
         )
         if (r.status === 'CONFIRMED') {
           return (
-            <Group gap="xs" justify="flex-end" wrap={isPhone ? 'wrap' : 'nowrap'}>
+            <Group gap="xs" justify="flex-end" wrap="wrap">
+              {contactButton}
               {reportButton}
               {!verified[r.userId] && (
                 <Button
@@ -448,7 +489,8 @@ export default function ReservationsDeskPage() {
         }
         if (r.status === 'CHECKED_OUT' || r.status === 'OVERDUE') {
           return (
-            <Group gap="xs" justify="flex-end" wrap={isPhone ? 'wrap' : 'nowrap'}>
+            <Group gap="xs" justify="flex-end" wrap="wrap">
+              {contactButton}
               {reportButton}
               <Button
                 size={actionButtonSize}
@@ -585,12 +627,22 @@ export default function ReservationsDeskPage() {
           onVerified={(student) => handleVerified(student, verifyTarget.kind === 'any')}
         />
       )}
+
+      {contactTarget !== null && (
+        <ContactUserModal
+          userId={contactTarget.userId}
+          recipientLabel={contactTarget.recipientLabel}
+          initialSubject={contactTarget.initialSubject}
+          onClose={() => setContactTarget(null)}
+          onSent={() => handleContactSent(contactTarget.recipientLabel)}
+        />
+      )}
     </>
   )
 }
 
 function StatusBadge({ status }: { status: ReservationStatus }) {
-  // Keeps status pills from truncating inside narrow table columns or phone cards.
+  // Keeps status pills untruncated ("TO PICK UP") inside narrow columns, phone cards, or four-button rows.
   const style = { minWidth: 'max-content' } as const
   if (status === 'CONFIRMED')
     return (
