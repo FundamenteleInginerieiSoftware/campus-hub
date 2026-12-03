@@ -1,4 +1,5 @@
 import { apiFetch } from './client.ts'
+import type { PageResponse } from './types.ts'
 
 export const MAX_SUBJECT_LENGTH = 150
 export const MAX_BODY_LENGTH = 2000
@@ -6,6 +7,14 @@ export const MAX_BODY_LENGTH = 2000
 export interface AdminMessagePayload {
   subject: string
   body: string
+}
+
+export interface SavedNotification {
+  id: number
+  subject: string
+  body: string
+  createdAt: string
+  readAt: string | null
 }
 
 /**
@@ -17,4 +26,24 @@ export function sendAdminMessage(userId: number, payload: AdminMessagePayload): 
     method: 'POST',
     body: payload,
   })
+}
+
+/** Lists the logged-in user's saved notifications, newest first (#411). */
+export function getMyNotifications(page = 0, size = 15): Promise<PageResponse<SavedNotification>> {
+  return apiFetch<PageResponse<SavedNotification>>(`/notifications/me?page=${page}&size=${size}`)
+}
+
+/** Returns the logged-in user's unread notification count for the header bell badge (#411). */
+export function getUnreadNotificationCount(): Promise<{ unreadCount: number }> {
+  return apiFetch<{ unreadCount: number }>('/notifications/me/unread-count')
+}
+
+/** Marks all unread notifications of the logged-in user as read (#411). */
+export function markAllNotificationsRead(): Promise<void> {
+  return apiFetch<void>('/notifications/me/read-all', { method: 'POST' })
+}
+
+/** Marks one notification owned by the logged-in user as read (#411). */
+export function markNotificationRead(id: number): Promise<void> {
+  return apiFetch<void>(`/notifications/me/${id}/read`, { method: 'POST' })
 }
