@@ -1,4 +1,5 @@
 import { Center, Image, Loader, Modal } from '@mantine/core'
+import { useMediaQuery } from '@mantine/hooks'
 import { useEffect, useState } from 'react'
 import { fetchIncidentPhoto } from '../api/incidents.ts'
 import ErrorAlert from './ErrorAlert.tsx'
@@ -16,6 +17,8 @@ type Props = {
 export default function IncidentPhotoModal({ incidentId, onClose }: Props) {
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
+  // Phone width (36em = 576px): the photo takes the whole screen instead of a small window (#467 item 15).
+  const isPhone = useMediaQuery('(max-width: 36em)')
 
   useEffect(() => {
     let objectUrl: string | null = null
@@ -36,7 +39,7 @@ export default function IncidentPhotoModal({ incidentId, onClose }: Props) {
   }, [incidentId])
 
   return (
-    <Modal opened onClose={onClose} title={`Photo of incident #${incidentId}`} size="xl" centered>
+    <Modal opened onClose={onClose} title={`Photo of incident #${incidentId}`} size="xl" fullScreen={isPhone} centered>
       <ErrorAlert error={error} />
       {!error && !url && (
         <Center py="xl">

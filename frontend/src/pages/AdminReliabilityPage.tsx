@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Collapse, List, Paper, SegmentedControl, Text, Tooltip } from '@mantine/core'
+import { Anchor, Badge, Button, Collapse, List, Paper, SegmentedControl, Text } from '@mantine/core'
 import { IconInfoCircle } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
@@ -91,17 +91,13 @@ export default function AdminReliabilityPage() {
       header: 'Level',
       render: (r) =>
         r.level === 'INSPECT' ? (
-          <Tooltip label="Send it for inspection">
-            <Badge color="red" style={NO_SHRINK}>
-              Inspect
-            </Badge>
-          </Tooltip>
+          <Badge color="red" style={NO_SHRINK}>
+            Inspect
+          </Badge>
         ) : (
-          <Tooltip label="Keep an eye on it">
-            <Badge color="yellow" style={NO_SHRINK}>
-              Watch
-            </Badge>
-          </Tooltip>
+          <Badge color="yellow" style={NO_SHRINK}>
+            Watch
+          </Badge>
         ),
     },
     {
@@ -197,6 +193,12 @@ export default function AdminReliabilityPage() {
       </Collapse>
 
       <ErrorAlert error={error} />
+      {/* The meaning of the two levels used to be only in a tooltip, which touch and keyboard users never see
+          (#467 item 14). Same numbers as ReliabilityCalculator. */}
+      <Text size="sm" c="dimmed" mb="sm">
+        <b>Inspect</b> = send the unit for inspection (3 or more failures, or 2 or more and failing at least 2x as
+        often as its model). <b>Watch</b> = keep an eye on it (at least 1 failure).
+      </Text>
       {/* On an error the table is hidden, so "Every unit is healthy" is never shown for a report that failed. */}
       {!error && (
         <PagedTable

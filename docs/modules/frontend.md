@@ -49,7 +49,7 @@ Shared files are changed in their own small PR, so everyone notices.
    }
    ```
 2. **Page:** create `src/pages/<Name>Page.tsx`. Start with `<PageHeader>`, show errors with `<ErrorAlert>`, lists with `<PagedTable>`.
-3. **Route:** in `src/App.tsx`, replace your `<PlaceholderPage>` with your page. Admin pages go inside the `admin` route (it already checks the role).
+3. **Route:** in `src/App.tsx`, add your page as a lazy route (see how the other pages are declared). Admin pages go inside the `admin` route (it already checks the role).
 4. **Menu:** only if it's a new menu entry, add a line in `src/layout/navigation.ts`.
 5. **Error codes:** add your module's codes to `src/api/errorMessages.ts`.
 6. **PR:** screenshots in light and dark mode, `npm run lint && npm run build` green.

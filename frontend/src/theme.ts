@@ -48,11 +48,16 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     '--mantine-color-dimmed': '#59636e',
     // Same bug for light yellow badges: Mantine's yellow text (#e67700) was 2.69:1 on its pale background.
     '--mantine-color-yellow-light-color': '#8a5200',
+    // Bug fixed (#467 item 12): Mantine's error red (#fa5252 light, #e03131 dark) was 3.04:1 and 4.11:1 on our
+    // backgrounds. Fix: red.9 here (5.04:1 on the page, 5.46:1 on white) and red.4 in dark mode (7.37:1 on a dark
+    // card), so every error text (field errors, the photo error) passes AA.
+    '--mantine-color-error': '#c92a2a',
   },
   dark: {
     '--mantine-color-body': '#0d1320',
     '--app-surface': '#141c2b',
     // Dark mode had the same problem (4.44:1 on dark cards); this grey gives 6.77:1.
     '--mantine-color-dimmed': '#9aa4b2',
+    '--mantine-color-error': '#ff8787',
   },
 })

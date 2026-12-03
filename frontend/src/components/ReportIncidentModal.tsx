@@ -1,5 +1,5 @@
 import { Alert, Button, Group, Modal, Select, Stack, Text, Textarea } from '@mantine/core'
-import { useDebouncedValue } from '@mantine/hooks'
+import { useDebouncedValue, useMediaQuery } from '@mantine/hooks'
 import { IconCheck } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import {
@@ -48,6 +48,8 @@ export default function ReportIncidentModal({ onClose, onReported, initialAssetI
   const [resultsFor, setResultsFor] = useState<string | null>(null)
 
   const [submitting, setSubmitting] = useState(false)
+  // Phone width (36em = 576px): the window takes the whole screen, so the form has room (#467 item 15).
+  const isPhone = useMediaQuery('(max-width: 36em)')
   const [error, setError] = useState<unknown>(null)
   // Kept apart from error: a failed search must not look like a failed report.
   const [searchError, setSearchError] = useState<string | null>(null)
@@ -155,7 +157,18 @@ export default function ReportIncidentModal({ onClose, onReported, initialAssetI
   }
 
   return (
-    <Modal opened onClose={handleClose} title="Report a problem" size="lg" centered>
+    // Locked while sending, like CloseIncidentModal (#467 item 13).
+    <Modal
+      opened
+      onClose={handleClose}
+      closeOnClickOutside={!submitting}
+      closeOnEscape={!submitting}
+      withCloseButton={!submitting}
+      title="Report a problem"
+      size="lg"
+      fullScreen={isPhone}
+      centered
+    >
       <Stack>
         {savedIncident && (
           <Alert color="green" icon={<IconCheck size={18} />}>
