@@ -47,7 +47,7 @@ Every document has two parts:
 | 25 | [`25-missing-error-texts.md`](./25-missing-error-texts.md) | The last missing error texts | #428 (Closes #393) | how the missing codes were found (backend scan + contract table), 17 texts, why some say "reload the page" |
 | 26 | [`26-forgot-password-link.md`](./26-forgot-password-link.md) | "Forgot password?" on Login | #440 (Refs #430) | two public routes outside `RequireAuth`, why the `?token=` link must not bounce to Login, `INVALID_RESET_TOKEN` text |
 | 27 | [`27-my-account-page.md`](./27-my-account-page.md) | One page for your account | #441 (Closes #431) | the two windows turned into page sections, name saved with a button vs the switch at once, `updateUser` after the `PATCH`, member-since date without time-zone shifts |
-| 28 | [`28-theme-contrast-and-fonts.md`](./28-theme-contrast-and-fonts.md) | Readable colours, dark mode by default, our own fonts | #TBD (Refs #467) | dimmed grey and `autoContrast` ratios, reduced motion, underlined auth links, `defaultColorScheme="auto"` + no-flash script, self-hosted `@fontsource` fonts |
+| 28 | [`28-theme-contrast-and-fonts.md`](./28-theme-contrast-and-fonts.md) | Readable colours, dark mode by default, our own fonts | #473 (Refs #467) | dimmed grey and `autoContrast` ratios, reduced motion, underlined auth links, `defaultColorScheme="auto"` + no-flash script, self-hosted `@fontsource` fonts |
 
 ---
 

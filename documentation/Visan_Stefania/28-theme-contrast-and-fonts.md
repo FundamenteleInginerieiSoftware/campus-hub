@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-12-03
 **Files:** `frontend/src/theme.ts`, `frontend/src/main.tsx`, `frontend/index.html`, `frontend/package.json` (+ lock), `frontend/src/pages/LoginPage.tsx`, `RegisterPage.tsx`, `ForgotPasswordPage.tsx`, `ResetPasswordPage.tsx`, `docs/whats-left.md`, `AGENTS.md`, this folder's README
-**PR:** #TBD (Refs #467, items 1–6)
+**PR:** #473 (Refs #467, items 1–6)
 
 ---
 
