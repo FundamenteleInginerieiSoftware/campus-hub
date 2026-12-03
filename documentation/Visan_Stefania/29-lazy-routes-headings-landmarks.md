@@ -34,13 +34,17 @@ The rest helps people who use a keyboard or a screen reader:
 ### 2. Two details worth explaining at the defense
 
 - **Why two `Suspense`:** a lazy page "waits" at the nearest `Suspense` above it. With only the one in `App.tsx`, the whole screen (menu included) would turn into a spinner while a page downloads. The one inside `AppLayout` keeps the menu and top bar on screen.
-- **Why the focus moves on the next frame:** the effect runs when the address changes, but a lazy page may not have drawn its `<h1>` yet. `requestAnimationFrame` waits one frame; if there is still no heading, `<main id="main-content" tabIndex={-1}>` gets the focus. Not on the first render, so a fresh page load starts at the top as usual. `tabIndex={-1}` makes the heading focusable from code without adding it to the Tab order.
+- **Why the focus search repeats:** the effect runs when the address changes, but a lazy page may not have downloaded yet, and some pages (Inventory, Equipment health, My account) show their `<h1>` only after their data arrives. A first version looked once, on the next frame, and testing showed the focus stayed on `<body>` for those three pages. Now it looks every 50 ms for up to 2 s; if there is still no heading, `<main id="main-content" tabIndex={-1}>` gets the focus. Not on the first render, so a fresh page load starts at the top as usual. `tabIndex={-1}` makes the heading focusable from code without adding it to the Tab order.
 
 ### 3. Teammates
 
 `AssetDetailsPage.tsx` (Liviu) and `CalendarSyncPage.tsx` (Calin) still have `order={2}` / `order={3}` / `order={4}` titles. After the merge I post the exact lines from #467 item 8 for them; I don't edit their files. A new page now needs a `lazy(...)` line in `App.tsx`.
 
-### 4. How to test
+### 4. Checked in the browser
+
+As admin, every one of the 11 menu entries: the tab title changes, exactly one `<h1>`, `aria-current` on the right entry, focus on the page's `<h1>` after the click, no console error. `/login`: title "Sign in · Campus Hub", one `<h1>`, one `<main>`. At 375 px the menu button switches `aria-expanded` false → true and the page has no sideways scroll.
+
+## 5. How to test
 
 1. `cd frontend`, then `npm run lint && npx tsc -b && npm run build`: pass, no "larger than 500 kB" warning, `index-*.js` under 500 kB.
 2. `npm run dev`, log in as admin, click every menu entry: each page opens (a short loader at most), no blank screen, no console error.

@@ -54,12 +54,20 @@ export default function AppLayout() {
       firstRender.current = false
       return
     }
-    // Next frame: by then the (lazy) page has rendered its heading. Falls back to <main> if a page has no <h1> yet.
-    const frame = requestAnimationFrame(() => {
-      const target = document.querySelector<HTMLElement>('main h1') ?? document.getElementById('main-content')
-      target?.focus({ preventScroll: true })
-    })
-    return () => cancelAnimationFrame(frame)
+    // Bug fixed while testing: looking once on the next frame missed pages that are downloaded or load their data
+    // first (Inventory, Equipment health, My account): their <h1> appears later, so the focus stayed on <body>.
+    // Fix: look again every 50 ms for up to 2 s; if a page never shows an <h1>, focus <main> instead.
+    let tries = 0
+    const timer = window.setInterval(() => {
+      const heading = document.querySelector<HTMLElement>('main h1')
+      tries += 1
+      if (heading || tries >= 40) {
+        window.clearInterval(timer)
+        const target = heading ?? document.getElementById('main-content')
+        target?.focus({ preventScroll: true })
+      }
+    }, 50)
+    return () => window.clearInterval(timer)
   }, [location.pathname, pageTitle])
 
   if (!user) {
