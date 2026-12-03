@@ -272,18 +272,19 @@ public class ReassignmentService {
                     ReassignmentBookingProcessor.ReassignmentExecutionResult result = resultOpt.get();
                     if (result.outcome() == ReassignmentOutcome.REASSIGNED) {
                         sendNotificationSafely(
-                                booking.userId(),
+                                ownerId,
                                 "Reservation Reassigned",
-                                "Your reservation #" + booking.id() + " has been reassigned to asset "
-                                        + result.substituteAssetName() + " due to equipment maintenance.");
+                                "Your reservation #" + booking.id() + " (" + slot + ") has been moved from "
+                                        + sourceName + " to " + result.substituteAssetName()
+                                        + " (" + strategyLabel + ") due to equipment maintenance.");
                     } else {
                         // The only other outcome is FORCE_CANCELLED.
                         sendNotificationSafely(
-                                booking.userId(),
+                                ownerId,
                                 "Reservation Cancelled",
-                                "Your reservation #" + booking.id()
-                                        + " has been cancelled due to equipment failure (incident #"
-                                        + event.incidentId() + ").");
+                                "Your reservation #" + booking.id() + " for " + sourceName + " (" + slot
+                                        + ") has been cancelled due to equipment failure (incident #"
+                                        + event.incidentId() + "); no substitute was available.");
                     }
                 }
             } catch (RuntimeException e) {

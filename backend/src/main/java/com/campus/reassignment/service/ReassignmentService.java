@@ -15,12 +15,13 @@ import com.campus.reservation.api.ReservationApi;
 import com.campus.reservation.api.ReservationSummary;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.BiFunction;
-import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -38,12 +39,21 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ReassignmentService {
 
+    private static final DateTimeFormatter SLOT_DAY_FORMATTER =
+            DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH);
+    private static final DateTimeFormatter SLOT_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+
     private final CatalogApi catalogApi;
     private final ReservationApi reservationApi;
     private final NotificationService notificationService;
     private final ReassignmentBookingProcessor bookingProcessor;
     private final ReassignmentLogRepository reassignmentLogRepository;
     private final Clock clock;
+
+    @FunctionalInterface
+    private interface ReassignedMessageBuilder {
+        String build(ReservationSummary booking, String sourceAssetName, String substituteName, String strategyLabel);
+    }
 
     /**
      * Handles an {@link AssetDamagedEvent} by iterating over affected upcoming reservations.
@@ -57,10 +67,13 @@ public class ReassignmentService {
         processAssetUnavailable(
                 event.assetId(),
                 (booking, damaged) -> bookingProcessor.processSingleBooking(event, booking, damaged),
-                (booking, substituteName) -> "Your reservation #" + booking.id() + " has been reassigned to asset "
-                        + substituteName + " due to equipment maintenance.",
-                booking -> "Your reservation #" + booking.id()
-                        + " has been cancelled due to equipment failure (incident #" + event.incidentId() + ").",
+                (booking, sourceName, substituteName, strategyLabel) -> "Your reservation #" + booking.id() + " ("
+                        + formatSlot(booking.start(), booking.end()) + ") has been moved from " + sourceName + " to "
+                        + substituteName + " (" + strategyLabel + ") due to equipment maintenance.",
+                (booking, sourceName) -> "Your reservation #" + booking.id() + " for " + sourceName + " ("
+                        + formatSlot(booking.start(), booking.end())
+                        + ") has been cancelled due to equipment failure (incident #" + event.incidentId()
+                        + "); no substitute was available.",
                 "reassignment");
     }
 
@@ -73,12 +86,13 @@ public class ReassignmentService {
         processAssetUnavailable(
                 event.assetId(),
                 (booking, retired) -> bookingProcessor.processSingleBooking(event, booking, retired),
-                (booking, substituteName) -> "Your reservation #" + booking.id()
-                        + " has been reassigned to asset " + substituteName
-                        + " because the original equipment was retired.",
-                booking -> "Your reservation #" + booking.id()
-                        + " has been cancelled because the assigned equipment was retired"
-                        + " and no substitute was available.",
+                (booking, sourceName, substituteName, strategyLabel) -> "Your reservation #" + booking.id() + " ("
+                        + formatSlot(booking.start(), booking.end()) + ") has been moved from " + sourceName + " to "
+                        + substituteName + " (" + strategyLabel + ") because " + sourceName
+                        + " was retired.",
+                (booking, sourceName) -> "Your reservation #" + booking.id() + " for " + sourceName + " ("
+                        + formatSlot(booking.start(), booking.end()) + ") has been cancelled because " + sourceName
+                        + " was retired and no substitute was available.",
                 "retirement reassignment");
     }
 
@@ -89,8 +103,8 @@ public class ReassignmentService {
                             AssetSummary,
                             Optional<ReassignmentBookingProcessor.ReassignmentExecutionResult>>
                     processor,
-            BiFunction<ReservationSummary, String, String> reassignedMessage,
-            Function<ReservationSummary, String> cancelledMessage,
+            ReassignedMessageBuilder reassignedMessage,
+            BiFunction<ReservationSummary, String, String> cancelledMessage,
             String logContext) {
         AssetSummary sourceAsset = catalogApi.getAsset(assetId);
         LocalDateTime now = now();
@@ -114,10 +128,17 @@ public class ReassignmentService {
                         sendNotificationSafely(
                                 ownerUserId,
                                 "Reservation Reassigned",
-                                reassignedMessage.apply(booking, result.substituteAssetName()));
+                                reassignedMessage.build(
+                                        booking,
+                                        sourceAsset.name(),
+                                        result.substituteAssetName(),
+                                        formatStrategy(result.strategyName())));
                     } else {
                         // The only other outcome is FORCE_CANCELLED.
-                        sendNotificationSafely(ownerUserId, "Reservation Cancelled", cancelledMessage.apply(booking));
+                        sendNotificationSafely(
+                                ownerUserId,
+                                "Reservation Cancelled",
+                                cancelledMessage.apply(booking, sourceAsset.name()));
                     }
                 }
             } catch (RuntimeException e) {
@@ -125,6 +146,21 @@ public class ReassignmentService {
                         "Skipping {} for booking #{} due to concurrent update or failure", logContext, booking.id(), e);
             }
         }
+    }
+
+    private static String formatSlot(LocalDateTime start, LocalDateTime end) {
+        return start.format(SLOT_DAY_FORMATTER) + " " + start.format(SLOT_TIME_FORMATTER) + "–"
+                + end.format(SLOT_TIME_FORMATTER);
+    }
+
+    private static String formatStrategy(String strategyName) {
+        if ("SameModelStrategy".equals(strategyName)) {
+            return "same model substitute";
+        }
+        if ("SameCategoryStrategy".equals(strategyName)) {
+            return "same category substitute";
+        }
+        return strategyName != null && !strategyName.isBlank() ? strategyName + " substitute" : "automatic substitute";
     }
 
     // Bug fixed (#123): whole seconds, like the contract format (2026-11-03T14:00:00), so timestamps
