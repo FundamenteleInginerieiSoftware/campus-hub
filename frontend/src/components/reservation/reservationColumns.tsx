@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Text, Tooltip } from '@mantine/core'
+import { Badge, Button, Group, Stack, Text, Tooltip } from '@mantine/core'
 import {
   IconAlertTriangle,
   IconArrowsExchange,
@@ -17,6 +17,7 @@ import {
   type ReservationStatus,
 } from '../../api/reservations.ts'
 import type { Column } from '../PagedTable.tsx'
+import ReturnFeedbackPrompt from '../ReturnFeedbackPrompt.tsx'
 import {
   CHECKOUT_GRACE_MINUTES,
   CLOSE_MINUTES,
@@ -71,10 +72,18 @@ function statusLabel(status: ReservationStatus): string {
 type BuildColumnsParams = {
   rows: Reservation[]
   assetCache: Record<number, AssetSummary>
+  answeredFeedbackIds: Set<number> | null
+  onFeedbackAnswered: (reservationId: number) => void
   onOpenModal: (modal: ReservationModalState) => void
 }
 
-export function buildReservationColumns({ rows, assetCache, onOpenModal }: BuildColumnsParams): Column<Reservation>[] {
+export function buildReservationColumns({
+  rows,
+  assetCache,
+  answeredFeedbackIds,
+  onFeedbackAnswered,
+  onOpenModal,
+}: BuildColumnsParams): Column<Reservation>[] {
   // Show "Cancel bundle" only on the first cancellable row of each bundle on the current page.
   const firstCancellableBundleRowId = new Map<string, number>()
   const nowForBundleCheck = nowInBucharest()
@@ -215,8 +224,10 @@ export function buildReservationColumns({ rows, assetCache, onOpenModal }: Build
         const cachedAsset = assetCache[r.assetId]
         const assetName = cachedAsset?.name ?? `asset #${r.assetId}`
         const canBookAgain = isPastReservation && cachedAsset !== undefined && cachedAsset.status !== 'RETIRED'
+        const showReturnFeedback =
+          r.status === 'RETURNED' && answeredFeedbackIds !== null && !answeredFeedbackIds.has(r.id)
 
-        return (
+        const actionButtons = (
           <Group gap="xs" wrap="wrap">
             {canShowPickupPass && (
               <Tooltip label="Open your rotating 6-digit code and QR pass for the lab desk">
@@ -332,6 +343,17 @@ export function buildReservationColumns({ rows, assetCache, onOpenModal }: Build
               </Button>
             </Tooltip>
           </Group>
+        )
+
+        if (!showReturnFeedback) {
+          return actionButtons
+        }
+
+        return (
+          <Stack gap={6}>
+            {actionButtons}
+            <ReturnFeedbackPrompt reservationId={r.id} onAnswered={() => onFeedbackAnswered(r.id)} />
+          </Stack>
         )
       },
     },

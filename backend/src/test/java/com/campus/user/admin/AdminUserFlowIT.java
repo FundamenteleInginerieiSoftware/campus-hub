@@ -88,6 +88,18 @@ class AdminUserFlowIT {
 
         assertThat(ids(admins)).containsExactlyInAnyOrder(adminId, otherAdminId);
         assertThat(ids(students)).containsExactly(studentId);
+
+        // The enabled filter was named in this test but never checked (JaCoCo showed the branch as missed, #467 P2-8).
+        postAs(admin, "/api/v1/admin/users/" + studentId + "/disable");
+        MvcResult disabled = getAs(admin, "/api/v1/admin/users?q=uadmflow&enabled=false&size=100");
+        MvcResult enabled = getAs(admin, "/api/v1/admin/users?q=uadmflow&enabled=true&size=100");
+
+        assertThat(ids(disabled))
+                .as("enabled=false lists only the disabled student; see AdminUserService.search (enabled predicate)")
+                .containsExactly(studentId);
+        assertThat(ids(enabled))
+                .as("enabled=true leaves the disabled student out; see AdminUserService.search (enabled predicate)")
+                .containsExactlyInAnyOrder(adminId, otherAdminId);
     }
 
     // "%" must match a real percent sign, not "anything".

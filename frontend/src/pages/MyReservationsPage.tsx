@@ -25,6 +25,8 @@ export default function MyReservationsPage() {
     listState,
     summary,
     assetCache,
+    answeredFeedbackIds,
+    markFeedbackAnswered,
     activeModal,
     setActiveModal,
     feedback,
@@ -40,6 +42,8 @@ export default function MyReservationsPage() {
   const columns = buildReservationColumns({
     rows: listState.pageData?.content ?? [],
     assetCache,
+    answeredFeedbackIds,
+    onFeedbackAnswered: markFeedbackAnswered,
     onOpenModal: setActiveModal,
   })
 
