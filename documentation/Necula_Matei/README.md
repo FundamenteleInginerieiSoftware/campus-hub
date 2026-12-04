@@ -118,6 +118,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 90 | [90-decision-swap-chat-dropped.md](90-decision-swap-chat-dropped.md) | Decision of 3 Dec: the anonymous swap chat (#418 item 4) is dropped; Transfer covers the need |
 | 91 | [91-status-notes-no-conflicts.md](91-status-notes-no-conflicts.md) | Status notes instead of shared status lines: one new file per PR in `docs/status-notes/`, weekly fold `scripts/fold-status.py`, `AGENTS.md` §7 moved to `docs/status.md`, `docs-check` requires the note (old way accepted until 11 Dec) |
 | 92 | [92-status-readable.md](92-status-readable.md) | Status page you can read: notes folder renamed to `docs/status-notes/` (it looked like an empty `docs/status`), `docs/status.md` starts with "Landed since 4 Dec", one bullet per PR, stale lines refreshed, first fold run; Python cache removed from the repo |
+| 93 | [93-ses-inbox-save.md](93-ses-inbox-save.md) | Prod `SesNotificationService` now saves the bell inbox row (Liviu's `NotificationInboxService`) before the live push and the mail, in its own try/catch; opted-out users and failed mails keep the row (#411, #471 item 4) |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
