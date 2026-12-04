@@ -15,6 +15,7 @@ import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,6 +61,13 @@ public class LabRoomService {
     @Transactional
     public LabRoomResponse update(Long id, LabRoomRequest request) {
         LabRoom labRoom = findOrThrow(id);
+        // Two admins editing the same lab room: the second save must not silently overwrite the first (#468).
+        if (request.version() != null
+                && labRoom.getVersion() != null
+                && !request.version().equals(labRoom.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(LabRoom.class, id);
+        }
+
         String normalizedCode = request.code().trim().toUpperCase(Locale.ROOT);
         // Guard against characters whose uppercase expands (e.g. 'ß' -> 'SS') exceeding VARCHAR(20) (#167).
         if (normalizedCode.length() > 20) {

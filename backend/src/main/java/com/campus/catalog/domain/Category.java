@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -25,6 +26,10 @@ public class Category {
 
     @Column(length = 500)
     private String description;
+
+    // Optimistic locking so two admins editing the same category cannot silently overwrite each other (#468).
+    @Version
+    private Long version;
 
     public Category(String name, String description) {
         this.name = name.trim();

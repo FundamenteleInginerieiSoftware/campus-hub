@@ -38,7 +38,8 @@ class LabRoomControllerTest {
     @Test
     @WithMockUser(roles = "STUDENT")
     void studentCanListLabRooms() throws Exception {
-        when(labRoomService.listAll()).thenReturn(List.of(new LabRoomResponse(1L, "EC105", "Electronics Lab", "EC")));
+        when(labRoomService.listAll())
+                .thenReturn(List.of(new LabRoomResponse(1L, "EC105", "Electronics Lab", "EC", 0L)));
 
         mockMvc.perform(get("/api/v1/lab-rooms"))
                 .andExpect(status().isOk())
@@ -61,7 +62,7 @@ class LabRoomControllerTest {
     @WithMockUser(roles = "ADMIN")
     void adminCreateReturns201() throws Exception {
         when(labRoomService.create(any(LabRoomRequest.class)))
-                .thenReturn(new LabRoomResponse(2L, "EC203", "Embedded Lab", "EC"));
+                .thenReturn(new LabRoomResponse(2L, "EC203", "Embedded Lab", "EC", 0L));
 
         mockMvc.perform(post("/api/v1/admin/lab-rooms")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -102,7 +103,7 @@ class LabRoomControllerTest {
     @WithMockUser(roles = "ADMIN")
     void adminUpdateReturns200() throws Exception {
         when(labRoomService.update(eq(2L), any(LabRoomRequest.class)))
-                .thenReturn(new LabRoomResponse(2L, "EC203", "Robotics Lab", "EC"));
+                .thenReturn(new LabRoomResponse(2L, "EC203", "Robotics Lab", "EC", 1L));
 
         mockMvc.perform(put("/api/v1/admin/lab-rooms/2")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -40,7 +40,8 @@ class CategoryControllerTest {
     @Test
     @WithMockUser(roles = "STUDENT")
     void studentCanListCategories() throws Exception {
-        when(categoryService.listAll()).thenReturn(List.of(new CategoryResponse(1L, "Oscilloscopes", "Signal lab")));
+        when(categoryService.listAll())
+                .thenReturn(List.of(new CategoryResponse(1L, "Oscilloscopes", "Signal lab", 0L)));
 
         mockMvc.perform(get("/api/v1/categories"))
                 .andExpect(status().isOk())
@@ -64,7 +65,7 @@ class CategoryControllerTest {
     @WithMockUser(roles = "ADMIN")
     void adminCreateReturns201() throws Exception {
         when(categoryService.create(any(CategoryRequest.class)))
-                .thenReturn(new CategoryResponse(10L, "Oscilloscopes", "Signal lab"));
+                .thenReturn(new CategoryResponse(10L, "Oscilloscopes", "Signal lab", 0L));
 
         mockMvc.perform(post("/api/v1/admin/categories")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -93,7 +94,7 @@ class CategoryControllerTest {
     @WithMockUser(roles = "ADMIN")
     void adminUpdateReturns200() throws Exception {
         when(categoryService.update(eq(10L), any(CategoryRequest.class)))
-                .thenReturn(new CategoryResponse(10L, "Cameras", "Video equipment"));
+                .thenReturn(new CategoryResponse(10L, "Cameras", "Video equipment", 1L));
 
         mockMvc.perform(put("/api/v1/admin/categories/10")
                         .contentType(MediaType.APPLICATION_JSON)

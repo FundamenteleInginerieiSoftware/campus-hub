@@ -29,6 +29,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class CategoryServiceTest {
@@ -179,6 +181,20 @@ class CategoryServiceTest {
         assertThrows(
                 DataIntegrityViolationException.class,
                 () -> categoryService.update(5L, new CategoryRequest("Cameras", "Video")));
+    }
+
+    @Test
+    void updateRejectsStaleVersion() {
+        Category existing = new Category("Old Name", "Old Desc");
+        ReflectionTestUtils.setField(existing, "version", 2L);
+        when(categoryRepository.findById(5L)).thenReturn(Optional.of(existing));
+
+        assertThrows(
+                ObjectOptimisticLockingFailureException.class,
+                () -> categoryService.update(5L, new CategoryRequest("Cameras", "Video", 1L)));
+
+        verify(categoryRepository, never()).saveAndFlush(any());
+        verify(auditService, never()).record(any(), any(), any(), any(), any());
     }
 
     @Test

@@ -194,6 +194,66 @@ class CatalogConcurrencyIT {
                 .containsOnlyKeys(a1, a2);
     }
 
+    @Test
+    void staleVersionOnCategoryAndLabRoomUpdateReturns409StaleVersion() throws Exception {
+        String tag = Long.toString(System.nanoTime(), 36);
+        String adminToken = registerAndLoginAdmin("cat-ver-" + tag + "@campus.test");
+        long categoryId = createCategory(adminToken, "VerCat-" + tag);
+        long labRoomId = createLabRoom(adminToken, "VR" + tag.substring(Math.max(0, tag.length() - 6)));
+
+        // Category: first edit with version 0 succeeds and bumps version to 1; second edit with version 0 returns 409
+        // STALE_VERSION (#468).
+        mockMvc.perform(put("/api/v1/admin/categories/" + categoryId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "name": "VerCat-Updated-%s", "description": "First edit", "version": 0 }
+                                """.formatted(tag)))
+                .andExpect(status().isOk());
+
+        MvcResult staleCat = mockMvc.perform(put("/api/v1/admin/categories/" + categoryId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "name": "VerCat-Stale-%s", "description": "Stale edit", "version": 0 }
+                                """.formatted(tag)))
+                .andReturn();
+        assertThat(staleCat.getResponse().getStatus())
+                .as(
+                        "second category edit with stale version 0 must return 409 (body=%s); see CategoryService.update",
+                        staleCat.getResponse().getContentAsString())
+                .isEqualTo(409);
+        assertThat((String) JsonPath.read(staleCat.getResponse().getContentAsString(), "$.code"))
+                .as("stale category update must carry STALE_VERSION; see GlobalExceptionHandler.handleStaleVersion")
+                .isEqualTo("STALE_VERSION");
+
+        // Lab room: first edit with version 0 succeeds and bumps version to 1; second edit with version 0 returns 409
+        // STALE_VERSION (#468).
+        mockMvc.perform(put("/api/v1/admin/lab-rooms/" + labRoomId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "code": "V1%s", "name": "First edit", "building": "B", "version": 0 }
+                                """.formatted(tag.substring(Math.max(0, tag.length() - 6)))))
+                .andExpect(status().isOk());
+
+        MvcResult staleRoom = mockMvc.perform(put("/api/v1/admin/lab-rooms/" + labRoomId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                { "code": "V2%s", "name": "Stale edit", "building": "B", "version": 0 }
+                                """.formatted(tag.substring(Math.max(0, tag.length() - 6)))))
+                .andReturn();
+        assertThat(staleRoom.getResponse().getStatus())
+                .as(
+                        "second lab room edit with stale version 0 must return 409 (body=%s); see LabRoomService.update",
+                        staleRoom.getResponse().getContentAsString())
+                .isEqualTo(409);
+        assertThat((String) JsonPath.read(staleRoom.getResponse().getContentAsString(), "$.code"))
+                .as("stale lab room update must carry STALE_VERSION; see GlobalExceptionHandler.handleStaleVersion")
+                .isEqualTo("STALE_VERSION");
+    }
+
     private String registerAndLoginAdmin(String email) throws Exception {
         createdAdminEmail = email;
         MvcResult reg = mockMvc.perform(post("/api/v1/auth/register")

@@ -9,11 +9,13 @@ export type Category = {
   id: number
   name: string
   description: string | null
+  version?: number
 }
 
 export type CategoryRequest = {
   name: string
   description?: string
+  version?: number
 }
 
 export type LabRoom = {
@@ -21,12 +23,14 @@ export type LabRoom = {
   code: string
   name: string
   building: string | null
+  version?: number
 }
 
 export type LabRoomRequest = {
   code: string
   name: string
   building?: string
+  version?: number
 }
 
 export type Asset = {
