@@ -21,6 +21,7 @@ import { Link, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth.ts'
 import PageLoader from '../components/PageLoader.tsx'
 import LiveToasts from '../live/LiveToasts.tsx'
+import NotificationBell from '../live/NotificationBell.tsx'
 import './AppLayout.css'
 import { menuFor, titleFor } from './navigation.ts'
 
@@ -102,17 +103,21 @@ export default function AppLayout() {
             aria-controls="app-navbar"
           />
           <Text fw={600}>{pageTitle}</Text>
-          <Tooltip label={colorScheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
-            <ActionIcon
-              ml="auto"
-              variant="default"
-              size="lg"
-              aria-label="Toggle color theme"
-              onClick={() => setColorScheme(colorScheme === 'dark' ? 'light' : 'dark')}
-            >
-              {colorScheme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
-            </ActionIcon>
-          </Tooltip>
+          {/* Liviu's saved inbox (#411), mounted once here like <LiveToasts /> below: the bell is on every page
+              after login, for students and admins, and its count goes up with each live message. */}
+          <Group gap="xs" ml="auto" wrap="nowrap">
+            <NotificationBell />
+            <Tooltip label={colorScheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
+              <ActionIcon
+                variant="default"
+                size="lg"
+                aria-label="Toggle color theme"
+                onClick={() => setColorScheme(colorScheme === 'dark' ? 'light' : 'dark')}
+              >
+                {colorScheme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
+              </ActionIcon>
+            </Tooltip>
+          </Group>
         </Group>
       </AppShell.Header>
 

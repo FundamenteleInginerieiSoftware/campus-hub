@@ -50,6 +50,7 @@ Every document has two parts:
 | 28 | [`28-theme-contrast-and-fonts.md`](./28-theme-contrast-and-fonts.md) | Readable colours, dark mode by default, our own fonts | #473 (Refs #467) | dimmed grey and `autoContrast` ratios, reduced motion, underlined auth links, `defaultColorScheme="auto"` + no-flash script, self-hosted `@fontsource` fonts |
 | 29 | [`29-lazy-routes-headings-landmarks.md`](./29-lazy-routes-headings-landmarks.md) | Faster first load, page titles, keyboard navigation | #474 (Refs #467) | 18 lazy routes + two `Suspense`, one `<h1>` per page, `<main>` on login pages, tab title + focus on navigation + skip link, accessible menu |
 | 30 | [`30-accessible-incident-users-components.md`](./30-accessible-incident-users-components.md) | Accessible incident windows, Users page and shared tables | #478 (Refs #467) | photo error alert + AA error red, locked windows, visible full report link and Inspect/Watch legend, full-screen phone windows, named pagination |
+| 31 | [`31-contact-reporter-and-notification-bell.md`](./31-contact-reporter-and-notification-bell.md) | Contact the reporter and the notification bell | Refs #432, #411 | Contact button in the Incident queue with Liviu's `ContactUserModal`; `NotificationBell` mounted in the top bar |
 
 ---
 
