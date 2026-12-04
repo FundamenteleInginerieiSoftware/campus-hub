@@ -79,7 +79,11 @@ export default function AuthLayout({ title, subtitle, children }: Props) {
 
       {/* The panel uses the same blue as the buttons (Mantine's filled primary colour, campus.6 in both modes since
           theme.ts sets primaryShade), so the page never shows two different blues side by side. */}
+      {/* aside: the panel is outside <main>, and text outside every landmark is skipped by screen-reader landmark
+          navigation (axe "region", found by the #467 item 20 scan). */}
       <Box
+        component="aside"
+        aria-label="About Campus Hub"
         visibleFrom="md"
         bg="var(--mantine-primary-color-filled)"
         c="white"

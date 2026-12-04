@@ -53,12 +53,15 @@ export default function PhotoPicker({ label, value, onChange, error, disabled = 
             <Text size="sm" truncate maw={200}>
               {value.name}
             </Text>
-            <CloseButton size="sm" aria-label="Remove the photo" onClick={clear} disabled={disabled} />
+            {/* size md = 28 px: "sm" was 22 px, under the 24 px minimum touch target of WCAG 2.5.8 (#467 item 12). */}
+            <CloseButton size="md" aria-label="Remove the photo" onClick={clear} disabled={disabled} />
           </Group>
         )}
       </Group>
       {error ? (
-        <Text size="xs" c="red">
+        // role="alert": a screen reader reads the rejection at once (it used to appear silently). The error colour is
+        // darker than plain red (#fa5252, 3.28:1 on white), so the text passes WCAG AA (#467 item 12).
+        <Text size="xs" c="var(--mantine-color-error)" role="alert">
           {error}
         </Text>
       ) : (

@@ -218,7 +218,7 @@ export default function AdminUsersPage() {
             changeFilter(() => setQ(value))
           }}
           maxLength={100}
-          w={260}
+          w={{ base: '100%', sm: 260 }}
         />
         <Select
           label="Role"
@@ -230,7 +230,7 @@ export default function AdminUsersPage() {
           ]}
           value={role}
           onChange={(value) => changeFilter(() => setRole(value as Role | null))}
-          w={160}
+          w={{ base: '100%', sm: 160 }}
         />
         <Select
           label="Status"
@@ -242,7 +242,7 @@ export default function AdminUsersPage() {
           ]}
           value={status}
           onChange={(value) => changeFilter(() => setStatus(value))}
-          w={160}
+          w={{ base: '100%', sm: 160 }}
         />
       </Group>
 
@@ -269,6 +269,10 @@ export default function AdminUsersPage() {
         <Modal
           opened
           onClose={() => busyId === null && setPending(null)}
+          // Locked while the request runs (#467 item 13).
+          closeOnClickOutside={busyId === null}
+          closeOnEscape={busyId === null}
+          withCloseButton={busyId === null}
           title={
             pending.action === 'disable'
               ? `Disable ${pending.user.fullName}?`

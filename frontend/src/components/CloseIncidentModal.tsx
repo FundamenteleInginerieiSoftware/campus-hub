@@ -52,7 +52,17 @@ export default function CloseIncidentModal({ incident, outcome, onClose, onDone 
   }
 
   return (
-    <Modal opened onClose={() => !submitting && onClose()} title={`${text.title} #${incident.id}`} centered>
+    // While the request runs the X, Esc and a click outside are switched off, so nothing looks clickable that does
+    // nothing (#467 item 13).
+    <Modal
+      opened
+      onClose={() => !submitting && onClose()}
+      closeOnClickOutside={!submitting}
+      closeOnEscape={!submitting}
+      withCloseButton={!submitting}
+      title={`${text.title} #${incident.id}`}
+      centered
+    >
       <Stack>
         <ErrorAlert error={error} />
         <Text size="sm" c="dimmed">
