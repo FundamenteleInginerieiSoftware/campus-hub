@@ -1422,9 +1422,10 @@ class ReservationServiceTest {
     @Test
     @DisplayName("ReservationApi: findById maps existing reservation into ReservationSummary")
     void findByIdReturnsSummaryWhenFound() {
-        LocalDateTime start = LocalDateTime.of(2026, 11, 2, 14, 0);
-        LocalDateTime end = LocalDateTime.of(2026, 11, 2, 16, 0);
-        Reservation r = new Reservation(USER_ID, ASSET_ID, start, end, LocalDateTime.of(2026, 11, 2, 10, 0));
+        LocalDateTime now = LocalDateTime.now(clock).withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime start = now.plusHours(4);
+        LocalDateTime end = now.plusHours(6);
+        Reservation r = new Reservation(USER_ID, ASSET_ID, start, end, now);
         r.checkOut(start);
         r.returnItem(end);
         when(reservationRepository.findById(99L)).thenReturn(Optional.of(r));
