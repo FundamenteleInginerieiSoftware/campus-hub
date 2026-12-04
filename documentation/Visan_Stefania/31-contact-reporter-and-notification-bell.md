@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead)
 **Date:** 2026-12-04
 **Files:** `frontend/src/pages/IncidentQueuePage.tsx`, `frontend/src/layout/AppLayout.tsx`, `frontend/src/theme.ts`, `docs/status-notes/Visan_Stefania/feat-frontend-contact-reporter-bell.md`, this folder's README
-**PR:** Refs #432, #411 (#467 P2-3 and P2-4)
+**PR:** #489 (Closes #432, Refs #411) (#467 P2-3 and P2-4)
 
 ---
 
