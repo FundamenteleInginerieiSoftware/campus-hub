@@ -273,7 +273,7 @@ class DemoFlowIT {
         requirePassed(10);
         String step = "Step 11 (incident photo, Stefania): POST /api/v1/incidents/{id}/photo should return 200 with"
                 + " hasPhoto = true and GET should give the same bytes back; see IncidentController.uploadPhoto/getPhoto,"
-                + " IncidentService.attachPhoto and LocalStorageService";
+                + " IncidentPhotoService.attachPhoto (+ IncidentService.attachStoredPhoto) and LocalStorageService";
         byte[] png = tinyPng();
         String body = call(
                 step,
