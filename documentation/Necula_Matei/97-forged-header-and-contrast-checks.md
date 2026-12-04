@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-04
-**Branch / PR:** `docs/security-contrast-checks` (#PR)
+**Branch / PR:** `docs/security-contrast-checks` (#488)
 **See also:** doc 80 (secret CloudFront header, step 5), checklist #471 item 6, Stefania's theme fix (#467, `frontend/src/theme.ts`)
 
 ---
