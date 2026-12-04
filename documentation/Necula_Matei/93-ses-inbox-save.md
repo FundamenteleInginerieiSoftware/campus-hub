@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-04
-**Branch / PR:** `feat/notification-ses-inbox-save` (#PR)
+**Branch / PR:** `feat/notification-ses-inbox-save` (#484)
 **See also:** Liviu's saved inbox and bell (#454, Refs #411), `docs/modules/common.md` (notification section), checklist #471 (item 4)
 
 ---
