@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-04
-**Branch / PR:** `docs/decisions-drop-meeting-row` (#PR)
+**Branch / PR:** `docs/decisions-drop-meeting-row` (#487)
 **See also:** `docs/decisions.md` (row of 2026-11-20: open decisions are settled by Matei)
 
 ---
