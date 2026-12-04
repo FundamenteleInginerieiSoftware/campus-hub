@@ -39,10 +39,14 @@ import {
   type Category,
   type LabRoom,
 } from '../api/catalog.ts'
+import { checkAvailability } from '../api/reservations.ts'
 import type { PageResponse } from '../api/types.ts'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
+import { DEFAULT_DURATION_MINUTES } from '../components/reservation/bookingRules.ts'
 import { statusBadgeColor } from './catalog/assetStatus.ts'
+import SlotAvailabilityBar from './catalog/SlotAvailabilityBar.tsx'
+import { toSlotWindow } from './catalog/slotHelpers.ts'
 
 function statusLabel(status: AssetStatus): string {
   switch (status) {
@@ -83,6 +87,15 @@ export default function CatalogPage() {
   const [labRoomId, setLabRoomId] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [page, setPage] = useState(0)
+
+  // Optional "Free in this slot" filter states (#404)
+  const [slotDay, setSlotDay] = useState<string | null>(null)
+  const [slotStartTime, setSlotStartTime] = useState<string | null>(null)
+  const [slotDuration, setSlotDuration] = useState<number>(DEFAULT_DURATION_MINUTES)
+  const [onlyFree, setOnlyFree] = useState(true)
+  const [freeAssetIds, setFreeAssetIds] = useState<Set<number> | null>(null)
+  const [checkingSlot, setCheckingSlot] = useState(false)
+  const [slotError, setSlotError] = useState<unknown | null>(null)
 
   // Loading & error states
   const [loading, setLoading] = useState(true)
@@ -142,13 +155,93 @@ export default function CatalogPage() {
     }
   }, [debouncedSearch, categoryId, labRoomId, status, page])
 
+  // Check slot availability via Calin's GET /api/v1/reservations/availability whenever a slot is active (#404).
+  useEffect(() => {
+    if (!slotDay || !slotStartTime) {
+      void Promise.resolve().then(() => {
+        setFreeAssetIds(null)
+        setSlotError(null)
+        setCheckingSlot(false)
+      })
+      return
+    }
+
+    const targetCategoryIds = categoryId
+      ? [Number(categoryId)]
+      : Array.from(new Set(pageData.content.map((a) => a.categoryId)))
+
+    if (targetCategoryIds.length === 0) {
+      void Promise.resolve().then(() => {
+        setFreeAssetIds(new Set())
+        setSlotError(null)
+        setCheckingSlot(false)
+      })
+      return
+    }
+
+    let active = true
+    const { startTime, endTime } = toSlotWindow({
+      day: slotDay,
+      startTime: slotStartTime,
+      durationMinutes: slotDuration,
+    })
+
+    void Promise.resolve().then(() => {
+      if (active) {
+        setCheckingSlot(true)
+        setFreeAssetIds(null)
+        setSlotError(null)
+      }
+    })
+
+    Promise.all(targetCategoryIds.map((cid) => checkAvailability({ categoryId: cid, startTime, endTime })))
+      .then((responses) => {
+        if (!active) return
+        const merged = new Set<number>()
+        for (const res of responses) {
+          for (const id of res.availableAssetIds) {
+            merged.add(id)
+          }
+        }
+        setFreeAssetIds(merged)
+      })
+      .catch((err) => {
+        if (active) {
+          setSlotError(err)
+          setFreeAssetIds(null)
+        }
+      })
+      .finally(() => {
+        if (active) setCheckingSlot(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [slotDay, slotStartTime, slotDuration, categoryId, pageData.content])
+
+  const handleClearSlot = () => {
+    setSlotDay(null)
+    setSlotStartTime(null)
+    setSlotDuration(DEFAULT_DURATION_MINUTES)
+    setFreeAssetIds(null)
+    setSlotError(null)
+  }
+
   const handleResetFilters = () => {
     setSearch('')
     setCategoryId(null)
     setLabRoomId(null)
     setStatus(null)
     setPage(0)
+    handleClearSlot()
   }
+
+  const slotActive = Boolean(slotDay && slotStartTime)
+  const slotReady = slotActive && !checkingSlot && freeAssetIds !== null
+  const displayedAssets =
+    slotReady && onlyFree ? pageData.content.filter((a) => freeAssetIds.has(a.id)) : pageData.content
+  const freeCountOnPage = slotReady ? pageData.content.filter((a) => freeAssetIds.has(a.id)).length : null
 
   const categoryOptions = categories.map((c) => ({
     value: String(c.id),
@@ -181,6 +274,7 @@ export default function CatalogPage() {
       />
 
       {error ? <ErrorAlert error={error} /> : null}
+      {slotError ? <ErrorAlert error={slotError} /> : null}
 
       {/* Filter and Search Bar */}
       <Paper withBorder p="md" radius="md">
@@ -237,11 +331,26 @@ export default function CatalogPage() {
             color="gray"
             onClick={handleResetFilters}
             leftSection={<IconX size={16} />}
-            disabled={!search && !categoryId && !labRoomId && !status}
+            disabled={!search && !categoryId && !labRoomId && !status && !slotDay}
           >
             Clear Filters
           </Button>
         </SimpleGrid>
+
+        <SlotAvailabilityBar
+          slotDay={slotDay}
+          slotStartTime={slotStartTime}
+          slotDuration={slotDuration}
+          onlyFree={onlyFree}
+          checking={checkingSlot}
+          freeCountOnPage={freeCountOnPage}
+          totalOnPage={pageData.content.length}
+          onSlotDayChange={setSlotDay}
+          onSlotStartTimeChange={setSlotStartTime}
+          onSlotDurationChange={setSlotDuration}
+          onOnlyFreeChange={setOnlyFree}
+          onClearSlot={handleClearSlot}
+        />
       </Paper>
 
       {/* Content Grid */}
@@ -249,51 +358,71 @@ export default function CatalogPage() {
         <Center py="xl">
           <Loader size="lg" />
         </Center>
-      ) : pageData.content.length === 0 ? (
-        <Paper withBorder p="xl" ta="center" radius="md">
-          <ThemeIcon size={48} radius="xl" color="gray" variant="light" mb="sm">
-            <IconSearch size={24} />
-          </ThemeIcon>
-          <Text fw={600} size="lg">
-            No equipment found
-          </Text>
-          <Text c="dimmed" size="sm" mt={4} mb="md">
-            No assets match your search criteria. Try clearing or relaxing the filters.
-          </Text>
-          <Button variant="light" onClick={handleResetFilters}>
-            Reset Filters
-          </Button>
-        </Paper>
       ) : (
         <>
-          <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
-            {pageData.content.map((asset) => {
-              const isMaintenance = asset.status === 'UNDER_MAINTENANCE'
-              const isRetired = asset.status === 'RETIRED'
+          {displayedAssets.length === 0 ? (
+            <Paper withBorder p="xl" ta="center" radius="md">
+              <ThemeIcon size={48} radius="xl" color="gray" variant="light" mb="sm">
+                <IconSearch size={24} />
+              </ThemeIcon>
+              <Text fw={600} size="lg">
+                {slotReady && onlyFree && pageData.content.length > 0
+                  ? 'No equipment free in this time slot'
+                  : 'No equipment found'}
+              </Text>
+              <Text c="dimmed" size="sm" mt={4} mb="md">
+                {slotReady && onlyFree && pageData.content.length > 0
+                  ? 'Every matching unit on this page is busy or under maintenance during the chosen window. Try another time slot, turn off "Only free", or check another page.'
+                  : 'No assets match your search criteria. Try clearing or relaxing the filters.'}
+              </Text>
+              <Group justify="center" gap="sm">
+                {slotActive ? (
+                  <Button variant="default" onClick={handleClearSlot}>
+                    Clear Slot
+                  </Button>
+                ) : null}
+                <Button variant="light" onClick={handleResetFilters}>
+                  Reset Filters
+                </Button>
+              </Group>
+            </Paper>
+          ) : (
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+              {displayedAssets.map((asset) => {
+                const isMaintenance = asset.status === 'UNDER_MAINTENANCE'
+                const isRetired = asset.status === 'RETIRED'
+                const isFreeInSlot = slotReady ? freeAssetIds.has(asset.id) : null
 
-              return (
-                <Card
-                  key={asset.id}
-                  withBorder
-                  shadow="xs"
-                  radius="md"
-                  p="md"
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    opacity: isRetired ? 0.6 : isMaintenance ? 0.85 : 1,
-                  }}
-                >
-                  <Stack gap="xs">
-                    <Group justify="space-between" align="center" wrap="nowrap">
-                      <Badge variant="light" color="blue" size="sm" leftSection={<IconFolder size={12} />}>
-                        {asset.categoryName}
-                      </Badge>
-                      <Badge color={statusBadgeColor(asset.status)} variant="filled" size="sm">
-                        {statusLabel(asset.status)}
-                      </Badge>
-                    </Group>
+                return (
+                  <Card
+                    key={asset.id}
+                    withBorder
+                    shadow="xs"
+                    radius="md"
+                    p="md"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      opacity: isRetired ? 0.6 : isMaintenance ? 0.85 : 1,
+                    }}
+                  >
+                    <Stack gap="xs">
+                      <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                        <Badge variant="light" color="blue" size="sm" leftSection={<IconFolder size={12} />}>
+                          {asset.categoryName}
+                        </Badge>
+                        <Group gap={4} wrap="wrap">
+                          {isFreeInSlot !== null && !isMaintenance && !isRetired ? (
+                            <Badge color={isFreeInSlot ? 'teal' : 'gray'} variant="light" size="sm">
+                              {isFreeInSlot ? 'Free in slot' : 'Busy in slot'}
+                            </Badge>
+                          ) : null}
+                          <Badge color={statusBadgeColor(asset.status)} variant="filled" size="sm">
+                            {statusLabel(asset.status)}
+                          </Badge>
+                        </Group>
+                      </Group>
 
                     <div>
                       <Text fw={600} size="md" lineClamp={1} title={asset.name}>
@@ -368,11 +497,14 @@ export default function CatalogPage() {
               )
             })}
           </SimpleGrid>
+          )}
 
           {pageData.totalPages > 1 ? (
             <Group justify="space-between" align="center" mt="md">
               <Text size="sm" c="dimmed">
-                Showing {pageData.content.length} of {pageData.totalElements} assets
+                {slotReady && onlyFree
+                  ? `Showing ${displayedAssets.length} free on this page (${pageData.totalElements} total matching)`
+                  : `Showing ${displayedAssets.length} of ${pageData.totalElements} assets`}
               </Text>
               <Pagination
                 total={pageData.totalPages}
@@ -412,6 +544,9 @@ export default function CatalogPage() {
               categoryId: quickBookAsset.categoryId,
               labRoomId: quickBookAsset.labRoomId,
             }}
+            initialDay={slotActive ? (slotDay ?? undefined) : undefined}
+            initialStartTime={slotActive ? (slotStartTime ?? undefined) : undefined}
+            initialDurationMinutes={slotActive ? slotDuration : undefined}
             onBack={() => setQuickBookAsset(null)}
             onSuccess={(reservation) => {
               setQuickBookAsset(null)
