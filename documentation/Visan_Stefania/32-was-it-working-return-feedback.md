@@ -3,7 +3,7 @@
 **Role:** Member 4 (incidents)
 **Date:** 2026-12-04
 **Files:** `V2026_12_04_1500__incident_create_return_feedback.sql`, `incident/domain/ReturnFeedback.java`, `incident/repository/ReturnFeedbackRepository.java`, `incident/service/ReturnFeedbackService.java`, `incident/web/ReturnFeedbackController.java` + `ReturnFeedbackRequest` / `ReturnFeedbackResponse`, `ReliabilityCalculator.java`, `ReliabilityService.java`, `AssetReliabilityItem.java`, tests, `frontend/src/components/ReturnFeedbackPrompt.tsx`, `api/incidents.ts`, `api/reliability.ts`, `api/errorMessages.ts`, `AdminReliabilityPage.tsx`, `docs/api-contract.md`, `docs/modules/incident.md`, status note, this folder's README
-**PR:** Refs #409 (#467 P2-5)
+**PR:** #490 (Refs #409) (#467 P2-5)
 
 ---
 
