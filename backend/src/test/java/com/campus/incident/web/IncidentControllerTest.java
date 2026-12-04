@@ -26,6 +26,7 @@ import com.campus.config.SecurityConfig;
 import com.campus.incident.domain.IncidentReport.IncidentSeverity;
 import com.campus.incident.domain.IncidentReport.IncidentStatus;
 import com.campus.incident.service.IncidentPhoto;
+import com.campus.incident.service.IncidentPhotoService;
 import com.campus.incident.service.IncidentService;
 import java.io.InputStream;
 import java.time.LocalDateTime;
@@ -54,6 +55,9 @@ class IncidentControllerTest {
 
     @MockitoBean
     private IncidentService incidentService;
+
+    @MockitoBean
+    private IncidentPhotoService incidentPhotoService;
 
     // CurrentUser reads a real JWT, which @WithMockUser does not have, so the test decides who is logged in.
     @MockitoBean
@@ -326,7 +330,7 @@ class IncidentControllerTest {
                 null,
                 null,
                 null);
-        when(incidentService.attachPhoto(
+        when(incidentPhotoService.attachPhoto(
                         eq(100L),
                         any(InputStream.class),
                         eq((long) PNG_BYTES.length),
@@ -348,7 +352,7 @@ class IncidentControllerTest {
     @DisplayName("POST /api/v1/incidents/{id}/photo returns 400 INVALID_PHOTO_TYPE when storage refuses the file")
     void uploadWrongTypeReturns400() throws Exception {
         when(currentUser.id()).thenReturn(1L);
-        when(incidentService.attachPhoto(eq(100L), any(InputStream.class), anyLong(), any(), eq(1L), eq(false)))
+        when(incidentPhotoService.attachPhoto(eq(100L), any(InputStream.class), anyLong(), any(), eq(1L), eq(false)))
                 .thenThrow(new BadRequestException("INVALID_PHOTO_TYPE", "Only JPEG, PNG or WebP images are allowed"));
 
         mockMvc.perform(multipart("/api/v1/incidents/100/photo")
@@ -365,7 +369,7 @@ class IncidentControllerTest {
                         .file(new MockMultipartFile("image", "crack.png", "image/png", PNG_BYTES)))
                 .andExpect(status().isBadRequest());
 
-        verifyNoInteractions(incidentService);
+        verifyNoInteractions(incidentService, incidentPhotoService);
     }
 
     @Test
@@ -373,7 +377,7 @@ class IncidentControllerTest {
     @DisplayName("POST /api/v1/incidents/{id}/photo returns 409 on a closed incident")
     void uploadToClosedIncidentReturns409() throws Exception {
         when(currentUser.id()).thenReturn(1L);
-        when(incidentService.attachPhoto(eq(100L), any(InputStream.class), anyLong(), any(), eq(1L), eq(false)))
+        when(incidentPhotoService.attachPhoto(eq(100L), any(InputStream.class), anyLong(), any(), eq(1L), eq(false)))
                 .thenThrow(new InvalidStateTransitionException(
                         "INVALID_INCIDENT_STATUS_TRANSITION", "Photo cannot change when the incident is RESOLVED"));
 
@@ -387,7 +391,7 @@ class IncidentControllerTest {
     void uploadWithoutTokenReturns401() throws Exception {
         mockMvc.perform(multipart("/api/v1/incidents/100/photo").file(pngFile)).andExpect(status().isUnauthorized());
 
-        verifyNoInteractions(incidentService);
+        verifyNoInteractions(incidentService, incidentPhotoService);
     }
 
     @Test

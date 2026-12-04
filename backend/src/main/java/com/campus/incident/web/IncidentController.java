@@ -3,6 +3,7 @@ package com.campus.incident.web;
 import com.campus.common.paging.PageResponse;
 import com.campus.common.security.CurrentUser;
 import com.campus.incident.service.IncidentPhoto;
+import com.campus.incident.service.IncidentPhotoService;
 import com.campus.incident.service.IncidentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -36,10 +37,13 @@ import org.springframework.web.multipart.MultipartFile;
 public class IncidentController {
 
     private final IncidentService incidentService;
+    private final IncidentPhotoService incidentPhotoService;
     private final CurrentUser currentUser;
 
-    public IncidentController(IncidentService incidentService, CurrentUser currentUser) {
+    public IncidentController(
+            IncidentService incidentService, IncidentPhotoService incidentPhotoService, CurrentUser currentUser) {
         this.incidentService = incidentService;
+        this.incidentPhotoService = incidentPhotoService;
         this.currentUser = currentUser;
     }
 
@@ -111,7 +115,8 @@ public class IncidentController {
     public IncidentResponse uploadPhoto(@PathVariable("id") Long id, @RequestPart("file") MultipartFile file)
             throws IOException {
         try (InputStream content = file.getInputStream()) {
-            return incidentService.attachPhoto(
+            // The upload runs outside the DB transaction (#467 P2-6): see IncidentPhotoService.
+            return incidentPhotoService.attachPhoto(
                     id, content, file.getSize(), file.getContentType(), currentUser.id(), currentUser.isAdmin());
         }
     }

@@ -1,0 +1,93 @@
+package com.campus.incident.service;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.campus.common.error.InvalidStateTransitionException;
+import com.campus.common.error.NotFoundException;
+import com.campus.storage.api.StorageService;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.CannotCreateTransactionException;
+
+/** The order of the three steps and who deletes the file when step 3 fails (#467 P2-6). */
+@ExtendWith(MockitoExtension.class)
+class IncidentPhotoServiceTest {
+
+    private static final String NEW_KEY = "22222222-2222-2222-2222-222222222222.png";
+
+    @Mock
+    private IncidentService incidentService;
+
+    @Mock
+    private StorageService storageService;
+
+    private final InputStream content = new ByteArrayInputStream(new byte[] {1, 2, 3});
+    private IncidentPhotoService photoService;
+
+    @BeforeEach
+    void setUp() {
+        photoService = new IncidentPhotoService(incidentService, storageService);
+    }
+
+    @Test
+    void checksFirst_thenStores_thenSavesTheKeyInItsOwnTransaction() {
+        when(storageService.store(content, 3, "image/png", null)).thenReturn(NEW_KEY);
+
+        photoService.attachPhoto(1L, content, 3, "image/png", 5L, false);
+
+        InOrder order = inOrder(incidentService, storageService);
+        order.verify(incidentService).checkPhotoCanBeAttached(1L, 5L, false);
+        order.verify(storageService).store(content, 3, "image/png", null);
+        order.verify(incidentService).attachStoredPhoto(1L, NEW_KEY, 5L, false);
+    }
+
+    @Test
+    void aClosedIncidentIsRefused_beforeAnythingIsUploaded() {
+        doThrow(new InvalidStateTransitionException("INVALID_INCIDENT_STATUS_TRANSITION", "closed"))
+                .when(incidentService)
+                .checkPhotoCanBeAttached(1L, 5L, false);
+
+        assertThatThrownBy(() -> photoService.attachPhoto(1L, content, 3, "image/png", 5L, false))
+                .as("a closed incident must not cost an upload; see IncidentPhotoService.attachPhoto")
+                .isInstanceOf(InvalidStateTransitionException.class);
+        verifyNoInteractions(storageService);
+    }
+
+    @Test
+    void whenTheTransactionCannotStart_theStoredFileIsDeleted() {
+        when(storageService.store(content, 3, "image/png", null)).thenReturn(NEW_KEY);
+        when(incidentService.attachStoredPhoto(1L, NEW_KEY, 5L, false))
+                .thenThrow(new CannotCreateTransactionException("no connection"));
+
+        assertThatThrownBy(() -> photoService.attachPhoto(1L, content, 3, "image/png", 5L, false))
+                .isInstanceOf(CannotCreateTransactionException.class);
+        // No transaction started, so attachStoredPhoto's cleanup was never registered: this class deletes it.
+        verify(storageService).delete(NEW_KEY);
+    }
+
+    @Test
+    void whenTheTransactionRollsBack_itsOwnCleanupDeletesTheFile_notThisClass() {
+        when(storageService.store(content, 3, "image/png", null)).thenReturn(NEW_KEY);
+        when(incidentService.attachStoredPhoto(1L, NEW_KEY, 5L, false))
+                .thenThrow(new NotFoundException("INCIDENT_NOT_FOUND", "gone"));
+
+        assertThatThrownBy(() -> photoService.attachPhoto(1L, content, 3, "image/png", 5L, false))
+                .isInstanceOf(NotFoundException.class);
+        // Deleting here too could race with an unknown commit outcome; the rollback cleanup does it
+        // (IncidentServiceTest.Photo.aFailedCheckInsideTheTransaction_deletesTheNewFileAfterTheRollback).
+        verify(storageService, never()).delete(any());
+    }
+}
