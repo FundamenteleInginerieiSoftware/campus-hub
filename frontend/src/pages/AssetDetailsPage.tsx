@@ -73,35 +73,32 @@ export default function AssetDetailsPage() {
 
     let active = true
 
-    // Bug fixed (#268, #363): reset asset, loading, and error on assetId change so stale details
-    // never linger when navigating to another asset (especially if the new ID returns 404).
-    // Microtask avoids React cascading render / linter warnings when updating state inside an effect.
-    void Promise.resolve().then(() => {
-      if (active) {
-        setAsset(null)
-        setLoading(true)
-        setError(null)
-      }
-    })
+    async function loadAsset(idToLoad: number) {
+      // Bug fixed (#268, #363): reset asset, loading, and error on assetId change so stale details
+      // never linger when navigating to another asset (especially if the new ID returns 404).
+      setAsset(null)
+      setLoading(true)
+      setError(null)
 
-    getAsset(assetId)
-      .then((data) => {
+      try {
+        const data = await getAsset(idToLoad)
         if (active) {
           setAsset(data)
           setError(null)
         }
-      })
-      .catch((err) => {
+      } catch (err) {
         if (active) {
           setAsset(null)
           setError(err)
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) {
           setLoading(false)
         }
-      })
+      }
+    }
+
+    void loadAsset(assetId)
 
     return () => {
       active = false

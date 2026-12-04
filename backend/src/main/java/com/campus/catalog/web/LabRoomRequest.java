@@ -10,4 +10,10 @@ public record LabRoomRequest(
         @NotBlank(message = "must not be blank") @Size(max = 100)
         String name,
 
-        @Size(max = 100) String building) {}
+        @Size(max = 100) String building,
+        Long version) {
+
+    public LabRoomRequest(String code, String name, String building) {
+        this(code, name, building, null);
+    }
+}

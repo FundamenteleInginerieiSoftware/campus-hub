@@ -167,55 +167,53 @@ export default function AdminAuditLogPage() {
   const dateRangeInvalid = Boolean(fromDate && toDate && fromDate > toDate)
 
   useEffect(() => {
-    if (dateRangeInvalid) {
-      // Clear stale rows/errors so old results don't sit underneath the red "To date" validation error (#375).
-      void Promise.resolve().then(() => {
+    let ignore = false
+
+    async function loadAuditLogs() {
+      if (dateRangeInvalid) {
+        // Clear stale rows/errors so old results don't sit underneath the red "To date" validation error (#375).
         setPageData(null)
         setError(null)
         setLoading(false)
-      })
-      return
-    }
+        return
+      }
 
-    let ignore = false
+      setLoading(true)
 
-    // Bug fixed (#230): the effect alone manages the loading spinner right when an API fetch begins.
-    // Microtask avoids React cascading render / linter warning when updating state inside an effect.
-    void Promise.resolve().then(() => {
-      if (!ignore) setLoading(true)
-    })
+      const actorId = parsePositiveId(debouncedActorId)
+      const entityId = parsePositiveId(debouncedEntityId)
+      // Convert YYYY-MM-DD date inputs to local ISO-8601 bounds without timezone offset.
+      const fromIso = fromDate ? `${fromDate}T00:00:00` : undefined
+      const toIso = toDate ? `${toDate}T23:59:59` : undefined
 
-    const actorId = parsePositiveId(debouncedActorId)
-    const entityId = parsePositiveId(debouncedEntityId)
-    // Convert YYYY-MM-DD date inputs to local ISO-8601 bounds without timezone offset.
-    const fromIso = fromDate ? `${fromDate}T00:00:00` : undefined
-    const toIso = toDate ? `${toDate}T23:59:59` : undefined
-
-    searchAuditLogs({
-      actorId,
-      action: action ?? undefined,
-      entityType: entityType ?? undefined,
-      entityId,
-      from: fromIso,
-      to: toIso,
-      page: pageNumber,
-      size: PAGE_SIZE,
-      sort: 'createdAt,desc',
-    })
-      .then((response) => {
-        if (ignore) return
-        setPageData(response)
-        setError(null)
-      })
-      .catch((err: unknown) => {
-        if (ignore) return
-        setError(err)
-      })
-      .finally(() => {
+      try {
+        const response = await searchAuditLogs({
+          actorId,
+          action: action ?? undefined,
+          entityType: entityType ?? undefined,
+          entityId,
+          from: fromIso,
+          to: toIso,
+          page: pageNumber,
+          size: PAGE_SIZE,
+          sort: 'createdAt,desc',
+        })
+        if (!ignore) {
+          setPageData(response)
+          setError(null)
+        }
+      } catch (err: unknown) {
+        if (!ignore) {
+          setError(err)
+        }
+      } finally {
         if (!ignore) {
           setLoading(false)
         }
-      })
+      }
+    }
+
+    void loadAuditLogs()
 
     return () => {
       ignore = true

@@ -117,38 +117,37 @@ export default function CatalogPage() {
   useEffect(() => {
     let active = true
 
-    // Bug fixed (#230): the spinner turned on per keystroke, but no fetch ran when the debounced text didn't change.
-    // Fix: the effect alone manages the loading spinner right when an API fetch begins.
-    // Microtask avoids React cascading render / linter warning when updating state inside an effect.
-    void Promise.resolve().then(() => {
-      if (active) setLoading(true)
-    })
+    async function loadAssets() {
+      // Bug fixed (#230): the spinner turned on per keystroke, but no fetch ran when the debounced text didn't change.
+      // Fix: the effect alone manages the loading spinner right when an API fetch begins.
+      setLoading(true)
 
-    searchAssets({
-      search: debouncedSearch.trim() || undefined,
-      categoryId: categoryId ? Number(categoryId) : undefined,
-      labRoomId: labRoomId ? Number(labRoomId) : undefined,
-      status: (status as AssetStatus) || undefined,
-      page,
-      size: 12,
-      sort: 'name,asc',
-    })
-      .then((data) => {
+      try {
+        const data = await searchAssets({
+          search: debouncedSearch.trim() || undefined,
+          categoryId: categoryId ? Number(categoryId) : undefined,
+          labRoomId: labRoomId ? Number(labRoomId) : undefined,
+          status: (status as AssetStatus) || undefined,
+          page,
+          size: 12,
+          sort: 'name,asc',
+        })
         if (active) {
           setPageData(data)
           setError(null)
         }
-      })
-      .catch((err) => {
+      } catch (err) {
         if (active) {
           setError(err)
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) {
           setLoading(false)
         }
-      })
+      }
+    }
+
+    void loadAssets()
 
     return () => {
       active = false
@@ -157,45 +156,41 @@ export default function CatalogPage() {
 
   // Check slot availability via Calin's GET /api/v1/reservations/availability whenever a slot is active (#404).
   useEffect(() => {
-    if (!slotDay || !slotStartTime) {
-      void Promise.resolve().then(() => {
+    let active = true
+
+    async function loadSlotAvailability() {
+      if (!slotDay || !slotStartTime) {
         setFreeAssetIds(null)
         setSlotError(null)
         setCheckingSlot(false)
-      })
-      return
-    }
+        return
+      }
 
-    const targetCategoryIds = categoryId
-      ? [Number(categoryId)]
-      : Array.from(new Set(pageData.content.map((a) => a.categoryId)))
+      const targetCategoryIds = categoryId
+        ? [Number(categoryId)]
+        : Array.from(new Set(pageData.content.map((a) => a.categoryId)))
 
-    if (targetCategoryIds.length === 0) {
-      void Promise.resolve().then(() => {
+      if (targetCategoryIds.length === 0) {
         setFreeAssetIds(new Set())
         setSlotError(null)
         setCheckingSlot(false)
-      })
-      return
-    }
-
-    let active = true
-    const { startTime, endTime } = toSlotWindow({
-      day: slotDay,
-      startTime: slotStartTime,
-      durationMinutes: slotDuration,
-    })
-
-    void Promise.resolve().then(() => {
-      if (active) {
-        setCheckingSlot(true)
-        setFreeAssetIds(null)
-        setSlotError(null)
+        return
       }
-    })
 
-    Promise.all(targetCategoryIds.map((cid) => checkAvailability({ categoryId: cid, startTime, endTime })))
-      .then((responses) => {
+      const { startTime, endTime } = toSlotWindow({
+        day: slotDay,
+        startTime: slotStartTime,
+        durationMinutes: slotDuration,
+      })
+
+      setCheckingSlot(true)
+      setFreeAssetIds(null)
+      setSlotError(null)
+
+      try {
+        const responses = await Promise.all(
+          targetCategoryIds.map((cid) => checkAvailability({ categoryId: cid, startTime, endTime })),
+        )
         if (!active) return
         const merged = new Set<number>()
         for (const res of responses) {
@@ -204,16 +199,17 @@ export default function CatalogPage() {
           }
         }
         setFreeAssetIds(merged)
-      })
-      .catch((err) => {
+      } catch (err) {
         if (active) {
           setSlotError(err)
           setFreeAssetIds(null)
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) setCheckingSlot(false)
-      })
+      }
+    }
+
+    void loadSlotAvailability()
 
     return () => {
       active = false
