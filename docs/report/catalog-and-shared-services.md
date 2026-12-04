@@ -1,7 +1,7 @@
 # Catalog, Inventory & Shared Foundations (Liviu Nedelcu)
 
-**Author:** Liviu Nedelcu (Member 2: catalog, inventory, shared services) · **State of the code:** `main` at `a2e3908` (8 Nov 2026)  
-**Scope:** Equipment catalog domain (`Category`, `LabRoom`, `Asset`, `AssetStatus`), `CatalogApi` cross-module facade, pessimistic booking locks and optimistic admin concurrency control, `Specification` + `@EntityGraph` asset search, RFC 9457 `ProblemDetail` error architecture (`common.error`), standardized pagination (`PageResponse<T>`), transactional PostgreSQL audit trail (`common.audit`), and profile-switched storage and notification adapters (`storage`, `notification`).
+**Author:** Liviu Nedelcu (Member 2: catalog, inventory, shared services) · **State of the code:** `main` at `3beb3ff` (3 Dec 2026)  
+**Scope:** Equipment catalog domain (`Category`, `LabRoom`, `Asset`, `AssetStatus`), `CatalogApi` cross-module facade & `AssetRetiredEvent`, pessimistic booking locks, optimistic admin concurrency control & PostgreSQL `23505` race handling (`CatalogPersistence`), `Specification` + `@EntityGraph` asset search, RFC 9457 `ProblemDetail` error architecture (`common.error`), standardized pagination (`PageResponse<T>`, `PageRequests`), transactional PostgreSQL audit trail (`common.audit`), profile-switched storage and notification adapters (`storage`, `notification`), and real-time in-app SSE notifications (`LiveStreams`, `live.ts`, `LiveToasts.tsx`).
 
 Everything below was verified directly against the production code, Flyway migrations, and tests on `main`.
 
@@ -9,29 +9,29 @@ Everything below was verified directly against the production code, Flyway migra
 
 ## 1. Domain Requirements & Architectural Boundaries
 
-The `catalog` module and the shared packages (`common`, `storage`, `notification`) form the foundational layer upon which `reservation`, `incident`, `reassignment`, and `user` operate:
+The `catalog` module and the shared packages (`common`, `storage`, `notification`) form the foundational layer upon which `reservation`, `incident`, `reassignment`, `project`, and `user` operate:
 
-1. **Single Source of Truth for Lab Hardware (`com.campus.catalog`):** Manages equipment categories, physical lab rooms, and individual lab assets, exposing a narrow `CatalogApi` facade so downstream modules never import catalog JPA entities or repositories directly.
-2. **Uniform RFC 9457 Error Contract (`com.campus.common.error`):** Ensures every business rule violation, validation error, optimistic lock collision, or framework error produces a standardized `ProblemDetail` JSON with a machine-readable `code`.
-3. **Database-Internal Decoupling (`com.campus.common.paging`):** Replaces Spring Data's `Page<T>` with `PageResponse<T>` on all paginated REST endpoints.
+1. **Single Source of Truth for Lab Hardware (`com.campus.catalog`):** Manages equipment categories, physical lab rooms, and individual lab assets, exposing a narrow `CatalogApi` facade and `AssetRetiredEvent` in `catalog.api` so downstream modules never import catalog JPA entities or repositories directly (enforced by ArchUnit).
+2. **Uniform RFC 9457 Error Contract (`com.campus.common.error`):** Ensures every business rule violation, validation error (both field and global), optimistic lock collision, or framework error produces a standardized `ProblemDetail` JSON with a machine-readable `code`.
+3. **Database-Internal Decoupling (`com.campus.common.paging`):** Replaces Spring Data's `Page<T>` with `PageResponse<T>` and centralizes page-bounds validation and whitelisted sorting in `PageRequests`.
 4. **Atomic Audit Trail (`com.campus.common.audit`):** Records state-changing operations across all modules in the PostgreSQL `audit_logs` table within the caller's transaction and exposes filtered search (`GET /api/v1/admin/audit-logs`).
-5. **Pluggable Infrastructure (`com.campus.storage`, `com.campus.notification`):** Decouples business logic from AWS cloud services via `@Profile("!prod")` local adapters (`LocalStorageService`, `LoggingNotificationService`) and `@Profile("prod")` cloud adapters (`S3StorageService`, `SesNotificationService`).
+5. **Pluggable Infrastructure & Live Notifications (`com.campus.storage`, `com.campus.notification`):** Decouples business logic from AWS cloud services via `@Profile("!prod")` local adapters (`LocalStorageService`, `LoggingNotificationService`) and `@Profile("prod")` cloud adapters (`S3StorageService`, `SesNotificationService`), plus real-time Server-Sent Events (`LiveStreams`) pushed to open browser tabs.
 
 ### Core Catalog Business Rules & Invariants
 
 | Invariant | Rule / Enforcement | Why | Where (Code / Migration) |
 |---|---|---|---|
-| **Operational-Only Asset Status** | `AssetStatus` has only 3 values: `AVAILABLE`, `UNDER_MAINTENANCE`, `RETIRED`. Never `RESERVED` or `IN_USE`. | An asset can be operational today and booked tomorrow from 14:00 to 16:00. Time-slot availability is a function of reservations, not a static flag on the asset row. | `AssetStatus.java`, `Asset.isBookable()` |
-| **No Hard Deletion of Assets** | Assets are never deleted via `DELETE FROM assets`; they transition to `RETIRED` (`POST /api/v1/admin/assets/{id}/retire`). | Historical `reservations`, `incident_reports`, and `reassignment_log` rows hold foreign keys (`REFERENCES assets(id)`). Hard-deleting an asset would either fail on FK constraints or destroy historical lab records. | `Asset.retire(now)`, `AssetService.retireAsset` |
-| **Mandatory Model Identifier** | `assets.model` is `NOT NULL` (`@NotBlank`, max 150 chars) and indexed (`idx_assets_model`). | Călin's `SameModelStrategy` matches damaged equipment to substitutes with the exact same `category_id` and `model` (`LOWER(model)`). | `V2026_10_24_1345__catalog_create_tables.sql`, `AssetRepository.findByCategoryIdAndModelIgnoreCaseAndStatusAndIdNotOrderByIdAsc` |
-| **Immutable Serial Number** | `serialNumber` is set at creation (`CreateAssetRequest`) and absent from `UpdateAssetRequest`. | Physical manufacturer serial numbers identify a specific piece of hardware; changing them after stickers are printed would break inventory tracking. | `CreateAssetRequest.java`, `UpdateAssetRequest.java`, `Asset.updateDetails` |
-| **Case-Insensitive Uniqueness** | `categories.name`, `lab_rooms.code`, and `assets.serial_number` enforce case-insensitive uniqueness at both the service pre-check and PostgreSQL functional index levels. | Prevents duplicates like `"oscilloscopes"` vs `"Oscilloscopes"` even when two admin requests race concurrently. | `uq_categories_name_lower`, `uq_lab_rooms_code_lower`, `uq_assets_serial_number_lower` |
-| **Referential Integrity on Lookups** | Categories and lab rooms cannot be deleted while referenced by any asset (`409 CATEGORY_IN_USE` / `409 LAB_ROOM_IN_USE`). | Prevents orphaned equipment or raw database constraint exceptions. | `CategoryService.deleteCategory`, `LabRoomService.deleteLabRoom` |
-| **Role-Aware Visibility of `RETIRED` Assets** | `GET /api/v1/assets` hides `RETIRED` equipment from students (`status != RETIRED`); even if a student passes `?status=RETIRED`, the filter returns an empty page. Admins see all statuses. | Students only browse equipment that exists in active lab inventory, while admins audit retired hardware. | `AssetSpecification.withFilters(..., includeRetired)`, `AssetService.searchAssets` |
+| **Operational-Only Asset Status** | `AssetStatus` has only 3 values: `AVAILABLE`, `UNDER_MAINTENANCE`, `RETIRED`. Never `RESERVED` or `IN_USE`. | Time-slot availability is a function of reservations, not a static flag on the asset row; keeps `catalog` decoupled from `reservation`. | `AssetStatus.java`, `CatalogService.isBookable` |
+| **No Hard Deletion of Assets** | Assets are never deleted via `DELETE FROM assets`; they transition to `RETIRED` (`POST /api/v1/admin/assets/{id}/retire`) and publish `AssetRetiredEvent`. | Historical `reservations`, `incident_reports`, and `reassignment_log` rows hold foreign keys (`REFERENCES assets(id)`). Retiring preserves auditability and triggers automatic reassignment of future bookings (#245, #280). | `Asset.retire(now)`, `AssetService.retire`, `AssetRetiredEvent` |
+| **Mandatory Model Identifier** | `assets.model` is `NOT NULL` (`@NotBlank`, max 150 chars) and indexed (`idx_assets_model`). | Călin's `SameModelStrategy` matches damaged/retired equipment to substitutes with the exact same model; `CatalogApi.findAvailableByModel` and `findAvailableByCategory` support `null` `excludeAssetId` consistently (#363, #374). | `V2026_10_24_1345__catalog_create_tables.sql`, `CatalogService`, `AssetRepository` |
+| **Immutable Serial Number** | `serialNumber` is normalized (`trim().toUpperCase(Locale.ROOT)`) at creation (`CreateAssetRequest`) and absent from `UpdateAssetRequest`. | Physical manufacturer serial numbers identify a specific piece of hardware; changing them after stickers are printed would break inventory tracking. | `CreateAssetRequest.java`, `UpdateAssetRequest.java`, `Asset.updateDetails` |
+| **Case-Insensitive Uniqueness & PG `23505` Race Safety** | `categories.name`, `lab_rooms.code`, and `assets.serial_number` enforce case-insensitive uniqueness via PostgreSQL functional indexes. Concurrent races map SQLState `23505` + constraint name directly from the exception cause chain without querying the aborted transaction (#363, #374). | Querying `existsBy...` inside `catch (DataIntegrityViolationException)` fails on an aborted PostgreSQL transaction (`25P02` / Hibernate `AssertionFailure` → HTTP 500). Inspecting the cause chain returns clean `409` conflicts. | `uq_categories_name_lower`, `uq_lab_rooms_code_lower`, `uq_assets_serial_number_lower`, `CatalogPersistence.saveOrThrowConflict` |
+| **Referential Integrity on Lookups** | Categories and lab rooms cannot be deleted while referenced by any asset (`409 CATEGORY_IN_USE` / `409 LAB_ROOM_IN_USE`). | Prevents orphaned equipment or raw database constraint exceptions. | `CategoryService.delete`, `LabRoomService.delete` |
+| **Role-Aware Visibility of `RETIRED` Assets** | Both `GET /api/v1/assets` and `GET /api/v1/assets/{id}` hide `RETIRED` equipment from students (`404 ASSET_NOT_FOUND` on direct lookup, matching IDOR rules, #268, #278). Admins see all statuses. | Students only browse active lab inventory; list and details views agree consistently. | `AssetSpecifications.withFilters`, `AssetService.search`, `AssetService.getById` |
 
 ---
 
-## 2. Equipment Lifecycle & Concurrency Control
+## 2. Equipment Lifecycle, Events & Concurrency Control
 
 ### Asset State Machine (`docs/diagrams/asset-lifecycle.mmd`)
 
@@ -39,87 +39,90 @@ The `catalog` module and the shared packages (`common`, `storage`, `notification
 stateDiagram-v2
     [*] --> AVAILABLE: Admin creates asset (POST /api/v1/admin/assets)
 
-    AVAILABLE --> UNDER_MAINTENANCE: Student reports incident (CatalogApi.markUnderMaintenance)
-    AVAILABLE --> RETIRED: Admin retires asset (POST /api/v1/admin/assets/{id}/retire)
+    AVAILABLE --> UNDER_MAINTENANCE: HIGH/CRITICAL incident or admin starts repair (CatalogApi.markUnderMaintenance)
+    AVAILABLE --> RETIRED: Admin retires asset + publishes AssetRetiredEvent (POST /api/v1/admin/assets/{id}/retire)
 
-    UNDER_MAINTENANCE --> UNDER_MAINTENANCE: Additional incident reported while in maintenance (idempotent)
-    UNDER_MAINTENANCE --> AVAILABLE: Admin resolves or rejects last active incident (CatalogApi.markAvailable)
-    UNDER_MAINTENANCE --> RETIRED: Admin retires broken asset (POST /api/v1/admin/assets/{id}/retire)
+    UNDER_MAINTENANCE --> UNDER_MAINTENANCE: Additional incident reported while in maintenance (true no-op)
+    UNDER_MAINTENANCE --> AVAILABLE: Admin resolves or rejects last incident keeping asset out of use (CatalogApi.markAvailable)
+    UNDER_MAINTENANCE --> RETIRED: Admin retires broken asset + publishes AssetRetiredEvent (POST /api/v1/admin/assets/{id}/retire)
 
-    RETIRED --> [*]: Terminal state (Asset.markUnderMaintenance / markAvailable / retire throw 409 ASSET_RETIRED)
+    RETIRED --> [*]: Terminal state (markUnderMaintenance / markAvailable / retire / updateDetails throw 409 ASSET_RETIRED)
 ```
 
 All state transitions live inside the `Asset` domain entity (`Asset.java`), never via scattered `setStatus()` calls in services:
-- **`markUnderMaintenance(LocalDateTime now)`:** Throws `InvalidStateTransitionException("ASSET_RETIRED", ...)` if `status == RETIRED`. If already `UNDER_MAINTENANCE`, it returns early without modifying `updatedAt` (idempotent when two students report separate incidents on the same asset).
-- **`markAvailable(LocalDateTime now)`:** Throws `InvalidStateTransitionException("ASSET_RETIRED", ...)` if `status == RETIRED`. If already `AVAILABLE`, it is a safe no-op.
-- **`retire(LocalDateTime now)`:** Throws `InvalidStateTransitionException("ASSET_RETIRED", ...)` if already `RETIRED`; otherwise transitions from `AVAILABLE` or `UNDER_MAINTENANCE` to `RETIRED`.
+- **`Asset.markUnderMaintenance(LocalDateTime now)` & `Asset.markAvailable(LocalDateTime now)`:** Throw `InvalidStateTransitionException("ASSET_RETIRED", ...)` if `status == RETIRED`. Both are **true no-ops** when already in the target status, avoiding unnecessary `updatedAt` and `@Version` bumps (#363, #374).
+- **`Asset.retire(LocalDateTime now)` vs. `AssetService.retire(Long id)`:** The entity method performs the terminal `RETIRED` transition (throwing `409 ASSET_RETIRED` if already retired); `AssetService.retire(id)` orchestrates the transaction — acquiring `findByIdForUpdate`, invoking `asset.retire(now)`, recording `ASSET_RETIRED` in `audit_logs`, and publishing `AssetRetiredEvent(assetId, retiredAt, actorId)` so Călin's `LocalAssetRetiredListener` (`AFTER_COMMIT` + `@Async`) moves or force-cancels future bookings without coupling `catalog` to `reassignment` (#245, #280).
 
 ### Dual Concurrency Strategy: Pessimistic vs Optimistic Locking
 
-The `assets` table participates in two distinct concurrency patterns:
-
 | Flow | Mechanism | SQL / JPA | Why This Mechanism? |
 |---|---|---|---|
-| **Booking, Incident Triage & Retirement** | **Pessimistic Write Lock** (`CatalogApi.lockForBooking`, `CatalogService.markUnderMaintenance`, `CatalogService.markAvailable`, `AssetService.retireAsset`) | `@Lock(LockModeType.PESSIMISTIC_WRITE)` → `SELECT ... FROM assets WHERE id = ? FOR UPDATE` | Booking overlap checks query the `reservations` table for rows that do not exist yet. Optimistic locking on `Asset` would not fire because booking does not update `assets`. Acquiring a PostgreSQL row lock on the target `assets` row serializes concurrent transactions for the same asset until the first transaction commits. |
-| **Admin Metadata Updates (`PUT /api/v1/admin/assets/{id}`)** | **Optimistic Locking** (`@Version private Long version` on `Asset`) | `UPDATE assets SET ..., version = version + 1 WHERE id = ? AND version = ?` | Admin form edits are low-contention. If two admins open the same asset form and both click Save, the second `UPDATE` matches 0 rows, Hibernate throws `ObjectOptimisticLockingFailureException`, and `GlobalExceptionHandler` returns `409 STALE_VERSION`. Verified by `AssetRepositoryTest.rejectsConcurrentStaleVersionUpdateOnAsset`. |
+| **Booking, Incident Triage & Retirement** | **Pessimistic Write Lock** (`CatalogApi.lockForBooking`, `CatalogService.markUnderMaintenance`, `CatalogService.markAvailable`, `AssetService.retire`) | `@Lock(LockModeType.PESSIMISTIC_WRITE)` → `SELECT ... FROM assets WHERE id = ? FOR UPDATE` | Booking overlap checks query `reservations` for rows that do not exist yet; optimistic locking on `Asset` would not fire. Row-locking `assets` serializes concurrent bookings and retirement on the same unit. |
+| **Admin Metadata Updates (`PUT /api/v1/admin/assets/{id}`)** | **Optimistic Locking** (`@Version private Long version` on `Asset` + `UpdateAssetRequest.version`) | Explicit version check + `UPDATE assets SET ..., version = version + 1 WHERE id = ? AND version = ?` | Admin form edits are low-contention. If two admins edit the same asset concurrently, the second save fails with `ObjectOptimisticLockingFailureException` → `409 STALE_VERSION` (#268, #278). |
+| **Concurrent Duplicate Create / Rename** | **PostgreSQL Unique Constraints + `CatalogPersistence`** | SQLState `23505` cause-chain inspection (`assets_serial_number_key`, `uq_assets_serial_number_lower`, etc.) | Maps simultaneous duplicate inserts/renames to `409 SERIAL_NUMBER_TAKEN` / `CATEGORY_NAME_TAKEN` / `LAB_ROOM_CODE_TAKEN` without querying an aborted transaction. Verified live on PostgreSQL 18 by `CatalogConcurrencyIT` (#363, #374). |
 
 ---
 
-## 3. Dynamic Asset Search & N+1 Query Elimination
+## 3. Dynamic Asset Search, Bulk Lookups & N+1 Elimination
 
-### Avoiding PostgreSQL `(:param IS NULL)` Pitfalls
-
-In PostgreSQL, JPQL queries of the form `WHERE (:categoryId IS NULL OR a.category.id = :categoryId)` fail when `:categoryId` is `null` because the JDBC driver binds an untyped null parameter. Instead, `AssetSpecification.withFilters(search, categoryId, labRoomId, status, includeRetired)` builds predicates dynamically using the JPA Criteria API:
-- **Wildcard Escaping:** User search strings have `\`, `%`, and `_` escaped (`escapeLikePattern`) and are matched with `LIKE ... ESCAPE '\'` against `LOWER(name)`, `LOWER(model)`, and `LOWER(serialNumber)`.
-- **Single-Query Eager Fetching (`@EntityGraph`):** Because `spring.jpa.open-in-view=false`, `Asset.category` and `Asset.labRoom` are mapped as `@ManyToOne(fetch = FetchType.LAZY)`. To prevent $1 + 2N$ queries when mapping a page of 20 assets to `AssetResponse`, `AssetRepository.findAll(Specification<Asset>, Pageable)` is annotated with `@EntityGraph(attributePaths = {"category", "labRoom"})`. Hibernate generates a single `SELECT ... LEFT JOIN categories ... LEFT JOIN lab_rooms` query per page.
+- **Criteria API (`AssetSpecifications.withFilters`):** Avoids PostgreSQL untyped `(:param IS NULL)` failures, escapes `\`, `%`, and `_` in LIKE patterns (`escapeLike`), and enforces student `RETIRED` exclusion.
+- **Single-Query Eager Fetching (`@EntityGraph`):** `AssetRepository.findAll(Specification, Pageable)`, `findWithDetailsById`, and `findByIdForUpdate` fetch `category` and `labRoom` in one SQL `SELECT` (`open-in-view=false`).
+- **Shared Paging Helper (`PageRequests`):** Centralizes page/size bounds (rejecting huge offsets with `400 INVALID_PARAMETER`), whitelisted sort fields, and deterministic `id` tie-breaking across `catalog` and `common.audit` (and available in `common.paging` for other modules) (#268, #287).
+- **Bulk Facade Lookup (`CatalogApi.findAssetsByIds`):** Loads `Map<Long, AssetSummary>` in a single `findAllById` query (short-circuiting on `null`/empty), used by `ReliabilityService` (#419) and available for other downstream services to avoid N+1 per-asset lookups (#363, #374).
 
 ---
 
 ## 4. Unified RFC 9457 Error Architecture (`com.campus.common.error`)
 
-All services throw subclasses of `AppException(HttpStatus status, String code, String message)`. Controllers never build error responses manually.
+All services throw subclasses of `AppException(HttpStatus status, String code, String message)`. Controllers never build error responses manually; `GlobalExceptionHandler` maps all application and Spring framework exceptions to RFC 9457 `ProblemDetail` with a machine-readable `code`:
 
-| Exception / Handler | Constructors | HTTP Status | Error `code` | Trigger |
-|---|---|---|---|---|
-| `NotFoundException` | `(msg)`, `(code, msg)` | `404` | `NOT_FOUND`, `ASSET_NOT_FOUND`, `CATEGORY_NOT_FOUND`, `LAB_ROOM_NOT_FOUND`, ... | Missing entity or IDOR protection (accessing another student's resource). |
-| `ConflictException` | `(msg)`, `(code, msg)` | `409` | `CONFLICT`, `SERIAL_NUMBER_TAKEN`, `CATEGORY_NAME_TAKEN`, `LAB_ROOM_CODE_TAKEN`, `CATEGORY_IN_USE`, `LAB_ROOM_IN_USE`, ... | Uniqueness or referential integrity violation, or overlapping booking. |
-| `InvalidStateTransitionException` | `(msg)`, `(code, msg)` | `409` | `INVALID_STATE_TRANSITION`, `ASSET_RETIRED`, ... | Illegal state machine transition. |
-| `BusinessRuleException` | `(msg)`, `(code, msg)` | `409` | `BUSINESS_RULE_VIOLATION`, `BOOKING_TOO_FAR_AHEAD`, ... | Domain invariant violation. |
-| `BadRequestException` | `(code, msg)` only | `400` | `INVALID_PHOTO_TYPE`, ... | Unacceptable client payload. |
-| `InvalidParameterException` | `(msg)` only | `400` | `INVALID_PARAMETER` | Out-of-bounds pagination, invalid sort field, or inverted date range (`from > to`). |
-| `UnauthorizedException` | `(msg)`, `(code, msg)` | `401` | `UNAUTHORIZED`, `INVALID_CREDENTIALS` | Bad login credentials or missing principal on a public route. |
-| `PayloadTooLargeException` | `(code, msg)` only | `413` | `PHOTO_TOO_LARGE` | Uploaded photo stream exceeds `5 MiB`. |
-| `MethodArgumentNotValidException` / `HandlerMethodValidationException` / `ConstraintViolationException` | Framework | `400` | `VALIDATION_FAILED` | Bean Validation (`@Valid` / `@Validated`) failures; includes `fieldErrors` list when applicable. |
-| `HttpMessageNotReadableException` | Framework | `400` | `MALFORMED_REQUEST` | Unparseable JSON request body. |
-| `ObjectOptimisticLockingFailureException` | Framework | `409` | `STALE_VERSION` | Concurrent `@Version` modification conflict. |
-| `ErrorResponse` in `handleUnexpected` | Framework | Spring status | `status.name()` (e.g. `METHOD_NOT_ALLOWED`) | Preserves Spring MVC status codes for 405/415/404-no-resource. |
-| `Exception` (catch-all) | Framework | `500` | `INTERNAL_ERROR` | Logs full stack trace server-side; returns generic message to client so SQL/internals never leak. |
+| Exception / Handler | HTTP Status | Error `code` | Trigger |
+|---|---|---|---|
+| `NotFoundException` | `404` | `NOT_FOUND`, `ASSET_NOT_FOUND`, `CATEGORY_NOT_FOUND`, `LAB_ROOM_NOT_FOUND`, ... | Missing entity, student accessing `RETIRED` asset, or IDOR protection. |
+| `ConflictException` | `409` | `CONFLICT`, `SERIAL_NUMBER_TAKEN`, `CATEGORY_NAME_TAKEN`, `LAB_ROOM_CODE_TAKEN`, `CATEGORY_IN_USE`, `LAB_ROOM_IN_USE`, `LIVE_STREAM_LIMIT`, ... | Uniqueness, FK-in-use, overlapping booking, or SSE stream limit. |
+| `InvalidStateTransitionException` / `BusinessRuleException` | `409` | `ASSET_RETIRED`, `INVALID_STATE_TRANSITION`, `BUSINESS_RULE_VIOLATION`, ... | Illegal state machine transition or domain rule violation. |
+| `BadRequestException` / `InvalidParameterException` | `400` | `INVALID_PHOTO_TYPE`, `INVALID_PARAMETER` | Invalid payload, paging/sort bounds, timezone offsets, or inverted date range. |
+| `UnauthorizedException` | `401` | `UNAUTHORIZED`, `INVALID_CREDENTIALS` | Bad login credentials, missing principal, or mid-request disabled account on SSE open. |
+| `PayloadTooLargeException` / `MaxUploadSizeExceededException` | `413` | `PHOTO_TOO_LARGE` | Uploaded photo exceeds `5 MiB`. |
+| `MethodArgumentNotValidException` / `HandlerMethodValidationException` / `ConstraintViolationException` | `400` | `VALIDATION_FAILED` | Bean Validation failures; `handleValidation` collects both `getFieldErrors()` and class-level `getGlobalErrors()` into `errors` (#374). |
+| `HttpMessageNotReadableException` | `400` | `MALFORMED_REQUEST` | Unparseable JSON request body. |
+| `ObjectOptimisticLockingFailureException` | `409` | `STALE_VERSION` | Concurrent `@Version` conflict. |
+| `ErrorResponse` / catch-all `Exception` | Spring status / `500` (or `null` on disconnect) | `status.name()` / `INTERNAL_ERROR` | Preserves Spring MVC statuses (405/415/404); ignores aborted client disconnects (`DisconnectedClientHelper`) at `DEBUG` (#402, #423); hides internal stack traces on 500. |
 
 ---
 
 ## 5. Transactional Database Audit Trail (`com.campus.common.audit`)
 
-### Atomic Transactional Participation
-
-`DatabaseAuditService.record(actorId, action, entityType, entityId, details)` is annotated with `@Transactional` (default `Propagation.REQUIRED`), joining the calling service's transaction:
-- If the business operation rolls back, the audit row rolls back with it (no phantom audit entries for failed actions).
-- If the audit insert fails, the business transaction rolls back (no unaudited state changes).
-- In `AssetService.updateAsset`, field-by-field diffing records which attributes changed (`name, model, labRoomId`), or `"no field changes"` if an admin submits identical values.
-
-### Administrative Audit Search (`GET /api/v1/admin/audit-logs`)
-
-Implemented via `AdminAuditLogController`, `DatabaseAuditService.search(...)`, and `AuditLogSpecification`:
-- Filters by `actorId`, case-insensitive `action`, case-insensitive `entityType`, `entityId`, and inclusive `from` / `to` timestamps (`LocalDateTime`).
-- Whitelists sort properties (`createdAt`, `id`, `action`, `entityType`, `actorId`, `entityId`) and appends a deterministic tie-breaker on `id` so pagination never skips or duplicates rows sharing the same timestamp.
+- **`DatabaseAuditService.record(...)`:** Joins the caller's `@Transactional` boundary (`Propagation.REQUIRED`) so failed operations never leave phantom audit rows and audit failures roll back the business action. `AssetService.update` records field-level diffs (`name`, `model`, `description`, `category`, `room`, #278).
+- **`GET /api/v1/admin/audit-logs` (`AdminAuditLogController` + `AuditLogSpecification`):** Filters by `actorId`, `action` (max 64 chars), `entityType` (max 64 chars), `entityId`, and campus-local `from`/`to` timestamps (rejecting timezone offsets with `400 INVALID_PARAMETER`, #241), with whitelisted sorting and deterministic `id` tie-breaking via `PageRequests`.
 
 ---
 
-## 6. Pluggable Storage & Notification Adapters (`com.campus.storage`, `com.campus.notification`)
+## 6. Pluggable Storage, Notifications & Live SSE Updates (`storage`, `notification`)
 
-| Service | Dev / CI (`@Profile("!prod")`) | AWS Prod (`@Profile("prod")`) | Shared Validation / Contract |
+| Service | Dev / CI (`@Profile("!prod")`) | AWS Prod (`@Profile("prod")`) | Shared Contract & Security |
 |---|---|---|---|
-| `StorageService` | `LocalStorageService` (`app.storage.local-dir`, default `./uploads`) | `S3StorageService` (Matei, `app.storage.photo-bucket`) | `StorageValidation`: strict `<uuid>.<ext>` key regex (`^[0-9a-f]{8}-...\\.(jpg\|png\|webp)$`), 5 MiB limit (`MAX_PHOTO_BYTES`), and magic-byte header verification (`FF D8 FF` JPEG, `89 50 4E 47` PNG, `RIFF....WEBP` WebP). |
-| `NotificationService` | `LoggingNotificationService` (SLF4J `INFO` log) | `SesNotificationService` (Matei, AWS SES `@Async`) | `notifyUser(Long userId, String subject, String body)` |
+| `StorageService` | `LocalStorageService` (`app.storage.local-dir`, default `./uploads`) | `S3StorageService` (Matei, `app.storage.photo-bucket`) | `StorageValidation`: strict `<uuid>.<ext>` regex, normalized path containment (`startsWith(rootDir)`), 5 MiB cap (`MAX_PHOTO_BYTES`), and magic-byte header verification (JPEG/PNG/WebP). |
+| `NotificationService` | `LoggingNotificationService` (SLF4J `INFO` + live SSE push) | `SesNotificationService` (Matei, live SSE push + AWS SES `@Async`, respecting per-user `users.email_notifications` opt-out #416) | `notifyUser(Long userId, String subject, String body)` |
+
+### 6.1 Real-Time In-App Notifications via SSE (`#290`, `#317`, `#339`, `#340`, `#344`, `#345`)
+
+To deliver instant browser notifications (e.g. when a booking is reassigned or force-cancelled) without WebSockets or polling, we implemented a unidirectional **Server-Sent Events** pipeline:
+
+- **In-Memory Registry (`LiveStreams`):** Stores active `SseEmitter` instances per `userId` in a `ConcurrentHashMap<Long, List<SseEmitter>>` (single EC2 instance per ADR-002).
+  - Flushes `:connected` immediately on `open()` so Tomcat sends `200 OK` headers right away.
+  - Sends `:hb` comments every **20 s** (`@Scheduled`, running on a dedicated 3-thread `campus-sched-` pool, #347) to stay under CloudFront's 30 s idle timeout and detect dropped tabs.
+  - Enforces **max 8 concurrent streams per user** (`LiveStreams.MAX_STREAMS_PER_USER`, #452) and a **10-minute lifetime** so tabs periodically re-authenticate through the JWT filter; before rejecting with `409 LIVE_STREAM_LIMIT`, `open()` probes and evicts dead streams left behind by rapid browser reloads (#452).
+  - `@Async send(userId, LiveEvent)` pushes notifications off the caller's thread with per-emitter `synchronized (emitter)` serialization so heartbeats and notifications never interleave.
+  - `close(userId, emitter)` removes and completes a single emitter; `completeAll(userId)` closes every tab of a user.
+- **Endpoint, Admin Contact & Account-Disable Safety (`LiveStreamController`, `AdminNotificationController`, `UserDisabledLiveStreamListener`):**
+  - `GET /api/v1/live/stream` (`text/event-stream`, `Cache-Control: no-store`) is protected by the standard JWT filter. Immediately after `liveStreams.open(userId)`, it re-checks `userApi.findActiveRole(userId)` inside `try/finally`, closing only that emitter on disable or DB error (preventing both the disable-vs-open micro-race and never-started emitter leaks, #344).
+  - `POST /api/v1/admin/notifications/users/{userId}` (`AdminNotificationService`, #451) lets admins send a direct message to a student, writing an `ADMIN_MESSAGE_SENT` audit entry and delivering via `NotificationService` after commit.
+  - `UserDisabledLiveStreamListener` (`@TransactionalEventListener(phase = AFTER_COMMIT)`, no `REQUIRES_NEW`, non-`@Async`) calls `liveStreams.completeAll(userId)` right after an admin disables an account (#340).
+- **Frontend (`frontend/src/api/live.ts`, `frontend/src/live/LiveToasts.tsx`):**
+  - Uses `fetch` + `ReadableStream` (not browser `EventSource`) so the JWT travels in the `Authorization: Bearer` header and never in URLs/logs.
+  - Reconnects with exponential backoff (`1s → 30s`), retries after `5s` (`LIMIT_RETRY_DELAY_MS`, #452) on `409 LIVE_STREAM_LIMIT`, and stops quietly on `401`.
+  - `LiveToasts.tsx` (mounted once in `AppLayout.tsx`, #345) keeps its `aria-live="polite"` container always rendered (`pointerEvents: 'none'` when empty), displays up to 3 Mantine toasts (8 s auto-close), and keeps React state updaters pure under `StrictMode` (#344).
 
 ---
 
@@ -127,14 +130,37 @@ Implemented via `AdminAuditLogController`, `DatabaseAuditService.search(...)`, a
 
 | Route | Component | Key Capabilities |
 |---|---|---|
-| `/catalog` | `CatalogPage.tsx` | 300ms debounced search (`useDebouncedValue`), category/lab room/admin-status filters, status badges (`AVAILABLE`, `UNDER_MAINTENANCE`, `RETIRED`), and guarded pagination. |
-| `/catalog/:id` | `AssetDetailsPage.tsx` | Equipment metadata, location details, embedded `CalendarBookingView` for `AVAILABLE` assets, maintenance/retired alert banners, and admin quick-retire modal with inline `<ErrorAlert />`. |
-| `/admin/inventory` | `AdminInventoryPage.tsx` | 3-tab admin console (Equipment Assets, Categories, Lab Rooms) with CRUD modals, inline `<ErrorAlert />` inside every modal, and cross-tab reload triggers. |
-| `/admin/audit-logs` | `AdminAuditLogPage.tsx` | Admin audit viewer filtering by `entityType`, grouped `action`, debounced `actorId` / `entityId`, and campus-local date bounds (`YYYY-MM-DDT00:00:00` / `23:59:59`), with direct links to `/catalog/:id`. |
+| `/catalog` | `CatalogPage.tsx` | 300 ms debounced search, category/lab room/admin-status filters, shared `statusBadgeColor`, and guarded pagination. |
+| `/catalog/:id` | `AssetDetailsPage.tsx` | Strict positive-integer `:id` check, clean state reset on `:id` switch/404 (#363, #375), embedded `CalendarBookingView`, and locked admin retire modal. |
+| `/admin/inventory` | `AdminInventoryPage.tsx` (`catalog/InventoryAssetsTab`, `InventoryCategoriesTab`, `InventoryLabRoomsTab`) | Split 3-tab admin console with isolated modal errors, optimistic `version` sent on asset updates (#278), and submit-locked modals (`closeOnClickOutside`/`Escape` guarded, #375). |
+| `/admin/audit-logs` | `AdminAuditLogPage.tsx` | Filter by `entityType`, grouped `action` (including `PICKUP_PASS_VERIFIED` and `CALENDAR_FEED_CREATED`/`REVOKED`), debounced IDs, inline `fromDate <= toDate` validation, and links to `/catalog/:id` and `/incidents/:id` (#375). |
+| *(Global layout)* | `src/live/LiveToasts.tsx` + `src/api/live.ts` | Persistent SSE notification toasts across all authenticated pages (#339, #344, #345). |
 
 ---
 
-## 8. Verification & Mutation Testing Summary
+## 8. Verification, Coverage & Mutation Testing (29 Nov 2026)
 
-- **Unit & Slice Tests:** `AssetServiceTest`, `CatalogServiceTest`, `CategoryServiceTest`, `LabRoomServiceTest`, `AssetControllerTest`, `CategoryControllerTest`, `LabRoomControllerTest`, `AssetRepositoryTest` (`@DataJpaTest` against PostgreSQL 18 including pessimistic lock, `@EntityGraph`, wildcard escaping, and `@Version` `STALE_VERSION` collision), `GlobalExceptionHandlerTest`, `PageResponseTest`, `DatabaseAuditServiceTest`, `AuditLogRepositoryTest`, `AuditLogSpecificationTest`, `AdminAuditLogControllerTest`, `LocalStorageServiceTest`, and `LoggingNotificationServiceTest`.
-- **PIT Mutation Testing (`./gradlew pitest`):** **0 surviving logic mutants** across `com.campus.catalog.*`, `com.campus.common.*`, and `StorageValidation` (global project mutation score **96%**, 678/704 mutants killed).
+### Automated Test Suites
+- **Unit & Slice Tests:** `AssetServiceTest`, `CatalogServiceTest`, `CategoryServiceTest`, `LabRoomServiceTest`, `CatalogPersistenceTest`, `CatalogSeederTest`, `AssetControllerTest`, `CategoryControllerTest`, `LabRoomControllerTest`, `AssetRepositoryTest` (`@DataJpaTest` against PostgreSQL 18), `GlobalExceptionHandlerTest`, `PageResponseTest`, `PageRequestsTest`, `DatabaseAuditServiceTest`, `AuditLogRepositoryTest`, `AuditLogSpecificationTest`, `AdminAuditLogControllerTest`, `LocalStorageServiceTest`, `LiveStreamsTest`, `LiveStreamControllerTest`, `LoggingNotificationServiceTest`, and `UserDisabledLiveStreamListenerTest`.
+- **Full-Stack PostgreSQL 18 Integration & Concurrency Tests:**
+  - `CatalogConcurrencyIT` (`CyclicBarrier` proving concurrent duplicate asset creates return `[201, 409]` and concurrent duplicate category renames return `[200, 409]` with zero HTTP 500s, plus `null` `excludeAssetId` & bulk `findAssetsByIds`, #374).
+  - `LiveStreamIT` (end-to-end SSE `:connected` flush, isolation per user, `NotificationService.notifyUser` live push, and admin disable closing open streams + blocking reconnect with `401`, #317, #340, #344).
+
+### JaCoCo Coverage & PITest Mutation Testing (`#220`, `#385`)
+
+Measured on `main` (29 Nov 2026) — every owned package exceeds the 70% W10 gate by a wide margin:
+
+| Package | Line Coverage | Branch Coverage |
+|---|---|---|
+| `com.campus.catalog.service` | **97.6%** (281/288) | 85.7% |
+| `com.campus.catalog.domain` | **98.2%** (54/55) | 91.7% |
+| `com.campus.catalog.repository` | **100.0%** (18/18) | 91.7% |
+| `com.campus.catalog.web` | **95.5%** (42/44) | 100.0% |
+| `com.campus.common.audit` (+ `web`) | **100.0%** (56/56) | 93.3% |
+| `com.campus.common.paging` | **100.0%** (37/37) | 92.0% |
+| `com.campus.common.error` | **88.9%** (80/90) | 83.3% |
+| `com.campus.storage.service` | **88.7%** (102/115) | 68.9% |
+| `com.campus.notification.service` | **90.0%** (90/100) | 90.0% |
+| `com.campus.notification.web` | **100.0%** (12/12) | 100.0% |
+
+- **PITest (`./gradlew pitest`):** Hardened across `catalog`, `common`, `storage`, and `notification` (#220, #385) — all real business-rule survivors in `LiveStreams`, `CatalogPersistence`, `CatalogService.findAssetsByIds`, and `DatabaseAuditService` covered by dedicated unit tests (global backend mutation score **≥ 96%**, 98% test strength).

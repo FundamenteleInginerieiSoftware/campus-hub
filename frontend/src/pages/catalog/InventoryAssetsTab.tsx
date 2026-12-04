@@ -12,7 +12,7 @@ import {
   Tooltip,
 } from '@mantine/core'
 import { useDebouncedValue, useDisclosure } from '@mantine/hooks'
-import { IconEdit, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react'
+import { IconEdit, IconPlus, IconQrcode, IconSearch, IconTrash } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import {
   createAsset,
@@ -26,6 +26,7 @@ import {
 import type { PageResponse } from '../../api/types.ts'
 import ErrorAlert from '../../components/ErrorAlert.tsx'
 import PagedTable, { type Column } from '../../components/PagedTable.tsx'
+import AssetQrLabelModal from './AssetQrLabelModal.tsx'
 import { statusBadgeColor } from './assetStatus.ts'
 
 interface InventoryAssetsTabProps {
@@ -58,6 +59,7 @@ export default function InventoryAssetsTab({
 
   const [assetModalOpened, { open: openAssetModal, close: closeAssetModal }] = useDisclosure(false)
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null)
+  const [qrLabelAsset, setQrLabelAsset] = useState<Asset | null>(null)
   const [assetFormName, setAssetFormName] = useState('')
   const [assetFormModel, setAssetFormModel] = useState('')
   const [assetFormSerial, setAssetFormSerial] = useState('')
@@ -234,6 +236,16 @@ export default function InventoryAssetsTab({
         <Group gap="xs" wrap="nowrap">
           {a.status !== 'RETIRED' ? (
             <>
+              <Tooltip label="Print QR label">
+                <ActionIcon
+                  variant="subtle"
+                  color="gray"
+                  aria-label="Print QR label"
+                  onClick={() => setQrLabelAsset(a)}
+                >
+                  <IconQrcode size={16} />
+                </ActionIcon>
+              </Tooltip>
               <Tooltip label="Edit equipment details">
                 <ActionIcon variant="subtle" color="blue" onClick={() => handleOpenEditAsset(a)}>
                   <IconEdit size={16} />
@@ -413,6 +425,12 @@ export default function InventoryAssetsTab({
           </Group>
         </Stack>
       </Modal>
+
+      <AssetQrLabelModal
+        asset={qrLabelAsset}
+        opened={qrLabelAsset !== null}
+        onClose={() => setQrLabelAsset(null)}
+      />
     </>
   )
 }
