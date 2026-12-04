@@ -34,7 +34,7 @@ export default function MyUsageCard({ summary }: Props) {
             {summary.noShowCount} {summary.noShowCount === 1 ? 'no-show' : 'no-shows'} — cancel ahead if plans change
           </Badge>
         ) : (
-          <Badge color="teal" variant="light" size="sm">
+          <Badge color="campus" variant="light" size="sm">
             0 no-shows
           </Badge>
         )}
