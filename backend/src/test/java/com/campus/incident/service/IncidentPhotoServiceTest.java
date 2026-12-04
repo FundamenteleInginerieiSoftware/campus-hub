@@ -1,7 +1,9 @@
 package com.campus.incident.service;
 
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.description;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -49,9 +51,14 @@ class IncidentPhotoServiceTest {
         photoService.attachPhoto(1L, content, 3, "image/png", 5L, false);
 
         InOrder order = inOrder(incidentService, storageService);
-        order.verify(incidentService).checkPhotoCanBeAttached(1L, 5L, false);
-        order.verify(storageService).store(content, 3, "image/png", null);
-        order.verify(incidentService).attachStoredPhoto(1L, NEW_KEY, 5L, false);
+        assertThatCode(() -> {
+                    order.verify(incidentService).checkPhotoCanBeAttached(1L, 5L, false);
+                    order.verify(storageService).store(content, 3, "image/png", null);
+                    order.verify(incidentService).attachStoredPhoto(1L, NEW_KEY, 5L, false);
+                })
+                .as("check the incident, then store the file outside any transaction, then save the key in its own "
+                        + "short transaction (#467 P2-6); see IncidentPhotoService.attachPhoto")
+                .doesNotThrowAnyException();
     }
 
     @Test
@@ -73,9 +80,13 @@ class IncidentPhotoServiceTest {
                 .thenThrow(new CannotCreateTransactionException("no connection"));
 
         assertThatThrownBy(() -> photoService.attachPhoto(1L, content, 3, "image/png", 5L, false))
+                .as("the error still reaches the client; see IncidentPhotoService.attachPhoto")
                 .isInstanceOf(CannotCreateTransactionException.class);
         // No transaction started, so attachStoredPhoto's cleanup was never registered: this class deletes it.
-        verify(storageService).delete(NEW_KEY);
+        verify(
+                        storageService,
+                        description("no transaction -> no rollback cleanup, so IncidentPhotoService deletes the file"))
+                .delete(NEW_KEY);
     }
 
     @Test
@@ -85,9 +96,11 @@ class IncidentPhotoServiceTest {
                 .thenThrow(new NotFoundException("INCIDENT_NOT_FOUND", "gone"));
 
         assertThatThrownBy(() -> photoService.attachPhoto(1L, content, 3, "image/png", 5L, false))
+                .as("the error still reaches the client; see IncidentPhotoService.attachPhoto")
                 .isInstanceOf(NotFoundException.class);
         // Deleting here too could race with an unknown commit outcome; the rollback cleanup does it
-        // (IncidentServiceTest.Photo.aFailedCheckInsideTheTransaction_deletesTheNewFileAfterTheRollback).
-        verify(storageService, never()).delete(any());
+        // (IncidentServiceTest.Photo.anyFailureInsideTheTransaction_deletesTheNewFileAfterTheRollback).
+        verify(storageService, never().description("after a rollback IncidentService deletes the file, not this class"))
+                .delete(any());
     }
 }

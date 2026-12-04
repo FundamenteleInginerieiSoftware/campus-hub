@@ -34,7 +34,7 @@ Now the photo is sent first, without the database, and only then a very short co
 |---|---|
 | Step 1 fails (404, closed) | nothing stored yet |
 | Step 2 fails (wrong type 400, over 5 MB 413) | `StorageService` stored nothing |
-| Step 3 fails inside its transaction (incident closed meanwhile, DB error), or the commit fails | `attachStoredPhoto` registers `cleanUpFilesAfterTransaction` **before** any check, so after the rollback the new file is deleted. Commit → the replaced photo is deleted. Unknown outcome → both kept (#269 point 4, unchanged) |
+| Step 3 fails inside its transaction (incident closed meanwhile, DB error), or the commit fails | `attachStoredPhoto` registers `deleteNewPhotoOnRollback` as its **first line**, before even the first query (doc 36), so after the rollback the new file is deleted. Commit → the replaced photo is deleted (`deleteOldPhotoAfterCommit`, registered after the save). Unknown outcome → both kept (#269 point 4, unchanged) |
 | Step 3's transaction cannot even start (`CannotCreateTransactionException`, e.g. no connection) | `IncidentPhotoService` deletes the new file itself, because no cleanup was registered |
 
 `IncidentPhotoService` does **not** delete on other errors: after an unknown commit outcome the row may point to the new file, and deleting it would break the incident.

@@ -42,7 +42,7 @@ JaCoCo on `com.campus.user.admin` (only `*.service` packages are in the 70% gate
 | Lines | 86 / 87 (98.9%) | 87 / 87 (100%) |
 | Branches | 38 / 40 | 39 / 40 |
 
-The only missed line was the `enabled` predicate in `AdminUserService.search`: `AdminUserFlowIT.searchFiltersByRoleAndEnabled` only checked the role. It now disables the student and checks `enabled=false` (only that student) and `enabled=true` (only the two admins), against PostgreSQL, with assertion messages that name the rule and the method. The last branch left is a blank `q` (`"   "`), which behaves like no `q`; not worth its own test.
+The only missed line was the `enabled` predicate in `AdminUserService.search`: `AdminUserFlowIT.searchFiltersByRoleAndEnabled` only checked the role. Since doc 36 it is two tests, one rule each: `searchFiltersByRole` and `searchFiltersByEnabled`; the second disables the student and checks `enabled=false` (only that student) and `enabled=true` (only the two admins), against PostgreSQL, with assertion messages that name the rule and the method. The last branch left is a blank `q` (`"   "`), which behaves like no `q`; not worth its own test.
 
 ## 3. How to test
 
