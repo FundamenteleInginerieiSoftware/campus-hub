@@ -3,6 +3,7 @@
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-04
 **Branch / PR:** `docs/status-notes` (#480)
+**Update (same day, doc 92):** the notes folder is now `docs/status-notes/`, and `docs/status.md` lists one bullet per PR, newest section first.
 **See also:** `50-docs-check.md` (the check this changes), `docs/decisions.md` §1 (row of 2026-12-04), `docs/status/README.md`
 
 ---

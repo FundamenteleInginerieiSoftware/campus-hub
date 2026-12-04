@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fold the per-PR status notes into docs/status.md and docs/whats-left.md.
 
-Each PR adds one small file, docs/status/<Surname_Name>/<branch>.md, with lines like
+Each PR adds one small file, docs/status-notes/<Surname_Name>/<branch>.md, with lines like
     Done: free-in-slot filter on the catalog (#453)
     Left: screenshots in the user manual
     Waits on: -
@@ -20,7 +20,7 @@ import re
 import sys
 from pathlib import Path
 
-# Folder in docs/status/ (same as documentation/) -> heading in docs/status.md, first name in whats-left.md
+# Folder in docs/status-notes/ (same as documentation/) -> heading in docs/status.md, first name in whats-left.md
 MEMBERS = {
     "Necula_Matei": ("Matei Necula", "Matei"),
     "Nedelcu_Liviu": ("Liviu Nedelcu", "Liviu"),
@@ -28,6 +28,8 @@ MEMBERS = {
     "Visan_Stefania": ("Stefania", "Stefania"),
 }
 LANDED_HEADING = "## Landed since 4 Dec 2026"
+# Shown under a member heading that has nothing folded yet, so the page never looks empty; removed by the first fold.
+PLACEHOLDER = "_Nothing folded yet: open the notes in `docs/status-notes/`._"
 FROM_NOTES = "**From status notes** (folded weekly; strike a line or move it into the table when it is done):"
 LINE = re.compile(r"^\s*[-*]?\s*(done|left|waits on)\s*:\s*(.*?)\s*$", re.IGNORECASE)
 EMPTY = {"", "-", "–", "—", "none", "nothing", "n/a"}
@@ -89,6 +91,14 @@ def fold_status(lines, heading, items):
     end = start + 1
     while end < len(lines) and not lines[end].startswith("#"):
         end += 1
+    # Drop the "nothing yet" line before the first real lines go in.
+    while PLACEHOLDER in lines[start:end]:
+        k = lines.index(PLACEHOLDER, start, end)
+        del lines[k]
+        end -= 1
+        if k < end and lines[k] == "" and lines[k - 1] == "":  # don't leave two blank lines behind
+            del lines[k]
+            end -= 1
     while end - 1 > start and lines[end - 1].strip() == "":
         end -= 1
     block = [f"- {t}" for t in items]
@@ -116,7 +126,7 @@ def main():
     args = parser.parse_args()
 
     docs = args.root / "docs"
-    notes, problems = read_notes(docs / "status")
+    notes, problems = read_notes(docs / "status-notes")
     for p in problems:
         print(f"SKIPPED {p}")
     if not notes:

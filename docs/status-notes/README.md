@@ -1,9 +1,11 @@
 # Status notes: one small file per PR
 
+**Looking for the project status? It is [`../status.md`](../status.md).** This folder only holds the notes of recent PRs until Matei's weekly fold copies them there, so it is almost empty most of the time.
+
 **Every PR that changes app code adds one new file here** (AGENTS.md section 4, "End of every task"; the `docs-check` CI job looks for it):
 
 ```
-docs/status/<Surname_Name>/<branch-name>.md      (same folder name as in documentation/; "/" in the branch name becomes "-")
+docs/status-notes/<Surname_Name>/<branch-name>.md      (same folder name as in documentation/; "/" in the branch name becomes "-")
 ```
 
 Content: one or more lines of each kind; write `-` when there is nothing.
@@ -14,7 +16,7 @@ Left: <what it leaves open in your area>
 Waits on: <what it now waits for, and from whom>
 ```
 
-Example, `docs/status/Nedelcu_Liviu/feat-catalog-free-in-slot.md`:
+Example, `docs/status-notes/Nedelcu_Liviu/feat-catalog-free-in-slot.md`:
 
 ```
 Done: free-in-this-slot filter on the catalog page (#453)

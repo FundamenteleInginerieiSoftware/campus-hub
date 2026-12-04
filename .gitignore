@@ -6,6 +6,9 @@ backend/uploads/
 backend/target/
 !**/gradle/wrapper/gradle-wrapper.jar
 
+# Python cache (scripts/fold-status.py)
+__pycache__/
+
 # Frontend
 frontend/node_modules/
 frontend/dist/

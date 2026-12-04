@@ -23,6 +23,6 @@ Closes #
 - [ ] New migration file? Version number checked against `main` (CONTRIBUTING §4)
 - [ ] No entity returned from a controller (DTOs only)
 - [ ] `docs/api-contract.md` updated if the API changed
-- [ ] Personal doc added/updated, and my status note added: a new file `docs/status/<Surname_Name>/<branch-name>.md` with `Done` / `Left` / `Waits on` (AGENTS.md §4, End of every task; template `docs/status/README.md`)
+- [ ] Personal doc added/updated, and my status note added: a new file `docs/status-notes/<Surname_Name>/<branch-name>.md` with `Done` / `Left` / `Waits on` (AGENTS.md §4, End of every task; template `docs/status-notes/README.md`)
 - [ ] Screenshots (frontend PRs)
 - [ ] I can explain every line of this PR (AI-assisted code included)

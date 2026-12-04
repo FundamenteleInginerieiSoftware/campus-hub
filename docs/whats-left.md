@@ -2,7 +2,7 @@
 
 **As of Fri 20 Nov 2026 (W7).** This file is the one place for **what is still to do**. What is already done is in [status.md](status.md) (by module and PR) and [PROGRESS.md](../PROGRESS.md) (per member). The detailed plan for W5–W6 is `docs/plan-w4-w6.md`.
 
-**Keep it current (since 4 Dec 2026):** don't edit these tables in your PR. Write what it finishes and leaves open in your status note (`docs/status/README.md`); once a week Matei folds the notes in (`python3 scripts/fold-status.py`), adding your `Left` lines under your section and striking the rows your `Done` lines finish. Notes not folded yet are in `docs/status/`: read them together with this file. If a row is wrong for your module, fix it in a small `docs/` PR.
+**Keep it current (since 4 Dec 2026):** don't edit these tables in your PR. Write what it finishes and leaves open in your status note (`docs/status-notes/README.md`); once a week Matei folds the notes in (`python3 scripts/fold-status.py`), adding your `Left` lines under your section and striking the rows your `Done` lines finish. Notes not folded yet are in `docs/status-notes/`: read them together with this file. If a row is wrong for your module, fix it in a small `docs/` PR.
 
 ---
 
@@ -66,6 +66,10 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 | W8 | ~~**Scheduler pool**~~ (written, #347): `@Scheduled` jobs run on 3 threads (`campus-sched-`) instead of 1, so Liviu's SSE heartbeat is not delayed by Calin's sweeps (CloudFront closes idle streams after 30 s) | – |
 | W8 | ~~**Platform audit fixes**~~ (written, #366): dedicated `campus-ses-` mail pool (`AsyncConfig`), whole-second `LiveEvent.at` in `SesNotificationService`, public `GET /api/v1/calendar/*` in `OpenApiConfig`, DST-safe 14-day horizon in `ProjectDetailsPage`, `docker image prune -f` in `user-data.sh.tftpl`, `actions/checkout@v7` in `sync-wiki.yml` | – |
 | W8 | ~~**Change password endpoint**~~ (written, #379): `PUT /api/v1/users/me/password` (`ChangePasswordRequest`, `UserService.changePassword`, 72-byte BCrypt & oracle-safe check order, `USER_PASSWORD_CHANGED` audit row, `ChangePasswordIT`; Stefania wires the frontend UI) | – |
+
+**From status notes** (folded weekly; strike a line or move it into the table when it is done):
+
+- ~~fold the first notes~~ (done in #PR) · drop the old-way branch of `docs-check` after Fri 11 Dec (#480)
 
 ## 5. Liviu Nedelcu: catalog + shared services
 
