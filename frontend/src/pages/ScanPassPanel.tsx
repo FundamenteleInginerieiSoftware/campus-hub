@@ -1,9 +1,10 @@
 import { Stack, Text } from '@mantine/core'
-import { prepareZXingModule, Scanner, type IScannerError } from '@yudiel/react-qr-scanner'
+import { prepareZXingModule, Scanner } from '@yudiel/react-qr-scanner'
 import { useRef, useState } from 'react'
 // "?url" makes Vite copy the decoder into our own build and give back its address.
 import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url'
 import { parseQrText } from '../api/pickupPass.ts'
+import { cameraMessage } from './reservationsDeskHelpers.ts'
 
 // Hidden behavior: the QR reader runs on a WebAssembly file, and by default the library downloads it from
 // jsDelivr on first use. That breaks when the laptop at the desk is offline (demo) or when a Content
@@ -20,25 +21,6 @@ type Props = {
   paused: boolean // true while the backend checks a code
   onScan: (scanned: { userId: number; code: string }) => void // called once per good scan
   onUnavailable: (message: string) => void // the camera cannot start: the dialog shows it and goes back to typing
-}
-
-// Camera errors in plain words. All of them leave typing as the way forward.
-function cameraMessage(error: IScannerError, anyStudent: boolean): string {
-  const fallbackLower = anyStudent ? 'enter the student ID and 6-digit code' : 'type the 6-digit code'
-  const fallbackSentence = anyStudent ? 'Enter the student ID and 6-digit code.' : 'Type the 6-digit code.'
-  switch (error.kind) {
-    case 'permission-denied':
-      return `Camera access was blocked. Allow the camera for this site, or ${fallbackLower}.`
-    case 'no-camera':
-      return `No camera found on this device. ${fallbackSentence}`
-    case 'in-use':
-      return `The camera is being used by another app. Close it, or ${fallbackLower}.`
-    case 'insecure-context':
-      // Browsers only give the camera to pages served over HTTPS (or localhost).
-      return `The camera only works on a secure (https) page. ${fallbackSentence}`
-    default:
-      return `The camera could not start. ${fallbackSentence}`
-  }
 }
 
 export function ScanPassPanel({ userId, paused, onScan, onUnavailable }: Props) {

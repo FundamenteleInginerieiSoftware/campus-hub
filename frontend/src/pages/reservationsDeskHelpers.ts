@@ -1,0 +1,100 @@
+import type { IScannerError } from "@yudiel/react-qr-scanner";
+import { MAX_SUBJECT_LENGTH } from "../api/notifications.ts";
+import { searchReservations } from "../api/reservationDesk.ts";
+import type { Reservation, ReservationStatus } from "../api/reservations.ts";
+
+// Pure helpers of the admin reservations desk, in their own file so they can be unit-tested
+// (see reservationsDeskHelpers.test.ts). The pages import them from here.
+
+export type Tab = "pickup" | "out" | "overdue";
+
+// Each tab is one status. Only "To pick up" uses the chosen day: equipment that is out or overdue
+// has to come back whatever day it was booked for, so those tabs show all of it.
+export const TAB_STATUS: Record<Tab, ReservationStatus> = {
+  pickup: "CONFIRMED",
+  out: "CHECKED_OUT",
+  overdue: "OVERDUE",
+};
+
+const PAGE_SIZE = 20;
+
+// Today's date as "YYYY-MM-DD" in the lab's time zone, not the browser's ("en-CA" formats as YYYY-MM-DD).
+// The backend's Clock uses Europe/Bucharest too, so "today" means the same day on both sides.
+export function todayInBucharest(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Bucharest",
+  }).format(now);
+}
+
+// "2026-11-04T14:00:00" → "14:00". The backend sends local times without an offset,
+// so we cut the string instead of using Date, which would shift it to the browser's zone.
+export function timeOf(iso: string): string {
+  return iso.split("T")[1]?.slice(0, 5) ?? "";
+}
+
+export function dayOf(iso: string): string {
+  const [year, month, day] = iso.split("T")[0].split("-");
+  return `${day}.${month}.${year}`;
+}
+
+export function defaultContactSubject(
+  reservation: Reservation,
+  assetName: string,
+): string {
+  const prefix =
+    reservation.status === "OVERDUE"
+      ? "Overdue return: "
+      : "About your booking of ";
+  return `${prefix}${assetName} (#${reservation.id})`.slice(
+    0,
+    MAX_SUBJECT_LENGTH,
+  );
+}
+
+export function searchFor(
+  tab: Tab,
+  date: string,
+  page: number,
+  userId?: number,
+) {
+  return searchReservations({
+    status: TAB_STATUS[tab],
+    userId,
+    date: tab === "pickup" ? date : undefined,
+    page,
+    size: PAGE_SIZE,
+  });
+}
+
+export function parsePositiveUserId(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+// Camera errors in plain words. All of them leave typing as the way forward.
+export function cameraMessage(
+  error: IScannerError,
+  anyStudent: boolean,
+): string {
+  const fallbackLower = anyStudent
+    ? "enter the student ID and 6-digit code"
+    : "type the 6-digit code";
+  const fallbackSentence = anyStudent
+    ? "Enter the student ID and 6-digit code."
+    : "Type the 6-digit code.";
+  switch (error.kind) {
+    case "permission-denied":
+      return `Camera access was blocked. Allow the camera for this site, or ${fallbackLower}.`;
+    case "no-camera":
+      return `No camera found on this device. ${fallbackSentence}`;
+    case "in-use":
+      return `The camera is being used by another app. Close it, or ${fallbackLower}.`;
+    case "insecure-context":
+      // Browsers only give the camera to pages served over HTTPS (or localhost).
+      return `The camera only works on a secure (https) page. ${fallbackSentence}`;
+    default:
+      return `The camera could not start. ${fallbackSentence}`;
+  }
+}
