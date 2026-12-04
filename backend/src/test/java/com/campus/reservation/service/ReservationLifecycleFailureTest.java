@@ -50,6 +50,12 @@ class ReservationLifecycleFailureTest {
     private ReservationService reservationService;
 
     @Mock
+    private ReservationQueryService reservationQueryService;
+
+    @Mock
+    private ReservationLifecycleTransitionService transitionService;
+
+    @Mock
     private HoldService holdService;
 
     @Mock
@@ -68,6 +74,8 @@ class ReservationLifecycleFailureTest {
         lifecycleService = new ReservationLifecycleService(
                 reservationRepository,
                 reservationService,
+                reservationQueryService,
+                transitionService,
                 holdService,
                 waitlistService,
                 catalogApi,
@@ -90,7 +98,7 @@ class ReservationLifecycleFailureTest {
     void noShowThatChangedNothingIsNotCountedNorNotified() {
         Reservation unclaimed = reservation(1L, 101L, 9, 11);
         when(reservationRepository.findConfirmedBeforeCutoff(any())).thenReturn(List.of(unclaimed));
-        when(reservationService.markNoShow(1L)).thenReturn(Optional.empty());
+        when(transitionService.markNoShow(1L)).thenReturn(Optional.empty());
 
         LifecycleSweepSummary summary = lifecycleService.runLifecycleSweep();
 
@@ -104,9 +112,9 @@ class ReservationLifecycleFailureTest {
         Reservation unchanged = reservation(3L, 103L, 8, 9);
         Reservation marked = reservation(4L, 104L, 8, 9);
         when(reservationRepository.findCheckedOutPastEnd(any())).thenReturn(List.of(failing, unchanged, marked));
-        when(reservationService.markOverdue(2L)).thenThrow(new RuntimeException("optimistic lock"));
-        when(reservationService.markOverdue(3L)).thenReturn(false);
-        when(reservationService.markOverdue(4L)).thenReturn(true);
+        when(transitionService.markOverdue(2L)).thenThrow(new RuntimeException("optimistic lock"));
+        when(transitionService.markOverdue(3L)).thenReturn(false);
+        when(transitionService.markOverdue(4L)).thenReturn(true);
 
         LifecycleSweepSummary summary = lifecycleService.runLifecycleSweep();
 
@@ -130,7 +138,8 @@ class ReservationLifecycleFailureTest {
                 .thenReturn(List.of(
                         new AssetSummary(20L, "Scope 2", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE),
                         new AssetSummary(21L, "Scope 3", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE)));
-        when(reservationService.isAssetFree(anyLong(), any(), any(), anyLong())).thenReturn(true);
+        when(reservationQueryService.isAssetFree(anyLong(), any(), any(), anyLong()))
+                .thenReturn(true);
         return threatened;
     }
 
@@ -178,7 +187,7 @@ class ReservationLifecycleFailureTest {
         Reservation unclaimed = reservation(7L, 107L, 9, 11);
         when(waitlistService.expireStaleEntries()).thenThrow(new RuntimeException("waitlist db hiccup"));
         when(reservationRepository.findConfirmedBeforeCutoff(any())).thenReturn(List.of(unclaimed));
-        when(reservationService.markNoShow(7L)).thenReturn(Optional.of(107L));
+        when(transitionService.markNoShow(7L)).thenReturn(Optional.of(107L));
 
         LifecycleSweepSummary summary = lifecycleService.runLifecycleSweep();
 
@@ -194,7 +203,7 @@ class ReservationLifecycleFailureTest {
         when(waitlistService.findAssetIdsWithWaitingEntries()).thenReturn(List.of(10L, 20L));
         doThrow(new RuntimeException("lock timeout")).when(waitlistService).processPromotionsForAsset(10L);
         when(reservationRepository.findConfirmedBeforeCutoff(any())).thenReturn(List.of(unclaimed));
-        when(reservationService.markNoShow(8L)).thenReturn(Optional.of(108L));
+        when(transitionService.markNoShow(8L)).thenReturn(Optional.of(108L));
 
         LifecycleSweepSummary summary = lifecycleService.runLifecycleSweep();
 

@@ -2,8 +2,8 @@
 
 ## Part 1: In simple terms
 
-`ReservationService` and `WaitlistService` are the two largest services in the backend because they enforce every campus booking rule under real PostgreSQL concurrency without deadlocks or double bookings. This walkthrough summarizes:
-1. How bookings, extensions, bundles, and desk handoffs flow through `ReservationService`.
+`ReservationService` (along with its extracted query/desk/sweep collaborators `ReservationQueryService`, `ReservationDeskService`, and `ReservationLifecycleTransitionService`) and `WaitlistService` enforce every campus booking rule under real PostgreSQL concurrency without deadlocks or double bookings. This walkthrough summarizes:
+1. How bookings, extensions, bundles (`ReservationService`), reads/availability (`ReservationQueryService`), desk handoffs (`ReservationDeskService`), and lifecycle sweeps (`ReservationLifecycleTransitionService`) work together.
 2. Why every write path obeys one strict **global lock order** (`Quota -> Reservation -> Asset -> Transfer -> Waitlist -> Hold`).
 3. How `WaitlistService` promotes waiters in strict FIFO order using a two-step peek-then-lock loop (`RETRY_FOR_EARLIER_HEAD`) so it never skips earlier students and never deadlocks.
 4. Why **preventive cascade moves** (proactively moving a student off an unreturned `OVERDUE` unit) show up on the booking (`originalAssetId`) and in `audit_logs`, **not** in `reassignment_log`.
@@ -30,16 +30,17 @@ Quota (pg_advisory_xact_lock(1, userId), sorted userId ASC if >1)
 
 ---
 
-### 2. `ReservationService` Core Flows (`com.campus.reservation.service.ReservationService`)
+### 2. Core Reservation Flows (`ReservationService` & Extracted Collaborators)
 
-| Flow | Methods | Lock Order & Key Rules |
+| Flow | Service & Methods | Lock Order & Key Rules |
 |---|---|---|
-| Single / bundle booking | `createReservation`, `createMultiAssetReservation`, `bookBundle` | Validates Mon–Fri hours (`08:00–20:00`), `:00/:30` alignment, `30m–4h` duration, 14-day horizon → locks `Quota` + checks active user → locks `Asset`(s) (`id ASC` for bundles) → checks `isBookable` & `existsOverlap` & active holds → checks quota (`< 2` active sessions for `STUDENT`, bundle = 1 session) → confirms student's own overlapping holds (`confirmOwnedHoldsForSlots`) → saves & audits |
-| Cancel / cancel bundle | `cancelReservation`, `cancelBundle` | Locks `Reservation` (`findByIdForUpdate` / `findByBundleIdForUpdate` `ORDER BY id ASC`) → transitions to `CANCELLED` → cancels pending P2P transfer → publishes `SlotFreedEvent` (`AFTER_COMMIT` triggers waitlist promotion) |
-| Extend active booking | `extendReservation` | Locks `Quota` → `Reservation` → `Asset` → rejects bundles, ended slots, or `CONFIRMED` past `startTime + 30m` → checks extension interval `[oldEnd, newEnd]` for overlaps & holds |
-| Desk check-out / return | `checkOutReservation`, `returnReservation` | Locks `Reservation` → `Asset` → enforces `[-15m, +30m]` check-out window (and `< endTime`) → on return (from `CHECKED_OUT` or `OVERDUE`), publishes `SlotFreedEvent` |
-| Reassignment callbacks | `moveToAsset`, `forceCancel` | Called in `REQUIRES_NEW` by `ReassignmentBookingProcessor` (or preventive cascade): locks `Reservation` → checks `expectedSourceAssetId` guard (`#319`) → locks new `Asset` (for `moveToAsset`) → checks availability & active holds → updates asset / force-cancels and returns locked `Optional<Long>` owner ID |
-| Account disable & sweeps | `cancelUpcomingReservationsForUser`, `markNoShow`, `markOverdue`, `markPickupReminded`, `markReturnReminded` | `cancelUpcomingReservationsForUser` locks `Quota -> Reservation (id ASC)` and cancels unconditionally (so the admin `cancel-upcoming` endpoint never skips); the "skip if re-enabled" guard (`findActiveRole` after lock) lives in `UserDisabledReservationListener`. Sweep helpers lock single `Reservation` rows per transaction so one conflict never rolls back the batch |
+| Single / bundle booking | `ReservationService`: `createReservation`, `createMultiAssetReservation`, `bookBundle` | Validates Mon–Fri hours (`08:00–20:00`), `:00/:30` alignment, `30m–4h` duration, 14-day horizon → locks `Quota` + checks active user → locks `Asset`(s) (`id ASC` for bundles) → checks `isBookable` & `existsOverlap` & active holds → checks quota (`< 2` active sessions for `STUDENT`, bundle = 1 session) → confirms student's own overlapping holds (`confirmOwnedHoldsForSlots`) → saves & audits |
+| Reads & availability | `ReservationQueryService`: `getMyReservations`, `getMySummary`, `getAdminReservations`, `getBundle`, `getById`, `checkAvailability`, `isAssetFree`, `findUpcomingActiveByAsset`, `findCurrentCheckout`, `usedMinutesByAsset` | Read-only queries (`ReservationApi` read methods delegate here); `getMySummary` computes checked-out session minutes in PostgreSQL via `sumUsedMinutesByUserId` |
+| Cancel / cancel bundle | `ReservationService`: `cancelReservation`, `cancelBundle` | Locks `Reservation` (`findByIdForUpdate` / `findByBundleIdForUpdate` `ORDER BY id ASC`) → transitions to `CANCELLED` → cancels pending P2P transfer → publishes `SlotFreedEvent` (`AFTER_COMMIT` triggers waitlist promotion) |
+| Extend active booking | `ReservationService`: `extendReservation` | Locks `Quota` → `Reservation` → `Asset` → rejects bundles, ended slots, or `CONFIRMED` past `startTime + 30m` → checks extension interval `[oldEnd, newEnd]` for overlaps & holds |
+| Desk check-out / return | `ReservationDeskService`: `checkOutReservation`, `returnReservation` | Locks `Reservation` → `Asset` → enforces `[-15m, +30m]` check-out window (and `< endTime`) → on return (from `CHECKED_OUT` or `OVERDUE`), publishes `SlotFreedEvent` |
+| Reassignment callbacks | `ReservationService`: `moveToAsset`, `forceCancel` | Called in `REQUIRES_NEW` by `ReassignmentBookingProcessor` (or preventive cascade): locks `Reservation` → checks `expectedSourceAssetId` guard (`#319`) → locks new `Asset` (for `moveToAsset`) → checks availability & active holds → updates asset / force-cancels and returns locked `Optional<Long>` owner ID |
+| Account disable & sweeps | `ReservationService.cancelUpcomingReservationsForUser`; `ReservationLifecycleTransitionService`: `markNoShow`, `markOverdue`, `markPickupReminded`, `markReturnReminded` | `cancelUpcomingReservationsForUser` locks `Quota -> Reservation (id ASC)` and cancels unconditionally (so the admin `cancel-upcoming` endpoint never skips); the "skip if re-enabled" guard (`findActiveRole` after lock) lives in `UserDisabledReservationListener`. Sweep helpers lock single `Reservation` rows per `REQUIRES_NEW`-style call so one conflict never rolls back the batch |
 
 ---
 

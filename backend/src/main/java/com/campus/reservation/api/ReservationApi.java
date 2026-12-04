@@ -72,6 +72,10 @@ public interface ReservationApi {
     /**
      * Returns the reservation with this id, or empty if it doesn't exist. Used by Stefania's incident module
      * (#409) to check that a "Was it working?" answer belongs to the student's own RETURNED booking.
+     *
+     * <p>Note: this lookup does not enforce ownership filtering and returns any user's reservation if found.
+     * Callers must verify that {@code reservation.userId()} matches {@code CurrentUser.id()} and respond
+     * with {@code 404} on mismatch.
      */
     Optional<ReservationSummary> findById(Long reservationId);
 

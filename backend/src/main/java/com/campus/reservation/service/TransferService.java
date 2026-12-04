@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +38,9 @@ public class TransferService {
     private final CatalogApi catalogApi;
     private final CurrentUser currentUser;
     private final AuditService auditService;
+    private static final int TRANSFER_SPAM_WINDOW_HOURS = 24;
+    private static final int MAX_TRANSFERS_IN_WINDOW = 3;
+
     private final NotificationService notificationService;
     private final UserApi userApi;
     private final Clock clock;
@@ -63,7 +67,7 @@ public class TransferService {
                     "TRANSFER_NOT_ALLOWED", "Cannot transfer a reservation that has already started or elapsed");
         }
 
-        // Items in a multi-asset bundle cannot be transferred individually (#228 point 1)
+        // Items in a multi-asset bundle cannot be transferred individually (#228 point 1).
         if (reservation.getBundleId() != null) {
             throw new ConflictException(
                     "BUNDLE_TRANSFER_NOT_ALLOWED", "Items part of a bundle cannot be transferred individually");
@@ -75,15 +79,14 @@ public class TransferService {
             throw new ConflictException("CANNOT_TRANSFER_TO_SELF", "Cannot transfer a reservation to yourself");
         }
 
-        // Verify recipient exists, is active, and is a STUDENT (#228 point 2)
+        // Verify recipient exists, is active, and is a STUDENT (#228 point 2).
         Optional<Role> activeRole = userApi.findActiveRole(recipientId);
         if (activeRole.isEmpty() || activeRole.get() != Role.STUDENT) {
             throw new NotFoundException("USER_NOT_FOUND", "Recipient student not found or inactive: " + recipientId);
         }
 
-        // Row lock serializes simultaneous transfer requests on the same reservation,
-        // so concurrent requests cleanly receive 409 TRANSFER_ALREADY_PENDING instead of a DB unique constraint
-        // violation (#228 point 3)
+        // Row lock serializes simultaneous transfer requests on the same reservation so concurrent requests
+        // receive 409 TRANSFER_ALREADY_PENDING instead of hitting the partial unique index (#228 point 3).
         catalogApi.lockForBooking(reservation.getAssetId());
 
         if (reservationTransferRepository
@@ -93,15 +96,16 @@ public class TransferService {
                     "TRANSFER_ALREADY_PENDING", "A transfer offer is already pending for this reservation");
         }
 
-        // Anti-spam guard: limit to at most 3 transfer offers per reservation in a 24-hour window (#240 point 3)
-        LocalDateTime dayAgo = now.minusHours(24);
-        if (reservationTransferRepository.countByReservationIdAndRequestedAtAfter(reservationId, dayAgo) >= 3) {
+        // Anti-spam guard: limit to 3 transfer offers per reservation within the rolling window (#240 point 3).
+        LocalDateTime dayAgo = now.minusHours(TRANSFER_SPAM_WINDOW_HOURS);
+        if (reservationTransferRepository.countByReservationIdAndRequestedAtAfter(reservationId, dayAgo)
+                >= MAX_TRANSFERS_IN_WINDOW) {
             throw new ConflictException(
                     "TRANSFER_LIMIT_REACHED",
                     "Maximum transfer offers reached for this reservation in the last 24 hours");
         }
 
-        // fromUserId is always the reservation owner (fixes admin transfer fromUserId bug, #228 point 5)
+        // fromUserId is always the reservation owner, including when an admin initiates (#228 point 5).
         ReservationTransfer transfer = new ReservationTransfer(reservationId, fromUserId, recipientId, now);
         ReservationTransfer saved = reservationTransferRepository.save(transfer);
 
@@ -136,44 +140,26 @@ public class TransferService {
     /**
      * Accepts a pending transfer offer and atomically moves reservation ownership to the recipient.
      *
-     * <p>Follows the global lock DAG ({@code Quota -> Reservation -> Transfer}, #362 §1.1 & §3):
-     * locks the recipient's quota and re-checks active status first, before locking the reservation
-     * and transfer rows.
+     * <p>Follows the global lock DAG (see {@link ReservationServiceSupport}): locks recipient quota
+     * first before locking reservation and transfer rows.
      */
     @Transactional
     public ReservationTransferResponse acceptTransfer(Long transferId) {
         Long userId = currentUser.id();
         LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
 
-        // 1. Lock recipient quota FIRST (Quota -> Reservation -> Transfer) for ALL callers including admins (#362).
+        // Lock recipient quota FIRST (Quota -> Reservation -> Transfer) for all callers including admins (#362).
         reservationRepository.lockUserQuota(userId);
         Role recipientRole = ReservationServiceSupport.requireActiveUserAfterLock(userApi, userId);
 
-        // 2. Lock reservation row BEFORE transfer row (same as cancelUpcomingReservationsForUser,
-        // extend, check-out, moveToAsset) to prevent deadlocks and @Version rollbacks (#229, #329).
-        reservationTransferRepository
-                .findReservationIdById(transferId)
-                .ifPresent(reservationRepository::findByIdForUpdate);
-
-        // 3. Lock transfer row.
-        ReservationTransfer transfer = reservationTransferRepository
-                .findByIdForUpdate(transferId)
-                .orElseThrow(() -> new NotFoundException("TRANSFER_NOT_FOUND", "Transfer request not found"));
-
-        if (!transfer.getToUserId().equals(userId)) {
-            throw new NotFoundException("TRANSFER_NOT_FOUND", "Transfer request not found");
-        }
-
-        if (transfer.getStatus() != TransferStatus.PENDING) {
-            throw new InvalidStateTransitionException(
-                    "INVALID_TRANSFER_STATUS_TRANSITION", "Cannot accept transfer in status " + transfer.getStatus());
-        }
+        ReservationTransfer transfer =
+                lockPendingTransfer(transferId, t -> t.getToUserId().equals(userId), "accept");
 
         if (userApi.findActiveRole(transfer.getFromUserId()).isEmpty()) {
             throw new ConflictException("TRANSFER_NOT_ALLOWED", "Sender account is no longer active");
         }
 
-        // Reservation row was already locked above before the transfer row.
+        // Reservation row was already locked inside lockPendingTransfer before the transfer row.
         Reservation reservation = reservationRepository
                 .findByIdForUpdate(transfer.getReservationId())
                 .orElseThrow(() -> new NotFoundException("RESERVATION_NOT_FOUND", "Reservation not found"));
@@ -187,12 +173,9 @@ public class TransferService {
             throw new ConflictException("TRANSFER_NOT_ALLOWED", "Reservation owner no longer matches transfer sender");
         }
 
-        if (recipientRole != Role.ADMIN
-                && reservationRepository.countBookingSessionsByUserIdAndStatusIn(
-                                userId, ReservationStatus.ACTIVE_STATUSES)
-                        >= 2) {
-            throw new ConflictException(
-                    "RESERVATION_LIMIT_REACHED", "Student cannot have more than 2 active reservations");
+        if (recipientRole != Role.ADMIN) {
+            ReservationServiceSupport.ensureUnderActiveReservationLimit(
+                    reservationRepository, userId, "Student cannot have more than 2 active reservations");
         }
 
         transfer.accept(now);
@@ -230,24 +213,8 @@ public class TransferService {
         Long userId = currentUser.id();
         LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
 
-        // Lock order: reservation row, then transfer row (same as cancelUpcomingReservationsForUser,
-        // extend, check-out, moveToAsset) to prevent deadlocks and @Version rollbacks (#229, #329).
-        reservationTransferRepository
-                .findReservationIdById(transferId)
-                .ifPresent(reservationRepository::findByIdForUpdate);
-
-        ReservationTransfer transfer = reservationTransferRepository
-                .findByIdForUpdate(transferId)
-                .orElseThrow(() -> new NotFoundException("TRANSFER_NOT_FOUND", "Transfer request not found"));
-
-        if (!transfer.getToUserId().equals(userId) && !currentUser.isAdmin()) {
-            throw new NotFoundException("TRANSFER_NOT_FOUND", "Transfer request not found");
-        }
-
-        if (transfer.getStatus() != TransferStatus.PENDING) {
-            throw new InvalidStateTransitionException(
-                    "INVALID_TRANSFER_STATUS_TRANSITION", "Cannot reject transfer in status " + transfer.getStatus());
-        }
+        ReservationTransfer transfer =
+                lockPendingTransfer(transferId, t -> t.getToUserId().equals(userId) || currentUser.isAdmin(), "reject");
 
         transfer.reject(now);
         ReservationTransfer saved = reservationTransferRepository.save(transfer);
@@ -276,24 +243,8 @@ public class TransferService {
         Long userId = currentUser.id();
         LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
 
-        // Lock order: reservation row, then transfer row (same as cancelUpcomingReservationsForUser,
-        // extend, check-out, moveToAsset) to prevent deadlocks and @Version rollbacks (#229, #329).
-        reservationTransferRepository
-                .findReservationIdById(transferId)
-                .ifPresent(reservationRepository::findByIdForUpdate);
-
-        ReservationTransfer transfer = reservationTransferRepository
-                .findByIdForUpdate(transferId)
-                .orElseThrow(() -> new NotFoundException("TRANSFER_NOT_FOUND", "Transfer request not found"));
-
-        if (!transfer.getFromUserId().equals(userId) && !currentUser.isAdmin()) {
-            throw new NotFoundException("TRANSFER_NOT_FOUND", "Transfer request not found");
-        }
-
-        if (transfer.getStatus() != TransferStatus.PENDING) {
-            throw new InvalidStateTransitionException(
-                    "INVALID_TRANSFER_STATUS_TRANSITION", "Cannot cancel transfer in status " + transfer.getStatus());
-        }
+        ReservationTransfer transfer = lockPendingTransfer(
+                transferId, t -> t.getFromUserId().equals(userId) || currentUser.isAdmin(), "cancel");
 
         transfer.cancel(now);
         ReservationTransfer saved = reservationTransferRepository.save(transfer);
@@ -315,10 +266,34 @@ public class TransferService {
         return ReservationTransferResponse.from(saved);
     }
 
+    private ReservationTransfer lockPendingTransfer(
+            Long transferId, Predicate<ReservationTransfer> isAuthorized, String action) {
+        // Lock reservation row BEFORE transfer row (global DAG) to prevent deadlocks and @Version rollbacks (#229,
+        // #329).
+        reservationTransferRepository
+                .findReservationIdById(transferId)
+                .ifPresent(reservationRepository::findByIdForUpdate);
+
+        ReservationTransfer transfer = reservationTransferRepository
+                .findByIdForUpdate(transferId)
+                .orElseThrow(() -> new NotFoundException("TRANSFER_NOT_FOUND", "Transfer request not found"));
+
+        if (!isAuthorized.test(transfer)) {
+            throw new NotFoundException("TRANSFER_NOT_FOUND", "Transfer request not found");
+        }
+
+        if (transfer.getStatus() != TransferStatus.PENDING) {
+            throw new InvalidStateTransitionException(
+                    "INVALID_TRANSFER_STATUS_TRANSITION",
+                    "Cannot " + action + " transfer in status " + transfer.getStatus());
+        }
+
+        return transfer;
+    }
+
     /**
      * Auto-cancels any pending transfer offer when a reservation becomes invalid
-     * (cancelled, force-cancelled, moved on reassignment, no-show, bundle cancelled, extended, or checked out)
-     * (#228 point 6).
+     * (cancelled, force-cancelled, moved on reassignment, no-show, bundle cancelled, extended, or checked out).
      *
      * @param actorId the ID of the user triggering the cancellation, or null for system events
      */

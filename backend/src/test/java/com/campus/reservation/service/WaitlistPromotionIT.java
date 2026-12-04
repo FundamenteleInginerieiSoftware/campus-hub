@@ -49,6 +49,9 @@ class WaitlistPromotionIT {
     private ReservationService reservationService;
 
     @Autowired
+    private ReservationDeskService reservationDeskService;
+
+    @Autowired
     private HoldService holdService;
 
     @Autowired
@@ -411,12 +414,12 @@ class WaitlistPromotionIT {
                 waitlistService.joinWaitlist(new JoinWaitlistRequest(assetId, futureStart, futureEnd));
 
         setAuth(adminId, "ROLE_ADMIN");
-        reservationService.returnReservation(overdue.getId());
+        reservationDeskService.returnReservation(overdue.getId());
 
         WaitlistEntry updated = waitlistEntryRepository.findById(waiter.id()).orElseThrow();
         assertThat(updated.getStatus())
                 .as("returning an OVERDUE reservation must publish SlotFreedEvent and promote the waiter; "
-                        + "see ReservationService.returnReservation")
+                        + "see ReservationDeskService.returnReservation")
                 .isEqualTo(WaitlistStatus.PROMOTED);
         assertThat(updated.getPromotedReservationId())
                 .as("promoted waiter after overdue return must reference a CONFIRMED reservation; "

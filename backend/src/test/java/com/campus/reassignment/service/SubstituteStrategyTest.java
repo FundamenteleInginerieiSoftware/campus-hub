@@ -8,18 +8,33 @@ import com.campus.reservation.api.ReservationStatus;
 import com.campus.reservation.api.ReservationSummary;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class SubstituteStrategyTest {
 
     @Test
-    @DisplayName("default findSubstitute returns first candidate from findCandidates or empty if list is empty")
-    void defaultFindSubstituteBehavior() {
+    @DisplayName("sameRoomFirst orders same-lab substitutes before other labs, breaking ties by lowest asset ID")
+    void sameRoomFirstOrdersSameLabThenId() {
+        AssetSummary otherLabLowId = new AssetSummary(2L, "Other Lab Low", "M1", 10L, 200L, AssetStatus.AVAILABLE);
+        AssetSummary sameLabHighId = new AssetSummary(5L, "Same Lab High", "M1", 10L, 100L, AssetStatus.AVAILABLE);
+        AssetSummary sameLabLowId = new AssetSummary(3L, "Same Lab Low", "M1", 10L, 100L, AssetStatus.AVAILABLE);
+
+        List<AssetSummary> ordered = List.of(otherLabLowId, sameLabHighId, sameLabLowId).stream()
+                .sorted(ReassignmentService.sameRoomFirst(100L))
+                .toList();
+
+        assertThat(ordered)
+                .as(
+                        "sameRoomFirst must place matching labRoomId units first ordered by ascending ID; see ReassignmentService.sameRoomFirst")
+                .containsExactly(sameLabLowId, sameLabHighId, otherLabLowId);
+    }
+
+    @Test
+    @DisplayName("SubstituteStrategy implementations expose name and findCandidates list")
+    void contractExposesNameAndFindCandidates() {
         AssetSummary damaged = new AssetSummary(1L, "Asset 1", "M1", 10L, 100L, AssetStatus.UNDER_MAINTENANCE);
         AssetSummary candidate1 = new AssetSummary(2L, "Asset 2", "M1", 10L, 100L, AssetStatus.AVAILABLE);
-        AssetSummary candidate2 = new AssetSummary(3L, "Asset 3", "M1", 10L, 100L, AssetStatus.AVAILABLE);
         ReservationSummary booking = new ReservationSummary(
                 10L,
                 1L,
@@ -28,35 +43,19 @@ class SubstituteStrategyTest {
                 LocalDateTime.of(2026, 11, 2, 12, 0),
                 ReservationStatus.CONFIRMED);
 
-        SubstituteStrategy strategyWithCandidates = new SubstituteStrategy() {
+        SubstituteStrategy strategy = new SubstituteStrategy() {
             @Override
             public String name() {
                 return "TestStrategy";
             }
 
             @Override
-            public List<AssetSummary> findCandidates(ReservationSummary reservation, AssetSummary damaged) {
-                return List.of(candidate1, candidate2);
+            public List<AssetSummary> findCandidates(ReservationSummary reservation, AssetSummary damagedAsset) {
+                return List.of(candidate1);
             }
         };
 
-        assertThat(strategyWithCandidates.name()).isEqualTo("TestStrategy");
-        Optional<AssetSummary> first = strategyWithCandidates.findSubstitute(booking, damaged);
-        assertThat(first).contains(candidate1);
-
-        SubstituteStrategy emptyStrategy = new SubstituteStrategy() {
-            @Override
-            public String name() {
-                return "EmptyStrategy";
-            }
-
-            @Override
-            public List<AssetSummary> findCandidates(ReservationSummary reservation, AssetSummary damaged) {
-                return List.of();
-            }
-        };
-
-        Optional<AssetSummary> empty = emptyStrategy.findSubstitute(booking, damaged);
-        assertThat(empty).isEmpty();
+        assertThat(strategy.name()).isEqualTo("TestStrategy");
+        assertThat(strategy.findCandidates(booking, damaged)).containsExactly(candidate1);
     }
 }

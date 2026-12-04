@@ -66,9 +66,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
 
     long countByUserIdAndStatusIn(Long userId, Collection<ReservationStatus> statuses);
 
-    // Bug fixed (#240): count distinct booking sessions instead of raw rows.
-    // A multi-asset bundle (common bundleId) counts as 1 slot of the student quota (max 2).
-    // Individual bookings (bundleId IS NULL) count as 1 slot each.
+    // Bug fixed (#240): count distinct booking sessions instead of raw rows so a multi-asset bundle counts
+    // as 1 slot of the 2-booking quota while individual bookings count as 1 each.
     @Query("""
         select count(distinct coalesce(cast(r.bundleId as string), cast(r.id as string)))
         from Reservation r
@@ -124,8 +123,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
         """)
     List<Reservation> findUpcomingConfirmedByUser(@Param("userId") Long userId, @Param("cutoff") LocalDateTime cutoff);
 
-    // Acquires row locks in ascending id order so concurrent extendReservation or acceptTransfer calls
-    // wait instead of tripping @Version and rolling back cancelUpcomingReservationsForUser (#229, #322).
+    // Acquires row locks in ascending id order so concurrent extensions or transfers wait instead of
+    // tripping @Version and rolling back disable-account cancellations (#229, #322).
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         select r from Reservation r
@@ -137,8 +136,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
     List<Reservation> findUpcomingConfirmedByUserForUpdate(
             @Param("userId") Long userId, @Param("cutoff") LocalDateTime cutoff);
 
-    // Strictly `< :cutoff` (where cutoff = now - 30m) so a student arriving at exact startTime + 30m
-    // can still check out (`!now.isAfter(latest)`), and the sweep only marks NO_SHOW after +30m has passed.
+    // Strictly `< :cutoff` (cutoff = now - CHECKOUT_GRACE_MINUTES) so a student arriving at the exact
+    // 30-minute grace boundary can still check out, and the sweep only marks NO_SHOW once the window passes.
     @Query("""
         select r from Reservation r
         where r.status = com.campus.reservation.api.ReservationStatus.CONFIRMED
@@ -246,7 +245,15 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
             @Param("monthStart") LocalDateTime monthStart,
             @Param("nextMonthStart") LocalDateTime nextMonthStart);
 
-    List<Reservation> findByUserIdAndCheckedOutAtIsNotNull(Long userId);
+    // Computes used minutes across checked-out sessions directly in PostgreSQL so getMySummary avoids
+    // loading entities into memory, matching Duration.between(...).toMinutes() with a >= 0 floor.
+    @Query(value = """
+        SELECT CAST(COALESCE(SUM(GREATEST(0, CAST(FLOOR(EXTRACT(EPOCH FROM (COALESCE(r.returned_at, :now) - r.checked_out_at)) / 60) AS BIGINT))), 0) AS BIGINT)
+        FROM reservations r
+        WHERE r.user_id = :userId
+          AND r.checked_out_at IS NOT NULL
+        """, nativeQuery = true)
+    long sumUsedMinutesByUserId(@Param("userId") Long userId, @Param("now") LocalDateTime now);
 
     // Most-booked non-cancelled equipment units for a student, tie-broken deterministically by assetId (#410).
     @Query("""

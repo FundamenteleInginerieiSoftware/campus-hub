@@ -25,7 +25,7 @@ The reservation and reassignment engine forms the core operational hub of the un
 | **Active Quota Limit** | Maximum 2 active booking sessions per student | Active statuses (`CONFIRMED`, `CHECKED_OUT`, `OVERDUE`); a multi-asset bundle counts as 1 session (`coalesce(bundle_id, id)`). Admins bypass this limit. | `ReservationService` / `HoldService` / `WaitlistService` (`countBookingSessionsByUserIdAndStatusIn < 2`) |
 | **Past Booking Rejection** | `startTime >= now` | Bookings cannot be created retroactively. | `ReservationSlotValidator.validateSlotRules` |
 | **Active Statuses** | `CONFIRMED`, `CHECKED_OUT`, `OVERDUE` | Defined in `ReservationStatus.ACTIVE_STATUSES`; treated as occupying the asset. | `ReservationStatus` enum |
-| **IDOR Defense** | 404, not 403, for non-owned bookings | Prevents enumeration attacks where students guess other users' reservation IDs. | `ReservationService.loadOwnedOrAdmin` |
+| **IDOR Defense** | 404, not 403, for non-owned bookings | Prevents enumeration attacks where students guess other users' reservation IDs. | `ReservationServiceSupport.loadOwnedOrAdmin` |
 
 ### The Mathematical Overlap Formula
 
@@ -236,13 +236,13 @@ Automated architectural tests (`ModuleBoundaryArchitectureTest` and `CodingConve
 
 Traditional code coverage (JaCoCo) only measures which instructions are executed, not whether the assertions actually verify business invariants. PIT Mutation Testing injects synthetic bytecode faults ("mutants")—such as negating conditionals, substituting return values with null, or deleting void calls—and verifies that the test suite fails (kills the mutant).
 
-Following the M2 feature wave (`#349`–`#354`, `#311`, `#289`, `#370`–`#373`, `#444`–`#450`), our measured quality metrics (3 Dec 2026, on `main` `82596c7` + expanded `ReassignmentFullFlowIT`: **1,674 executed JUnit test cases** including parameterized invocations across **149 JUnit suites** / `TEST-*.xml` including `@Nested` classes) are:
+Following the M2 feature wave (`#349`–`#354`, `#311`, `#289`, `#370`–`#373`, `#444`–`#450`), `#475` (`ReservationApi.findById`), and `#469` code-quality refactoring, our measured quality metrics (4 Dec 2026, on `refactor/reservation-reassignment-audit`: **1,727 executed JUnit test cases** including parameterized invocations across **159 JUnit suites** / `TEST-*.xml` including `@Nested` classes) are:
 
-- **JaCoCo Global Backend:** **97.7% line** (`4,346 / 4,448`), **91.8% branch** (`1,593 / 1,735`).
-- **`com.campus.reservation.service`:** **98.0% line** (`1,547 / 1,578`), **94.0% branch** (`674 / 717`).
-- **`com.campus.reassignment.service`:** **100.0% line** (`248 / 248`), **97.6% branch** (`80 / 82`).
-- **PITest Global Backend (`./gradlew pitest`):** **97% mutation coverage** (`1,908 / 1,968` killed, **98% test strength**).
-- **PITest Calin's Modules (`reservation`, `reassignment`, `common.time`):** **98.3% mutation coverage** (**949 / 965 killed**, **0 `NO_COVERAGE`**; all 16 remaining survivors are equivalent/logging/sleep-math mutants).
+- **JaCoCo Global Backend:** **98.4% line** (`4,353 / 4,425`), **93.5% branch** (`1,611 / 1,723`).
+- **`com.campus.reservation.service`:** **98.2% line** (`1,532 / 1,560`), **94.6% branch** (`661 / 699`).
+- **`com.campus.reassignment.service`:** **100.0% line** (`243 / 243`), **97.7% branch** (`86 / 88`).
+- **PITest Global Backend (`./gradlew pitest`):** **98% mutation coverage** (`1,928 / 1,966` killed, **99% test strength**).
+- **PITest Calin's Modules (`reservation`, `reassignment`, `common.time`):** **98.3% mutation coverage** (**947 / 963 killed**, **0 `NO_COVERAGE`**; all 16 remaining survivors are equivalent/logging/sleep-math mutants).
 - **End-to-End Integration Verification:** `ReassignmentFullFlowIT` (`#383`, expanded 3 Dec) verifies booking, next-free-slots (`#353`), maintenance simulator dry-run (`#351`) vs real incident reassignment, live SSE push notifications (`#290`/`#449`), `/reservations/me` & `/reservations/me/summary` (`#444`/`#448`), and cancel → FIFO waitlist auto-promotion (`#349`, `#350`) in one continuous HTTP + PostgreSQL 18 flow.
 
 ---
@@ -250,12 +250,14 @@ Following the M2 feature wave (`#349`–`#354`, `#311`, `#289`, `#370`–`#373`,
 ## 6. M2 Capabilities & Frontend Experience
 
 Beyond core CRUD and the reassignment engine, the reservation and reassignment modules deliver five additional user-facing capabilities:
-- **Interactive Calendar, Holds & Substitutes (`CalendarBookingView.tsx`):** Week/day timelines over 08:00–20:00 (`Europe/Bucharest`), 1-minute slot holds (`useSlotHold`), same-model substitute suggestions (`#286`), and **Next free slots on this unit** recommendations (`#353`, `#354`, `GET /api/v1/reservations/next-free-slots`).
+- **Pre-Pickup & Pre-Return Reminders (`#446`) & `ReservationLifecycleTransitionService`:** Scheduled reminder sweep stamps `pickup_reminded_at` / `return_reminded_at` under `FOR UPDATE` locks (with a `catalogApi.getAsset` fallback if moved right before locking) and notifies students once per booking.
+- **Modular Service & Frontend Architecture (`#469`):** `ReservationService` delegates read/availability/usage queries to `ReservationQueryService`, desk check-out/return to `ReservationDeskService`, and sweep transitions to `ReservationLifecycleTransitionService`, paired with `ReassignmentBookingProcessor` helper methods (`tryMoveWithRetry`, `tryMove`, `forceCancel`) and modular frontend components (`CalendarWeekGrid`, `BookingConfirmationPanel`, `HoldCountdown`, `useMyReservationsState`, `ReservationQueueBanners`, `ReservationSummaryCards`, `reservationColumns`).
+- **Interactive Calendar, Holds & Substitutes (`CalendarBookingView.tsx` + `components/reservation/`):** Week/day timelines over 08:00–20:00 (`Europe/Bucharest`) with roving-tabindex keyboard navigation, 1-minute slot holds (`useSlotHold`, `HoldCountdown`), same-model substitute suggestions (`#286`), and **Next free slots on this unit** recommendations (`#353`, `#354`, `GET /api/v1/reservations/next-free-slots`).
 - **FIFO Waitlist & Auto-Promotion (`#349`, `#350`):** Students join a FIFO waitlist (`POST /api/v1/reservations/waitlist`, max 5 active entries) on occupied slots; `SlotFreedEvent` (`AFTER_COMMIT`) + `WaitlistPromotionListener` automatically promotes the first eligible waiter in `REQUIRES_NEW` transactions on cancel, return, no-show, or hold expiry.
 - **Maintenance Impact Simulator (`#351`, `#352`, `#373`):** Admin read-only dry-run (`POST /api/v1/admin/reassignments/simulate` + `/admin/maintenance-simulator`) reusing the live `SubstituteStrategy` chain with virtual in-memory allocations to preview reassignments, force-cancels, and weighted disruption score (`1 × reassigned + 3 × force-cancelled`) with zero DB writes.
 - **Asset Retirement Reassignment (`#245`):** `LocalAssetRetiredListener` reacts to `AssetRetiredEvent` (`triggered_by = RETIRED`, nullable `incident_id`) with source-asset guards preventing double moves on concurrent incident + retire.
 - **Bundles, Extensions, Transfers & Calendar Sync (`#212`–`#214`, `#289`):** Multi-asset bundle booking & cancel (`CancelBundleModal`), active booking extensions, peer-to-peer transfers, and private RFC 5545 `.ics` calendar subscription links (`CalendarSyncPage`, `IcsWriter`).
-- **My Reservations & Pickup Pass (`MyReservationsPage.tsx`):** Displays reservations, incoming transfer offers, waitlist entries, action guards matching backend rules, and a `"Show pickup pass"` shortcut on today's `CONFIRMED` bookings.
+- **My Reservations, Book Again, My Usage & Pickup Pass (`MyReservationsPage.tsx`, `#444`, `#447`, `#448`):** Displays active/past reservations, incoming transfer offers, waitlist entries, **Book again** prefilled rebooking, **My usage** DB-aggregated metrics (`MyUsageCard`), live SSE auto-refresh (`subscribeLive`), and a `"Show pickup pass"` shortcut on today's `CONFIRMED` bookings.
 
 ---
 

@@ -80,8 +80,8 @@ In `ReservationService.cancelReservation`, an administrative cancellation regist
 - **Force-Cancel Fallback:** When all strategies exhaust available candidates, the processor falls back to `reservationApi.forceCancel` with reason `"Equipment failure, incident #" + event.incidentId()`, logging outcome `FORCE_CANCELLED` in `reassignment_log`, followed by `ReassignmentService` notifying the student.
 - **Status Guard:** Verifies that if a booking was already cancelled or completed concurrently, the processor cleanly skips execution (`Optional.empty()`) without modifying records.
 
-#### D. `SubstituteStrategy` Default Method
-Added `SubstituteStrategyTest` exercising the default interface method `findSubstitute`, asserting that candidate lists are correctly converted to `Optional.of(first)` or `Optional.empty()`.
+#### D. `SubstituteStrategy` Contract & Room-Order Helpers
+`SubstituteStrategyTest` exercises the `ReassignmentService.sameRoomFirst` ordering behavior alongside `SameModelStrategyTest` and `SameCategoryStrategyTest` verifying `findCandidates(...)` ranking and `isAssetFree(...)` filtering.
 
 ---
 

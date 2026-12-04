@@ -80,11 +80,28 @@ class ReservationServiceRulesTest {
     private ApplicationEventPublisher eventPublisher;
 
     private ReservationService reservationService;
+    private ReservationQueryService reservationQueryService;
+    private ReservationDeskService reservationDeskService;
+    private ReservationLifecycleTransitionService transitionService;
 
     @BeforeEach
     void setUp() {
+        reservationQueryService = new ReservationQueryService(
+                reservationRepository, reservationHoldRepository, catalogApi, currentUser, clock);
+        reservationDeskService = new ReservationDeskService(
+                reservationRepository,
+                reservationQueryService,
+                catalogApi,
+                currentUser,
+                auditService,
+                transferService,
+                eventPublisher,
+                clock);
+        transitionService = new ReservationLifecycleTransitionService(
+                reservationRepository, catalogApi, transferService, auditService, eventPublisher, clock);
         reservationService = new ReservationService(
                 reservationRepository,
+                reservationQueryService,
                 catalogApi,
                 currentUser,
                 auditService,
@@ -103,7 +120,7 @@ class ReservationServiceRulesTest {
     }
 
     private void assertSlotRejected(LocalDateTime start, LocalDateTime end, String code) {
-        assertThatThrownBy(() -> reservationService.validateSlotRules(start, end, now))
+        assertThatThrownBy(() -> ReservationSlotValidator.validateSlotRules(start, end, now))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasFieldOrPropertyWithValue("code", code);
     }
@@ -114,7 +131,7 @@ class ReservationServiceRulesTest {
         when(reservationRepository.findByUserIdOrderByStartTimeAscIdAsc(eq(USER_ID), any()))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
 
-        PageResponse<ReservationResponse> page = reservationService.getMyReservations(List.of(), 0, 10);
+        PageResponse<ReservationResponse> page = reservationQueryService.getMyReservations(List.of(), 0, 10);
 
         assertThat(page.content()).isEmpty();
     }
@@ -125,7 +142,7 @@ class ReservationServiceRulesTest {
         LocalDateTime end = now.plusHours(6);
         when(reservationRepository.findBusyAssetIds(start, end)).thenReturn(List.of(ASSET_ID, OTHER_ASSET_ID));
 
-        assertThat(reservationService.findBusyAssetIds(start, end)).containsExactly(ASSET_ID, OTHER_ASSET_ID);
+        assertThat(reservationQueryService.findBusyAssetIds(start, end)).containsExactly(ASSET_ID, OTHER_ASSET_ID);
     }
 
     @Test
@@ -133,10 +150,10 @@ class ReservationServiceRulesTest {
         when(reservationRepository.findById(999L)).thenReturn(Optional.empty());
         when(reservationRepository.findByIdForUpdate(999L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> reservationService.getById(999L))
+        assertThatThrownBy(() -> reservationQueryService.getById(999L))
                 .isInstanceOf(NotFoundException.class)
                 .hasFieldOrPropertyWithValue("code", "RESERVATION_NOT_FOUND");
-        assertThatThrownBy(() -> reservationService.returnReservation(999L))
+        assertThatThrownBy(() -> reservationDeskService.returnReservation(999L))
                 .isInstanceOf(NotFoundException.class)
                 .hasFieldOrPropertyWithValue("code", "RESERVATION_NOT_FOUND");
     }
@@ -169,7 +186,7 @@ class ReservationServiceRulesTest {
         LocalDateTime start = now.plusHours(4);
         LocalDateTime end = now.plusHours(2);
 
-        assertThatThrownBy(() -> reservationService.checkAvailability(ASSET_ID, null, start, end))
+        assertThatThrownBy(() -> reservationQueryService.checkAvailability(ASSET_ID, null, start, end))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasFieldOrPropertyWithValue("code", "INVALID_TIME_RANGE");
     }
@@ -181,8 +198,8 @@ class ReservationServiceRulesTest {
         assertThat(reservationService.moveToAsset(777L, null, OTHER_ASSET_ID, "reason"))
                 .isEmpty();
         assertThat(reservationService.forceCancel(777L, null, "reason")).isEmpty();
-        assertThat(reservationService.markNoShow(777L)).isEmpty();
-        assertThat(reservationService.markOverdue(777L)).isFalse();
+        assertThat(transitionService.markNoShow(777L)).isEmpty();
+        assertThat(transitionService.markOverdue(777L)).isFalse();
     }
 
     @Test
@@ -191,10 +208,10 @@ class ReservationServiceRulesTest {
         when(reservationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(confirmed));
 
         // A CONFIRMED booking was never checked out, so it can't become OVERDUE.
-        assertThat(reservationService.markOverdue(1L)).isFalse();
+        assertThat(transitionService.markOverdue(1L)).isFalse();
 
         confirmed.markNoShow();
-        assertThat(reservationService.markNoShow(1L)).isEmpty();
+        assertThat(transitionService.markNoShow(1L)).isEmpty();
         assertThat(reservationService.forceCancel(1L, null, "reason")).isEmpty();
     }
 
@@ -230,7 +247,7 @@ class ReservationServiceRulesTest {
         when(reservationRepository.findFirstByAssetIdAndStatusInOrderByStartTimeDesc(eq(ASSET_ID), any()))
                 .thenReturn(Optional.of(confirmed));
 
-        ReservationResponse response = reservationService.checkOutReservation(4L);
+        ReservationResponse response = reservationDeskService.checkOutReservation(4L);
 
         assertThat(response.status()).isEqualTo(ReservationStatus.CHECKED_OUT);
     }

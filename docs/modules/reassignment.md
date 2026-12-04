@@ -67,9 +67,6 @@ The substitution algorithm is encapsulated using the **Strategy Pattern**, allow
 public interface SubstituteStrategy {
     String name();
     List<AssetSummary> findCandidates(ReservationSummary reservation, AssetSummary damaged);
-    default Optional<AssetSummary> findSubstitute(ReservationSummary reservation, AssetSummary damaged) {
-        return findCandidates(reservation, damaged).stream().findFirst();
-    }
 }
 ```
 
