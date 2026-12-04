@@ -1,4 +1,4 @@
-import { createTheme, Modal, type CSSVariablesResolver, type MantineColorsTuple } from '@mantine/core'
+import { Alert, createTheme, Modal, type CSSVariablesResolver, type MantineColorsTuple } from '@mantine/core'
 
 // One place for the look of the whole app, taken from the redesigned prototype
 // (docs/prototype/campus-hub-redesign.html). Change colors and fonts here, not in single pages.
@@ -36,6 +36,9 @@ export const theme = createTheme({
   fontFamilyMonospace: '"Google Sans Code", ui-monospace, Menlo, Consolas, monospace',
   headings: { fontFamily: '"Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif', fontWeight: '600' },
   components: {
+    // Bug fixed (found by axe on the Incident queue notice): the X of a closable Mantine Alert is an icon-only
+    // button with no name. Fix, once for every Alert with withCloseButton in the app.
+    Alert: Alert.extend({ defaultProps: { closeButtonLabel: 'Dismiss' } }),
     // Bug fixed (#467 item 20, found by axe on every open window): the X of a Mantine Modal is an icon-only button
     // with no name, and the window's title bar is a <header>, which screen readers list as a second page banner.
     // Fix, once for every window in the app: the X is called "Close", and the title bar loses its landmark role

@@ -1,5 +1,5 @@
 import { ActionIcon, Alert, Anchor, Badge, Button, Group, SegmentedControl, Text, Tooltip } from '@mantine/core'
-import { IconCheck, IconPhoto, IconTool, IconX } from '@tabler/icons-react'
+import { IconCheck, IconMail, IconPhoto, IconTool, IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { fetchAdminUser, type AdminUser } from '../api/adminUsers.ts'
@@ -18,6 +18,7 @@ import {
 import { fetchAssetSummary, type AssetSummary } from '../api/reservations.ts'
 import type { PageResponse } from '../api/types.ts'
 import CloseIncidentModal from '../components/CloseIncidentModal.tsx'
+import ContactUserModal from '../components/ContactUserModal.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import IncidentPhotoModal from '../components/IncidentPhotoModal.tsx'
 import PageHeader from '../components/PageHeader.tsx'
@@ -60,6 +61,9 @@ export default function IncidentQueuePage() {
   const [startingId, setStartingId] = useState<number | null>(null)
   const [closing, setClosing] = useState<Closing | null>(null)
   const [photoOf, setPhotoOf] = useState<number | null>(null)
+  // The report whose "Contact" form is open (#432). Liviu's ContactUserModal sends
+  // POST /api/v1/admin/notifications/users/{userId}: a live message, an e-mail in prod and a row in the inbox.
+  const [contactFor, setContactFor] = useState<Incident | null>(null)
 
   useEffect(() => {
     let ignore = false
@@ -223,6 +227,18 @@ export default function IncidentQueuePage() {
                 user #{i.reportedById}
               </Text>
             )}
+            {/* Same idea as the Contact button on Matei's Reservations desk: ask the reporter for details or tell
+                them what happens next, without leaving the queue. The label starts with the visible word. */}
+            <Button
+              variant="subtle"
+              size="compact-xs"
+              px={0}
+              leftSection={<IconMail size={14} />}
+              aria-label={`Contact the reporter of report #${i.id}`}
+              onClick={() => setContactFor(i)}
+            >
+              Contact
+            </Button>
           </div>
         )
       },
@@ -344,6 +360,15 @@ export default function IncidentQueuePage() {
         />
       )}
       {photoOf !== null && <IncidentPhotoModal incidentId={photoOf} onClose={() => setPhotoOf(null)} />}
+      {contactFor && (
+        <ContactUserModal
+          userId={contactFor.reportedById}
+          recipientLabel={users[contactFor.reportedById]?.fullName ?? `user #${contactFor.reportedById}`}
+          initialSubject={`About your report #${contactFor.id}`}
+          onClose={() => setContactFor(null)}
+          onSent={() => setNotice(`Message sent to the reporter of report #${contactFor.id}.`)}
+        />
+      )}
     </>
   )
 }
