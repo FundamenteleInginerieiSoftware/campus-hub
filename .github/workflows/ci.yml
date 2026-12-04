@@ -88,6 +88,12 @@ jobs:
         working-directory: frontend
         run: npm run lint
 
+      # Vitest for the pure frontend helpers (#397): `npm test` = `vitest run`, no browser, a few hundred ms.
+      # Each owner tests their own helpers next to them, as `<file>.test.ts`.
+      - name: Test frontend
+        working-directory: frontend
+        run: npm test
+
       - name: Build frontend
         working-directory: frontend
         run: npm run build
