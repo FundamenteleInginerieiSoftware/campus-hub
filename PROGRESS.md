@@ -1,6 +1,6 @@
 # Campus Equipment & Incident Hub — Project Progress & Team Contributions
 
-> **Snapshot as of 26 Nov 2026 (Week 8, `main` `c4b7151`).** Maintained manually alongside weekly status refreshes. What is still left to do: [`docs/whats-left.md`](docs/whats-left.md). Back to setup & quick start: [`README.md`](README.md).
+> **Snapshot as of 4 Dec 2026 (Week 9, `main` `8994b40c`); the per-member PR logs below are from 26 Nov.** Maintained manually alongside weekly status refreshes. What is still left to do: [`docs/whats-left.md`](docs/whats-left.md). Back to setup & quick start: [`README.md`](README.md).
 
 | Milestone | Date / Target | Status |
 |---|---|---|

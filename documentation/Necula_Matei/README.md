@@ -125,6 +125,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 97 | [97-forged-header-and-contrast-checks.md](97-forged-header-and-contrast-checks.md) | AWS checks of 4 Dec: forged `X-Forwarded-For` without the secret header is counted as one sender (429 on try 11, PASS); desk status badges pass contrast in light/dark, desktop/phone (#471 item 6) |
 | 98 | [98-scanpass-hint-contrast.md](98-scanpass-hint-contrast.md) | Desk QR scanner "not a pickup pass" hint now uses the theme error colour (5.46:1 light, 6.7:1 dark) instead of Mantine red (3.28:1, below WCAG AA); asked by Stefania in #467 |
 | 99 | [99-demoflow-photo-step-message.md](99-demoflow-photo-step-message.md) | `DemoFlowIT` step 11 failure message now names `IncidentPhotoService.attachPhoto (+ IncidentService.attachStoredPhoto)` after Stefania's #493 moved the photo upload out of the transaction; test text only |
+| 100 | [100-weekly-fold-4-dec.md](100-weekly-fold-4-dec.md) | Weekly fold of 4 Dec: 23 status notes (Matei 8, Liviu 6, Stefania 6, Calin 3) copied into `docs/status.md` and `docs/whats-left.md`, finished rows struck, shared lines refreshed |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
