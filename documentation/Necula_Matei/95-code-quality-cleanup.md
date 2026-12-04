@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-04
-**Branch / PR:** `refactor/user-code-quality-cleanup` (#PR)
+**Branch / PR:** `refactor/user-code-quality-cleanup` (#486)
 **See also:** checklist #471 ("Code-quality audit"), `docs/report/security.md` (history of the bugs the comments used to tell)
 
 ---
