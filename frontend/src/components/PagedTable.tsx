@@ -61,7 +61,17 @@ export default function PagedTable<T>({ page, columns, rowKey, onPageChange, loa
           <Text size="sm" c="dimmed">
             {page.totalElements} in total
           </Text>
-          <Pagination total={page.totalPages} value={page.page + 1} onChange={(value) => onPageChange(value - 1)} />
+          <Pagination
+            total={page.totalPages}
+            value={page.page + 1}
+            onChange={(value) => onPageChange(value - 1)}
+            // The arrow buttons only show an icon, so a screen reader needs a name for each one (#467 item 19).
+            getControlProps={(control) => ({
+              'aria-label': { first: 'First page', previous: 'Previous page', next: 'Next page', last: 'Last page' }[
+                control
+              ],
+            })}
+          />
         </Group>
       )}
     </Paper>
