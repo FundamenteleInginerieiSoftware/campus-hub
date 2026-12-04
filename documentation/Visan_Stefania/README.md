@@ -51,6 +51,7 @@ Every document has two parts:
 | 29 | [`29-lazy-routes-headings-landmarks.md`](./29-lazy-routes-headings-landmarks.md) | Faster first load, page titles, keyboard navigation | #474 (Refs #467) | 18 lazy routes + two `Suspense`, one `<h1>` per page, `<main>` on login pages, tab title + focus on navigation + skip link, accessible menu |
 | 30 | [`30-accessible-incident-users-components.md`](./30-accessible-incident-users-components.md) | Accessible incident windows, Users page and shared tables | #478 (Refs #467) | photo error alert + AA error red, locked windows, visible full report link and Inspect/Watch legend, full-screen phone windows, named pagination |
 | 31 | [`31-contact-reporter-and-notification-bell.md`](./31-contact-reporter-and-notification-bell.md) | Contact the reporter and the notification bell | #489 (Closes #432, Refs #411) | Contact button in the Incident queue with Liviu's `ContactUserModal`; `NotificationBell` mounted in the top bar |
+| 32 | [`32-was-it-working-return-feedback.md`](./32-was-it-working-return-feedback.md) | "Was it working?" after a return | #490 (Refs #409) | `return_feedback` table, own-booking/RETURNED/once rules, complaints per 100 h on Equipment health, `ReturnFeedbackPrompt` for Calin to mount |
 
 ---
 

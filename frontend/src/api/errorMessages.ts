@@ -54,6 +54,8 @@ const MESSAGES: Record<string, string> = {
   PHOTO_NOT_FOUND: 'This incident has no photo.',
   INVALID_PHOTO_TYPE: 'Only JPEG, PNG or WebP images are allowed.',
   PHOTO_TOO_LARGE: 'The photo is too large (max 5 MB).',
+  FEEDBACK_NOT_ALLOWED: 'You can say whether it worked only after the booking is returned.',
+  FEEDBACK_ALREADY_GIVEN: 'You already answered for this booking.',
 
   // Catalog error codes (api-contract §5, Liviu)
   CATEGORY_NOT_FOUND: 'The selected category was not found.',

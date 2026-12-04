@@ -14,7 +14,9 @@ import com.campus.catalog.api.AssetSummary;
 import com.campus.catalog.api.CatalogApi;
 import com.campus.incident.domain.IncidentReport;
 import com.campus.incident.domain.IncidentReport.IncidentSeverity;
+import com.campus.incident.domain.ReturnFeedback;
 import com.campus.incident.repository.IncidentReportRepository;
+import com.campus.incident.repository.ReturnFeedbackRepository;
 import com.campus.incident.web.AssetReliabilityItem;
 import com.campus.incident.web.ReliabilityLevel;
 import com.campus.incident.web.ReliabilityReportResponse;
@@ -48,6 +50,9 @@ class ReliabilityServiceTest {
     private IncidentReportRepository incidentReportRepository;
 
     @Mock
+    private ReturnFeedbackRepository returnFeedbackRepository;
+
+    @Mock
     private ReservationApi reservationApi;
 
     @Mock
@@ -57,7 +62,8 @@ class ReliabilityServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ReliabilityService(incidentReportRepository, reservationApi, catalogApi, CLOCK);
+        service = new ReliabilityService(
+                incidentReportRepository, returnFeedbackRepository, reservationApi, catalogApi, CLOCK);
     }
 
     @Test
@@ -90,6 +96,28 @@ class ReliabilityServiceTest {
         // 600 min / 60
         assertThat(items.get(0).usageHours()).as("Calin's minutes → hours").isEqualTo(new BigDecimal("10.0"));
         assertThat(items.get(0).assetName()).as("name from the catalog").isEqualTo("DS1054Z #1");
+    }
+
+    @Test
+    void complaintsAfterReturnAreCountedPerUnit() {
+        givenWindow(List.of(incident(1L, IncidentSeverity.LOW)), Map.of(1L, 600L));
+        givenAsset(1L, "DS1054Z");
+        // Two thumbs down on unit 1, one on unit 9 (no failure there, so it is not listed).
+        when(returnFeedbackRepository.findByOkFalseAndCreatedAtGreaterThanEqual(FROM_180))
+                .thenReturn(List.of(complaint(1L), complaint(1L), complaint(9L)));
+
+        AssetReliabilityItem item = service.report(180).items().get(0);
+
+        assertThat(item.complaints())
+                .as("#409: thumbs-down answers in the window are counted per unit; see ReliabilityService.report")
+                .isEqualTo(2);
+        // 2 complaints * 100 / 10 h
+        assertThat(item.complaintsPer100h())
+                .as("#409: complaints per 100 h use the same 10-hour floor as failures; see ReliabilityCalculator.row")
+                .isEqualTo(new BigDecimal("20.0"));
+        assertThat(item.level())
+                .as("#409: complaints never change the level, only incidents do; see ReliabilityCalculator.rank")
+                .isEqualTo(ReliabilityLevel.WATCH);
     }
 
     @Test
@@ -215,6 +243,10 @@ class ReliabilityServiceTest {
 
     private void givenAsset(long id, String model) {
         catalog.put(id, new AssetSummary(id, model + " #" + id, model, 1L, 1L, AssetStatus.AVAILABLE));
+    }
+
+    private static ReturnFeedback complaint(long assetId) {
+        return new ReturnFeedback(assetId * 100, 5L, assetId, false, null, REPORTED);
     }
 
     private static IncidentReport incident(long assetId, IncidentSeverity severity) {
