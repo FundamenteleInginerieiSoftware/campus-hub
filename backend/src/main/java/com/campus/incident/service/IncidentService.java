@@ -323,8 +323,8 @@ public class IncidentService {
     /**
      * Bug fixed (#171): files are not part of the database transaction. Before, a rollback after
      * StorageService.store left a file that no row pointed to. Now the cleanup runs once the transaction
-     * is over: after a commit the replaced photo is deleted; after a rollback the new file is deleted.
-     * Without a transaction (plain unit tests) the old photo is deleted straight away.
+     * is over: after a rollback the new file is deleted (this method); after a commit the replaced photo is
+     * deleted ({@link #deleteOldPhotoAfterCommit}).
      *
      * <p>Bug fixed (#269 point 4): Spring can also report STATUS_UNKNOWN, when the connection breaks during the
      * commit and nobody knows if the row was saved. Before, that case counted as a rollback and the new file
@@ -348,8 +348,11 @@ public class IncidentService {
         });
     }
 
-    // The two halves of the cleanup above (#493 review). Only a commit deletes the replaced photo; after a rollback
-    // or an unknown outcome the row may still point to it, so it stays.
+    /**
+     * The other half of the cleanup above (#493 review). Only a commit deletes the replaced photo; after a rollback
+     * or an unknown outcome the row may still point to it, so it stays. Without a transaction (plain unit tests) the
+     * old photo is deleted straight away.
+     */
     private void deleteOldPhotoAfterCommit(String oldKey) {
         if (oldKey == null) {
             return;
@@ -389,7 +392,7 @@ public class IncidentService {
      * #395: tells the student who reported the problem how it ended. In dev it shows up as a live toast
      * (Liviu's LoggingNotificationService), in prod also as an e-mail unless the user turned e-mails off.
      *
-     * <p>Sent only after the commit, with the same pattern as {@link #deleteNewPhotoOnRollback}: a
+     * <p>Sent only after the commit, with the same pattern as {@link #deleteOldPhotoAfterCommit}: a
      * rolled-back resolve must not tell anyone "fixed". A failing notification is only logged, so it can never
      * turn an already committed resolve into a 500. An admin closing a report they made themselves (e.g. from
      * the reservations desk) gets nothing: they already know. The early return for a repeated resolve or

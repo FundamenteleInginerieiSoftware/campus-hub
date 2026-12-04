@@ -42,7 +42,7 @@ Now the photo is sent first, without the database, and only then a very short co
 ### 3. Tests
 
 - `IncidentPhotoServiceTest` (4): the order check → store → save; a closed incident uploads nothing; no transaction → the file is deleted here; a rollback → not deleted here (the rollback cleanup does it).
-- `IncidentServiceTest.Photo`: the 14 existing tests now go through a real `IncidentPhotoService` over the same mocks, so every old rule is checked on the new path; plus `aFailedCheckInsideTheTransaction_deletesTheNewFileAfterTheRollback`.
+- `IncidentServiceTest.Photo`: the 14 existing tests now go through a real `IncidentPhotoService` over the same mocks, so every old rule is checked on the new path; plus `anyFailureInsideTheTransaction_deletesTheNewFileAfterTheRollback` (closed, other student, missing, failing query; since doc 36).
 - `IncidentControllerTest`: the upload endpoint uses the new bean.
 - `IncidentFlowIT` (real HTTP + PostgreSQL) and `DemoFlowIT` pass unchanged; their messages name the new methods.
 - On the running app: first photo and replace → 200 and only the current file is left in `uploads/`; closed incident 409, unknown id 404, `.html` 400, none of them leave a file.
