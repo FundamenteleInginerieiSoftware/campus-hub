@@ -69,7 +69,7 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 
 **From status notes** (folded weekly; strike a line or move it into the table when it is done):
 
-- ~~fold the first notes~~ (done in #PR) · drop the old-way branch of `docs-check` after Fri 11 Dec (#480)
+- ~~fold the first notes~~ (done in #481) · drop the old-way branch of `docs-check` after Fri 11 Dec (#480)
 
 ## 5. Liviu Nedelcu: catalog + shared services
 

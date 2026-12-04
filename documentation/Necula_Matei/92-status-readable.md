@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-04
-**Branch / PR:** `docs/status-notes-folder` (#PR)
+**Branch / PR:** `docs/status-notes-folder` (#481)
 **See also:** `91-status-notes-no-conflicts.md` (the change this fixes), `docs/decisions.md` §1 (rows of 2026-12-04)
 
 ---
