@@ -3,7 +3,7 @@
 **Role:** Member 4 (incidents)
 **Date:** 2026-12-04
 **Files:** `incident/service/IncidentService.java` (Javadoc only), `IncidentServiceTest.java`, `incident/IncidentPhotoTransactionBoundaryIT.java`, doc 35, `docs/status-notes/Visan_Stefania/fix-incident-photo-review-nits.md`, this folder's README
-**PR:** Refs #467 (review of #500)
+**PR:** #502 (Refs #467; review of #500)
 
 ---
 
