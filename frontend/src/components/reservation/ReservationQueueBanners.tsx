@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Card, Group, Text, ThemeIcon } from '@mantine/core'
+import { Alert, Badge, Button, Card, Group, Text, ThemeIcon, useComputedColorScheme } from '@mantine/core'
 import { IconArrowsExchange, IconCheck, IconUser } from '@tabler/icons-react'
 import type {
   AssetSummary,
@@ -48,6 +48,8 @@ export default function ReservationQueueBanners({
   onRejectTransfer,
   onCancelWaitlist,
 }: Props) {
+  const isDark = useComputedColorScheme('light') === 'dark'
+
   return (
     <>
       {/* Student Identity Card for Transfers */}
@@ -141,7 +143,7 @@ export default function ReservationQueueBanners({
                     {formatSlotDate(w.startTime)} • {formatSlotTime(w.startTime, w.endTime)}
                   </Text>
                   {w.promotedReservationId && (
-                    <Text size="xs" c="teal">
+                    <Text size="xs" c={isDark ? 'teal.3' : 'teal.9'}>
                       → Reservation #{w.promotedReservationId}
                     </Text>
                   )}

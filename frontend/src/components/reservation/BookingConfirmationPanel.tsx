@@ -9,6 +9,7 @@ import {
   Stack,
   Text,
   VisuallyHidden,
+  useComputedColorScheme,
 } from '@mantine/core'
 import { IconCalendar, IconCheck, IconClock, IconLock, IconX } from '@tabler/icons-react'
 import type {
@@ -96,6 +97,7 @@ export default function BookingConfirmationPanel({
   onConfirmBooking,
 }: Props) {
   const anyLoading = holdLoading || bookingLoading || waitlistLoading
+  const isDark = useComputedColorScheme('light') === 'dark'
 
   return (
     <Card withBorder p="lg" radius="md" bg="var(--app-surface)" style={{ position: 'sticky', top: 80 }}>
@@ -196,7 +198,7 @@ export default function BookingConfirmationPanel({
           <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-teal-light)">
             <Stack gap={6}>
               <Group justify="space-between" gap="xs">
-                <Text size="xs" fw={700} c="teal">
+                <Text size="xs" fw={700} c={isDark ? 'teal.3' : 'teal.9'}>
                   Free units of model {asset.model} for this slot:
                 </Text>
                 <Badge size="xs" color="teal" variant="light">
@@ -254,7 +256,7 @@ export default function BookingConfirmationPanel({
         {!availability.checking && hasSlotConflict && nextFreeSlots.length > 0 && (
           <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-blue-light)">
             <Stack gap={6}>
-              <Text size="xs" fw={700} c="blue">
+              <Text size="xs" fw={700} c={isDark ? 'blue.3' : 'blue.9'}>
                 Next free slots on this unit:
               </Text>
               {nextFreeSlots.map((slot) => (
