@@ -176,7 +176,7 @@ class DemoFlowIT {
     void step5_myReservationsShowsTheBooking() throws Exception {
         requirePassed(4);
         String step = "Step 5 (My reservations, Calin): GET /api/v1/reservations/me should list the booking;"
-                + " see ReservationService.getMyReservations";
+                + " see ReservationQueryService.getMyReservations";
         String body = call(step, 200, get("/api/v1/reservations/me").header("Authorization", student));
         List<Integer> ids = JsonPath.read(body, "$.content[*].id");
         assertThat(ids)
@@ -332,7 +332,7 @@ class DemoFlowIT {
     void step13_deskChecksOutAndReturnsTheBooking() throws Exception {
         requirePassed(12);
         // The booking is tomorrow, but check-out is only allowed from 15 minutes before the slot start
-        // to 30 minutes after it (ReservationService.checkOutReservation). We can't move the app's
+        // to 30 minutes after it (ReservationDeskService.checkOutReservation). We can't move the app's
         // Clock, so the slot is moved to "now" straight in the table: the check-out rule itself runs
         // for real, and the test never depends on the time of day it runs at.
         LocalDateTime now = LocalDateTime.now(clock).withNano(0);
@@ -343,7 +343,7 @@ class DemoFlowIT {
                 reservationId);
 
         String step = "Step 13 (check-out, Calin): POST /api/v1/admin/reservations/{id}/check-out should return 200"
-                + " CHECKED_OUT; see AdminReservationController and ReservationService.checkOutReservation";
+                + " CHECKED_OUT; see AdminReservationController and ReservationDeskService.checkOutReservation";
         String out = call(
                 step,
                 200,
@@ -353,7 +353,7 @@ class DemoFlowIT {
                 .isEqualTo("CHECKED_OUT");
 
         String returnStep = "Step 13 (return, Calin): POST /api/v1/admin/reservations/{id}/return should return 200"
-                + " RETURNED; see ReservationService.returnReservation";
+                + " RETURNED; see ReservationDeskService.returnReservation";
         String back = call(
                 returnStep,
                 200,
