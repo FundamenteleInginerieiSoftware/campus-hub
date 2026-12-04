@@ -1,6 +1,6 @@
 import { Badge, Button, Group, Paper, Progress, Text, VisuallyHidden } from '@mantine/core'
 import { IconCheck, IconLock, IconLockOpen } from '@tabler/icons-react'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { HOLD_DURATION_SECONDS } from './bookingRules.ts'
 
 type Props = {
@@ -28,11 +28,19 @@ const HoldCountdown = memo(function HoldCountdown({
   waitlistLoading,
 }: Props) {
   const [remaining, setRemaining] = useState(() => secondsUntil(deadline))
+  const [lowTimeAnnouncement, setLowTimeAnnouncement] = useState('')
+  const announced15Ref = useRef(false)
 
   useEffect(() => {
+    announced15Ref.current = false
     const tick = () => {
       const next = secondsUntil(deadline)
       setRemaining(next)
+      // Trigger once at <= 15s (rather than === 15) so throttled background tabs never miss the warning.
+      if (next > 0 && next <= 15 && !announced15Ref.current) {
+        announced15Ref.current = true
+        setLowTimeAnnouncement('Your slot hold ends in 15 seconds.')
+      }
       if (next <= 0) {
         onExpire()
       }
@@ -42,7 +50,7 @@ const HoldCountdown = memo(function HoldCountdown({
     return () => window.clearInterval(timer)
   }, [deadline, onExpire])
 
-  const isLow = remaining < 15
+  const isLow = remaining <= 15
 
   return (
     <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-campus-light)">
@@ -59,7 +67,7 @@ const HoldCountdown = memo(function HoldCountdown({
         </Badge>
       </Group>
       <VisuallyHidden aria-live="polite" role="status">
-        {remaining === 15 ? 'Your slot hold ends in 15 seconds.' : ''}
+        {lowTimeAnnouncement}
       </VisuallyHidden>
       <Progress
         value={(remaining / HOLD_DURATION_SECONDS) * 100}

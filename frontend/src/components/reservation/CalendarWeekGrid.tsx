@@ -14,7 +14,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
 } from '@tabler/icons-react'
-import { useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   BOOKING_DURATIONS,
   CLOSING_TIME,
@@ -72,6 +72,20 @@ export default function CalendarWeekGrid({
   onSelectSlot,
 }: Props) {
   const gridRef = useRef<HTMLDivElement>(null)
+  const [focusedKey, setFocusedKey] = useState<string | null>(null)
+  const enabledCellKeys = useMemo(() => {
+    const keys = new Set<string>()
+    for (const d of weekDays) {
+      const dayKey = formatDateKey(d)
+      for (const stepTime of TIME_STEPS) {
+        if (!isCalendarCellDisabled(d, stepTime, today, maxBookingDate)) {
+          keys.add(`${dayKey}-${stepTime}`)
+        }
+      }
+    }
+    return keys
+  }, [weekDays, today, maxBookingDate])
+  const activeTabTargetKey = focusedKey && enabledCellKeys.has(focusedKey) ? focusedKey : rovingTabTargetKey
 
   return (
     <Paper withBorder p="md" radius="md" bg="var(--app-surface)">
@@ -226,6 +240,7 @@ export default function CalendarWeekGrid({
                     if (toSlotDate(d, newTime) > maxBookingDate) {
                       newTime = OPENING_TIME
                     }
+                    setFocusedKey(null)
                     onSelectSlot(dayKey, newTime)
                   }
                 }}
@@ -287,7 +302,7 @@ export default function CalendarWeekGrid({
                         isInsideSelectedBlock ? 'calendar-grid-btn calendar-grid-btn--selected' : 'calendar-grid-btn'
                       }
                       disabled={isCellDisabled}
-                      tabIndex={rovingTabTargetKey === cellKey ? 0 : -1}
+                      tabIndex={activeTabTargetKey === cellKey ? 0 : -1}
                       aria-pressed={isSelectedSlot}
                       aria-label={`${weekdayLabel} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} at ${stepTime}${
                         isCellDisabled
@@ -300,6 +315,11 @@ export default function CalendarWeekGrid({
                       }`}
                       data-time={stepTime}
                       data-day={dayKey}
+                      onFocus={() => {
+                        if (!isCellDisabled) {
+                          setFocusedKey(cellKey)
+                        }
+                      }}
                       onKeyDown={(e) => {
                         const delta: Record<string, [number, number]> = {
                           ArrowRight: [1, 0],
@@ -316,10 +336,12 @@ export default function CalendarWeekGrid({
                           const nextDay = weekDays[dayIdx + move[0] * step]
                           const nextStep = TIME_STEPS[stepIdx + move[1] * step]
                           if (!nextDay || !nextStep) return
+                          const nextDayKey = formatDateKey(nextDay)
                           const target = gridRef.current?.querySelector<HTMLButtonElement>(
-                            `[data-day="${formatDateKey(nextDay)}"][data-time="${nextStep}"]`,
+                            `[data-day="${nextDayKey}"][data-time="${nextStep}"]`,
                           )
                           if (target && !target.disabled) {
+                            setFocusedKey(`${nextDayKey}-${nextStep}`)
                             target.focus()
                             return
                           }
@@ -327,6 +349,7 @@ export default function CalendarWeekGrid({
                       }}
                       onClick={() => {
                         if (!isCellDisabled) {
+                          setFocusedKey(null)
                           onSelectSlot(dayKey, stepTime)
                         }
                       }}

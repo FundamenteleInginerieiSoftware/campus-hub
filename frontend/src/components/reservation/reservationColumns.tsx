@@ -282,7 +282,7 @@ export function buildReservationColumns({ rows, assetCache, onOpenModal }: Build
                   size="xs"
                   variant="outline"
                   color="red"
-                  aria-label={`Cancel all bundle bookings including ${assetName}`}
+                  aria-label={`Cancel bundle for ${assetName}`}
                   leftSection={<IconPackage size={14} />}
                   onClick={() => onOpenModal({ kind: 'cancelBundle', bundleId: r.bundleId!, reservation: r })}
                 >
