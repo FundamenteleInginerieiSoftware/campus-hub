@@ -52,7 +52,8 @@ export default function ResetPasswordPage() {
       }
       setDone(true)
     } catch (err) {
-      // Handled here rather than in errorMessages.ts (Stefania's file).
+      // An invalid link swaps the form for the "ask for a new link" panel; the rate-limit text is more
+      // specific than the generic one in Stefania's errorMessages.ts (the limit counts per network).
       if (err instanceof ApiError && err.code === 'INVALID_RESET_TOKEN') {
         setLinkInvalid(true)
       } else if (err instanceof ApiError && err.code === 'RATE_LIMIT_EXCEEDED') {

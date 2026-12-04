@@ -21,7 +21,7 @@ export default function ForgotPasswordPage() {
       await requestPasswordReset(email)
       setSent(true)
     } catch (err) {
-      // Handled here rather than in errorMessages.ts (Stefania's file): the rate limit counts per network.
+      // More specific than the generic text in Stefania's errorMessages.ts: the rate limit counts per network.
       setError(
         err instanceof ApiError && err.code === 'RATE_LIMIT_EXCEEDED'
           ? 'Too many requests from this network. Wait a few minutes and try again.'

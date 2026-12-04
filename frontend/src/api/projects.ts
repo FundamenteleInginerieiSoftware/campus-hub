@@ -120,8 +120,8 @@ export function saveProjectLang(lang: ProjectLang) {
   }
 }
 
-// Texts for our own error codes. Everything else (VALIDATION_FAILED, reservation codes, ...) falls
-// back to the shared errorMessages.ts, which Stefania owns, so we don't add our codes there.
+// Project pages show these more specific texts; Stefania's shared errorMessages.ts has short generic
+// ones for the same codes and covers everything else (VALIDATION_FAILED, reservation codes, ...).
 const PROJECT_MESSAGES: Record<string, string> = {
   PROJECT_NOT_FOUND: 'This project does not exist. Go back to the list and pick another one.',
   PROJECT_COMPONENT_UNAVAILABLE:

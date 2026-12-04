@@ -9,7 +9,6 @@ import com.campus.user.web.LoginRequest;
 import com.campus.user.web.LoginResponse;
 import com.campus.user.web.RegisterRequest;
 import com.campus.user.web.UserResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -96,7 +95,7 @@ public class AuthService {
         User user = userRepository
                 .findByEmailIgnoreCase(request.email().trim())
                 .filter(User::isEnabled)
-                .filter(found -> fitsBcrypt(request.password())
+                .filter(found -> PasswordRules.fitsBcrypt(request.password())
                         && passwordEncoder.matches(request.password(), found.getPasswordHash()))
                 .orElseThrow(() -> new UnauthorizedException("INVALID_CREDENTIALS", "Wrong email or password"));
         return loginResponse(user);
@@ -108,11 +107,6 @@ public class AuthService {
     // method called through a proxy may run on the proxy object itself, whose fields are all null.
     public LoginResponse loginResponse(User user) {
         return new LoginResponse(createToken(user), tokenLifetime.toSeconds(), UserResponse.from(user));
-    }
-
-    // Same byte rule as RegisterRequest: "ș" counts as 2 bytes.
-    private static boolean fitsBcrypt(String password) {
-        return password.getBytes(StandardCharsets.UTF_8).length <= 72;
     }
 
     // The claims are part of the contract: Stefania's CurrentUser reads "sub", the decoder rejects
