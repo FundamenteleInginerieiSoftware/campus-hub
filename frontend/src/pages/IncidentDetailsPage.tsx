@@ -381,10 +381,12 @@ function IncidentDetails({ id }: { id: string | undefined }) {
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Group align="flex-start" gap="md" wrap="nowrap">
-      <Text size="sm" c="dimmed" w={120} style={{ flexShrink: 0 }}>
+      <Text size="sm" c="dimmed" w={{ base: 96, sm: 120 }} style={{ flexShrink: 0 }}>
         {label}
       </Text>
-      <Text size="sm" component="div">
+      {/* minWidth 0 + overflowWrap: a long value (serial number, e-mail) breaks onto the next line instead of
+          widening the page on a phone (#467 item 16). */}
+      <Text size="sm" component="div" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
         {children}
       </Text>
     </Group>

@@ -179,11 +179,21 @@ export default function IncidentQueuePage() {
     {
       header: 'Problem',
       render: (i) => (
-        <Tooltip label={i.description} multiline maw={400} openDelay={300}>
+        // The full text used to be only in a tooltip, which touch and keyboard users never see: now a visible link
+        // opens the whole report (#467 item 14).
+        <div>
           <Text size="sm" lineClamp={2} maw="36ch">
             {i.description}
           </Text>
-        </Tooltip>
+          <Anchor
+            component={Link}
+            to={`/incidents/${i.id}`}
+            size="xs"
+            aria-label={`Read the full report of incident #${i.id}`}
+          >
+            Read full report
+          </Anchor>
+        </div>
       ),
     },
     {
@@ -295,7 +305,14 @@ export default function IncidentQueuePage() {
         description="Reported problems, newest first. High/Critical reports and repairs in progress keep the equipment out of use; Low/Medium stay in use until you start the repair. Closing the last one makes it available again."
       />
 
-      <SegmentedControl data={FILTERS} value={filter} onChange={handleFilterChange} mb="md" />
+      {/* aria-label: without it a screen reader only says "radio group" (#467 item 17). */}
+      <SegmentedControl
+        aria-label="Filter incidents by status"
+        data={FILTERS}
+        value={filter}
+        onChange={handleFilterChange}
+        mb="md"
+      />
 
       {notice && (
         <Alert color="green" icon={<IconCheck size={18} />} withCloseButton onClose={() => setNotice(null)} mb="md">
