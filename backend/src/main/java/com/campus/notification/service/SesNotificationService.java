@@ -34,6 +34,7 @@ public class SesNotificationService implements NotificationService {
     private final SesV2Client ses;
     private final UserApi userApi;
     private final LiveStreams liveStreams;
+    private final NotificationInboxService notificationInboxService;
     private final Clock clock;
     private final String from;
 
@@ -41,11 +42,13 @@ public class SesNotificationService implements NotificationService {
             SesV2Client ses,
             UserApi userApi,
             LiveStreams liveStreams,
+            NotificationInboxService notificationInboxService,
             Clock clock,
             @Value("${app.mail.from}") String from) {
         this.ses = ses;
         this.userApi = userApi;
         this.liveStreams = liveStreams;
+        this.notificationInboxService = notificationInboxService;
         this.clock = clock;
         this.from = from;
     }
@@ -60,6 +63,15 @@ public class SesNotificationService implements NotificationService {
     @Async(AsyncConfig.MAIL_EXECUTOR)
     @Override
     public void notifyUser(Long userId, String subject, String body) {
+        // #411: Liviu's bell inbox row is saved first, in its own try, so prod keeps it even when the
+        // live push or SES fails below, and also for users who turned e-mails off. Saved before the
+        // push because an open bell popover reloads its list when the live toast arrives (NotificationBell).
+        // save() runs in its own REQUIRES_NEW transaction, so it works on this background thread.
+        try {
+            notificationInboxService.save(userId, subject, body);
+        } catch (RuntimeException e) {
+            log.warn("Inbox row not saved: userId={}, subject={}: {}", userId, subject, e.getMessage());
+        }
         try {
             // The live push goes first, so an open tab shows the change at once: a slow SES (up to the
             // 20 s timeout) or a failed lookup below can no longer delay or drop it. LiveStreams.send is
