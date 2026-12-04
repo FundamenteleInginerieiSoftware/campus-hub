@@ -1,7 +1,10 @@
 name: docs-check
 
 # Checks AGENTS.md section 4, "End of every task": a PR that changes app code must also
-# update the author's personal doc, docs/whats-left.md and the Status section of AGENTS.md.
+# update the author's personal doc and add a new status note, docs/status/<Surname_Name>/<branch>.md.
+# Since 4 Dec 2026 the note replaces editing docs/whats-left.md and AGENTS.md section 7: every PR
+# used to append to the same long lines there, so nearly every PR hit merge conflicts. A new file
+# per PR never conflicts; Matei folds the notes weekly (scripts/fold-status.py).
 # It looks at the PR's files, not at the AI, so it works whatever tool (or none) wrote the PR.
 # Kept apart from Stefania's ci.yml: it needs no database or build and finishes in seconds.
 
@@ -58,13 +61,35 @@ jobs:
           missing=()
           grep -qE '^documentation/[^/]+/' <<< "$changed" ||
             missing+=("your personal doc: documentation/<Surname_Name>/NN-<topic>.md (new, or this PR's existing one)")
-          grep -qx 'docs/whats-left.md' <<< "$changed" ||
-            missing+=("your section of docs/whats-left.md: what this PR finishes and what it leaves open")
-          grep -qx 'AGENTS.md' <<< "$changed" ||
-            missing+=("your module's bullet in AGENTS.md section 7 (Status): '<what, in a few words> (#PR)'")
+
+          # A status note = a file this PR adds (not edits) in docs/status/<folder>/, with a "Done:" line.
+          notes=$(git diff --name-only --diff-filter=A "$BASE_SHA"..."$HEAD_SHA" -- 'docs/status/*/*.md')
+          has_note=false
+          for n in $notes; do
+            if git show "$HEAD_SHA:$n" | grep -qiE '^[[:space:]]*[-*]?[[:space:]]*done[[:space:]]*:'; then
+              has_note=true
+            else
+              echo "::warning title=Status note without Done line::$n has no 'Done: ... (#PR)' line"
+            fi
+          done
+
+          # Transition: PRs opened before 4 Dec still pass the old way until Fri 11 Dec 2026.
+          old_way=false
+          if grep -qx 'docs/whats-left.md' <<< "$changed" && grep -qx 'AGENTS.md' <<< "$changed" &&
+             [ "$(date -u +%Y%m%d)" -le 20261211 ]; then
+            old_way=true
+          fi
+
+          if [ "$has_note" = false ] && [ "$old_way" = false ]; then
+            missing+=("your status note: a NEW file docs/status/<Surname_Name>/<branch-name>.md with 'Done: ... (#PR)', 'Left: ...' and 'Waits on: ...' lines (template: docs/status/README.md)")
+          fi
 
           if [ ${#missing[@]} -eq 0 ]; then
-            echo "Personal doc, docs/whats-left.md and AGENTS.md section 7 are all updated."
+            if [ "$has_note" = true ]; then
+              echo "Personal doc and status note are there."
+            else
+              echo "Personal doc, docs/whats-left.md and AGENTS.md edited (old way, accepted until 11 Dec 2026)."
+            fi
             exit 0
           fi
 
@@ -74,6 +99,6 @@ jobs:
             echo "::error title=End-of-task docs missing::$m"
           done
           echo
-          echo "Add them in a new push to this PR. Edit only your own lines (see AGENTS.md section 4)."
+          echo "Add them in a new push to this PR (see AGENTS.md section 4). Don't edit docs/status.md or the whats-left tables: the note is enough."
           echo "Real exception (one-line fix, dependency bump)? Ask a teammate to add the label no-docs."
           exit 1

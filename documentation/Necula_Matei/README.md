@@ -116,6 +116,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 88 | [88-frontend-a11y-and-bundle-polish.md](88-frontend-a11y-and-bundle-polish.md) | Frontend accessibility & bundle polish on Matei's pages: lazy QR scanner (-145.64 kB main JS), scrollable project tables, dark-mode surfaces, non-color Short badge, ARIA labels, and larger phone desk buttons (#456) | #463 |
 | 89 | [89-matei-pit-and-backend-tests.md](89-matei-pit-and-backend-tests.md) | PIT mutation & backend test hardening across Matei's modules (391/393 killed = 99.49%, 0 `NO_COVERAGE`, 99.26% JaCoCo lines; 4 new test classes + 3 fixtures, 17 expanded test classes, zero `src/main` changes) | #466 |
 | 90 | [90-decision-swap-chat-dropped.md](90-decision-swap-chat-dropped.md) | Decision of 3 Dec: the anonymous swap chat (#418 item 4) is dropped; Transfer covers the need |
+| 91 | [91-status-notes-no-conflicts.md](91-status-notes-no-conflicts.md) | Status notes instead of shared status lines: one new file per PR in `docs/status/`, weekly fold `scripts/fold-status.py`, `AGENTS.md` §7 moved to `docs/status.md`, `docs-check` requires the note (old way accepted until 11 Dec) |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
