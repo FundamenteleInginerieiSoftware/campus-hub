@@ -194,6 +194,7 @@ The frontend shows a message per `code` (fall back to `detail`). Never put stack
 | `USER_NOT_FOUND` | 404 | Stefania |
 | `CANNOT_MODIFY_SELF` | 409 | Stefania |
 | `LAST_ADMIN_REQUIRED` | 409 | Stefania |
+| `NOTIFICATION_NOT_FOUND` | 404 | Liviu (missing or another user's saved notification, #411) |
 
 ### Catalog (Liviu)
 
@@ -770,3 +771,14 @@ Direct admin-to-student messaging (#432). Scoped to a `userId` (not a booking or
 | Method & Path | Access | Request | Response | Errors |
 |---|---|---|---|---|
 | `POST /api/v1/admin/notifications/users/{userId}` | admin | `{"subject": "Late return", "body": "Please return Oscilloscope #1."}` (`subject` 1–150 chars, `body` 1–2000 chars, trimmed) | `204 No Content`. Records an `ADMIN_MESSAGE_SENT` audit entry (`entityType = USER`, `entityId = userId`, `details = "Subject: <subject>"`) and dispatches `NotificationService.notifyUser(...)` after commit (live SSE toast + e-mail in prod unless opted out) | `400 VALIDATION_FAILED`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 USER_NOT_FOUND` |
+
+### Saved notification inbox (Liviu)
+
+Persistent in-app notification history (`notifications` table, #411). Every endpoint reads the user ID from the JWT (`CurrentUser`).
+
+| Method & Path | Access | Response | Errors |
+|---|---|---|---|
+| `GET /api/v1/notifications/me?page=0&size=20` | any logged-in user | `200` + `PageResponse<NotificationResponse>` (`id`, `subject`, `body`, `createdAt`, `readAt`), newest first (`createdAt DESC, id DESC`) | `400 INVALID_PARAMETER`, `401 UNAUTHORIZED` |
+| `GET /api/v1/notifications/me/unread-count` | any logged-in user | `200 {"unreadCount": 3}` | `401 UNAUTHORIZED` |
+| `POST /api/v1/notifications/me/read-all` | any logged-in user | `204 No Content`. Marks every unread notification of the logged-in user as read | `401 UNAUTHORIZED` |
+| `POST /api/v1/notifications/me/{id}/read` | any logged-in user | `204 No Content`. Marks one notification owned by the logged-in user as read (idempotent) | `401 UNAUTHORIZED`, `404 NOTIFICATION_NOT_FOUND` (missing or owned by another user) |

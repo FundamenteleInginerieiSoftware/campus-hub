@@ -24,11 +24,18 @@ import org.springframework.stereotype.Service;
 public class LoggingNotificationService implements NotificationService {
 
     private final LiveStreams liveStreams;
+    private final NotificationInboxService notificationInboxService;
     private final Clock clock;
 
     @Override
     public void notifyUser(Long userId, String subject, String body) {
         log.info("Notification: userId={}, subject={}, body={}", userId, subject, body);
+        try {
+            notificationInboxService.save(userId, subject, body);
+        } catch (RuntimeException ex) {
+            // Never let an inbox DB hiccup (e.g. deleted user) block the live toast push.
+            log.warn("Could not save notification to inbox for user {}: {}", userId, ex.getMessage());
+        }
         LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
         liveStreams.send(userId, LiveEvent.notification(subject, body, now));
     }
