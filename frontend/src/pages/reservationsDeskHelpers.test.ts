@@ -1,0 +1,275 @@
+import type { IScannerError } from "@yudiel/react-qr-scanner";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_SUBJECT_LENGTH } from "../api/notifications.ts";
+import { searchReservations } from "../api/reservationDesk.ts";
+import type { Reservation } from "../api/reservations.ts";
+import {
+  cameraMessage,
+  dayOf,
+  defaultContactSubject,
+  parsePositiveUserId,
+  searchFor,
+  timeOf,
+  todayInBucharest,
+} from "./reservationsDeskHelpers.ts";
+
+// searchFor only builds the query; the real HTTP call is replaced so we can read what it was asked.
+vi.mock("../api/reservationDesk.ts", () => ({ searchReservations: vi.fn() }));
+
+describe("parsePositiveUserId (reservationsDeskHelpers.ts): the Student ID box of the verify dialog", () => {
+  it("reads a plain number, ignoring spaces around it", () => {
+    expect(
+      parsePositiveUserId("12"),
+      "digits -> the number; see reservationsDeskHelpers.parsePositiveUserId",
+    ).toBe(12);
+    expect(
+      parsePositiveUserId("  7 "),
+      "spaces are trimmed; see reservationsDeskHelpers.parsePositiveUserId",
+    ).toBe(7);
+  });
+
+  it("rejects zero and negative numbers", () => {
+    expect(
+      parsePositiveUserId("0"),
+      "ids start at 1; see reservationsDeskHelpers.parsePositiveUserId",
+    ).toBeNull();
+    expect(
+      parsePositiveUserId("-3"),
+      "a minus sign is not a digit; see reservationsDeskHelpers.parsePositiveUserId",
+    ).toBeNull();
+  });
+
+  it("rejects text, decimals and an empty box", () => {
+    for (const raw of ["abc", "1.5", "", "   ", "12a"]) {
+      expect(
+        parsePositiveUserId(raw),
+        `"${raw}" is not whole digits; see reservationsDeskHelpers.parsePositiveUserId`,
+      ).toBeNull();
+    }
+  });
+
+  it("rejects a number too big to be an exact integer", () => {
+    expect(
+      parsePositiveUserId("99999999999999999999"),
+      "beyond Number.MAX_SAFE_INTEGER it would be rounded; see reservationsDeskHelpers.parsePositiveUserId",
+    ).toBeNull();
+  });
+});
+
+describe("todayInBucharest (reservationsDeskHelpers.ts): the default day of the desk", () => {
+  // The instants are fixed on purpose: the rule is about the clock in Bucharest, not the laptop running the test.
+  it("is already the next day in Bucharest at 22:30 UTC in winter (UTC+2)", () => {
+    const now = new Date("2026-01-15T22:30:00Z");
+    expect(
+      todayInBucharest(now),
+      "past midnight in Bucharest, still the 15th in UTC; see todayInBucharest",
+    ).toBe("2026-01-16");
+  });
+
+  it("is still the same day at 21:30 UTC in winter", () => {
+    const now = new Date("2026-01-15T21:30:00Z");
+    expect(
+      todayInBucharest(now),
+      "23:30 in Bucharest; see reservationsDeskHelpers.todayInBucharest",
+    ).toBe("2026-01-15");
+  });
+
+  it("switches to the next day one hour earlier in summer (UTC+3)", () => {
+    const now = new Date("2026-07-15T21:30:00Z");
+    expect(
+      todayInBucharest(now),
+      "00:30 in Bucharest during summer time; see todayInBucharest",
+    ).toBe("2026-07-16");
+  });
+
+  it("formats as YYYY-MM-DD with leading zeros", () => {
+    const now = new Date("2026-03-05T10:00:00Z");
+    expect(
+      todayInBucharest(now),
+      "en-CA gives the ISO shape the date input needs; see todayInBucharest",
+    ).toBe("2026-03-05");
+  });
+});
+
+describe("timeOf and dayOf (reservationsDeskHelpers.ts): backend local times shown in the table", () => {
+  it("timeOf keeps only hours and minutes", () => {
+    expect(
+      timeOf("2026-11-04T14:00:00"),
+      '"T14:00:00" -> "14:00"; see reservationsDeskHelpers.timeOf',
+    ).toBe("14:00");
+  });
+
+  it("timeOf does not shift the time to the browser zone", () => {
+    expect(
+      timeOf("2026-11-04T23:59:00"),
+      "the string is cut, never parsed as a Date; see timeOf",
+    ).toBe("23:59");
+  });
+
+  it("timeOf gives an empty text when there is no time part", () => {
+    expect(
+      timeOf("2026-11-04"),
+      'no "T" -> empty, not a crash; see reservationsDeskHelpers.timeOf',
+    ).toBe("");
+  });
+
+  it("dayOf writes the date as DD.MM.YYYY", () => {
+    expect(
+      dayOf("2026-11-04T14:00:00"),
+      "ISO date -> day.month.year; see reservationsDeskHelpers.dayOf",
+    ).toBe("04.11.2026");
+  });
+
+  it("dayOf also accepts a date without a time", () => {
+    expect(
+      dayOf("2026-01-09"),
+      "the time part is optional; see reservationsDeskHelpers.dayOf",
+    ).toBe("09.01.2026");
+  });
+});
+
+describe('defaultContactSubject (reservationsDeskHelpers.ts): first line of the "contact student" message', () => {
+  const reservation = { id: 42, status: "CONFIRMED" } as Reservation;
+
+  it('says "About your booking of ..." for a normal reservation', () => {
+    expect(
+      defaultContactSubject(reservation, "Oscilloscope"),
+      "not overdue -> booking prefix with the id; see reservationsDeskHelpers.defaultContactSubject",
+    ).toBe("About your booking of Oscilloscope (#42)");
+  });
+
+  it('says "Overdue return: ..." when the reservation is OVERDUE', () => {
+    const overdue = { ...reservation, status: "OVERDUE" } as Reservation;
+    expect(
+      defaultContactSubject(overdue, "Oscilloscope"),
+      "OVERDUE -> return prefix; see reservationsDeskHelpers.defaultContactSubject",
+    ).toBe("Overdue return: Oscilloscope (#42)");
+  });
+
+  it("is cut to the longest subject the backend accepts", () => {
+    const subject = defaultContactSubject(reservation, "x".repeat(500));
+    expect(
+      subject.length,
+      `subject must fit MAX_SUBJECT_LENGTH (${MAX_SUBJECT_LENGTH}); see defaultContactSubject`,
+    ).toBe(MAX_SUBJECT_LENGTH);
+  });
+});
+
+describe("searchFor (reservationsDeskHelpers.ts): which query each tab sends", () => {
+  beforeEach(() => vi.mocked(searchReservations).mockClear());
+
+  it('"To pick up" asks for CONFIRMED on the chosen day', () => {
+    searchFor("pickup", "2026-11-04", 2);
+    expect(
+      searchReservations,
+      "pickup -> CONFIRMED + the date; see reservationsDeskHelpers.searchFor",
+    ).toHaveBeenCalledWith({
+      status: "CONFIRMED",
+      userId: undefined,
+      date: "2026-11-04",
+      page: 2,
+      size: 20,
+    });
+  });
+
+  it('"Out" asks for CHECKED_OUT without a day, so equipment booked for another day still shows', () => {
+    searchFor("out", "2026-11-04", 0);
+    expect(
+      searchReservations,
+      "out -> CHECKED_OUT, date dropped; see reservationsDeskHelpers.searchFor",
+    ).toHaveBeenCalledWith({
+      status: "CHECKED_OUT",
+      userId: undefined,
+      date: undefined,
+      page: 0,
+      size: 20,
+    });
+  });
+
+  it('"Overdue" asks for OVERDUE without a day and passes the student filter on', () => {
+    searchFor("overdue", "2026-11-04", 0, 5);
+    expect(
+      searchReservations,
+      "overdue -> OVERDUE, date dropped, userId kept; see searchFor",
+    ).toHaveBeenCalledWith({
+      status: "OVERDUE",
+      userId: 5,
+      date: undefined,
+      page: 0,
+      size: 20,
+    });
+  });
+});
+
+describe("cameraMessage (reservationsDeskHelpers.ts): what the desk reads when the camera cannot start", () => {
+  const error = (kind: IScannerError["kind"]): IScannerError => ({
+    kind,
+    message: "",
+    cause: null,
+  });
+
+  it("tells the admin to allow the camera when permission was denied", () => {
+    expect(
+      cameraMessage(error("permission-denied"), false),
+      "permission-denied; see reservationsDeskHelpers.cameraMessage",
+    ).toBe(
+      "Camera access was blocked. Allow the camera for this site, or type the 6-digit code.",
+    );
+  });
+
+  it("says there is no camera on the device", () => {
+    expect(
+      cameraMessage(error("no-camera"), false),
+      "no-camera; see reservationsDeskHelpers.cameraMessage",
+    ).toBe("No camera found on this device. Type the 6-digit code.");
+  });
+
+  it("says another app is using the camera", () => {
+    expect(
+      cameraMessage(error("in-use"), false),
+      "in-use; see reservationsDeskHelpers.cameraMessage",
+    ).toBe(
+      "The camera is being used by another app. Close it, or type the 6-digit code.",
+    );
+  });
+
+  it("says the camera needs an https page", () => {
+    expect(
+      cameraMessage(error("insecure-context"), false),
+      "insecure-context; see reservationsDeskHelpers.cameraMessage",
+    ).toBe(
+      "The camera only works on a secure (https) page. Type the 6-digit code.",
+    );
+  });
+
+  it("uses a general text for every other error kind", () => {
+    for (const kind of [
+      "overconstrained",
+      "unsupported",
+      "aborted",
+      "security",
+      "type-error",
+      "unknown",
+    ] as const) {
+      expect(
+        cameraMessage(error(kind), false),
+        `${kind} -> default text; see reservationsDeskHelpers.cameraMessage`,
+      ).toBe("The camera could not start. Type the 6-digit code.");
+    }
+  });
+
+  it("asks for the student ID too when the desk scans any student", () => {
+    expect(
+      cameraMessage(error("no-camera"), true),
+      "anyStudent=true adds the ID; see reservationsDeskHelpers.cameraMessage",
+    ).toBe(
+      "No camera found on this device. Enter the student ID and 6-digit code.",
+    );
+    expect(
+      cameraMessage(error("in-use"), true),
+      "anyStudent=true, lower-case fallback; see cameraMessage",
+    ).toBe(
+      "The camera is being used by another app. Close it, or enter the student ID and 6-digit code.",
+    );
+  });
+});

@@ -1,6 +1,6 @@
 # What's left: per member, until the defense
 
-**As of Fri 20 Nov 2026 (W7).** This file is the one place for **what is still to do**. What is already done is in [status.md](status.md) (by module and PR) and [PROGRESS.md](../PROGRESS.md) (per member). The detailed plan for W5–W6 is `docs/plan-w4-w6.md`.
+**As of Fri 4 Dec 2026 (W9).** This file is the one place for **what is still to do**. What is already done is in [status.md](status.md) (by module and PR) and [PROGRESS.md](../PROGRESS.md) (per member). The detailed plan for W5–W6 is `docs/plan-w4-w6.md`.
 
 **Keep it current (since 4 Dec 2026):** don't edit these tables in your PR. Write what it finishes and leaves open in your status note (`docs/status-notes/README.md`); once a week Matei folds the notes in (`python3 scripts/fold-status.py`), adding your `Left` lines under your section and striking the rows your `Done` lines finish. Notes not folded yet are in `docs/status-notes/`: read them together with this file. If a row is wrong for your module, fix it in a small `docs/` PR.
 
@@ -12,8 +12,8 @@
 |---|---|---|
 | W4 | Prototype demo in Swagger | ✅ runs on `main` since 31 Oct (tag `v0.1.0-prototype`) |
 | **Sun 15 Nov (end of W6)** | **M1 `v0.1.0`**: locally, a student registers, logs in, browses, books (conflicts rejected), sees My reservations; an admin adds assets; CI green; Swagger complete | ✅ flow run on a fresh database (API + browser), `v0.1.0` tagged on `b81e400` (11 Nov) |
-| **Sun 6 Dec (end of W9)** | **M2 `v0.2.0`**: everything locally **and on AWS**, incl. incident with photo → automatic reassignment → notification | First AWS deploy live on 17 Nov (#304), paused to save credits; left: `deploy.yml`, M2 flow on AWS |
-| Mon 7 Dec (W10) | **Feature freeze**: tests and bugs only | |
+| **Sun 6 Dec (end of W9)** | **M2 `v0.2.0`**: everything locally **and on AWS**, incl. incident with photo → automatic reassignment → notification | First AWS deploy live on 17 Nov (#304), `deploy.yml` proved 22 Nov; M2 chain rehearsed on AWS 3 Dec (#405 closed); not tagged yet |
+| Mon 7 Dec (W10) | **Feature freeze**: tests and bugs only; teacher demo | Not done yet |
 | W11–W12 (14–27 Dec) | Docs, diagrams, report, demo rehearsals, defense `v1.0.0` | Christmas break: finish before it. Real defense date still 🟡 |
 
 ## 2. M1 ✅ (11 Nov)
@@ -22,7 +22,7 @@ Every M1 part is on `main` (seed data #193, register #107, catalog + inventory p
 
 ## 3. Open PRs right now
 
-None right now (20 Nov afternoon).
+None right now (4 Dec, `gh pr list` is empty). Merged on 4 Dec: #481, #484, #486, #487 (Matei); #479 and the catalog/a11y PRs (Liviu); #490, #491, #492, #493 (Stefania); #494, #495, #496 (Calin); #497, #498 (Matei). Closed issues: #364, #397, #405, #432, #325.
 
 Merged since the last update: Matei #312 (`findActiveRole` reads the row fresh), #318 (QR pickup pass, desk camera scan), #320 (`deploy.yml` with GitHub OIDC), #321, #323 (team decisions, 20 Nov), #332 (SES notifications live to open tabs); Calin #310 (re-check after quota lock), #311 (retired asset → reassignment), #315 (Calendar sync button), #316 (PIT survivors), #326 (`triggered_by` rename), #327 (source-asset guard on moves), #328 ("Show pickup pass" button), #329 (row lock on disable cancel), #330 (cancel bookings of disabled users), #333 (`ReservationApi` overload cleanup); Stefania #302 (`UserDisabledEvent` on disable), #331 (admin Users and Reassignment log pages); Liviu #317 (live notifications stream). Closed issues: #245, #289, #305, #306, #314, #319.
 
@@ -70,6 +70,7 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 **From status notes** (folded weekly; strike a line or move it into the table when it is done):
 
 - ~~fold the first notes~~ (done in #481) · drop the old-way branch of `docs-check` after Fri 11 Dec (#480)
+- after-defense items from the audit (enum Endpoint in the rate limiter, apiChain rules method, MyAccountService split, ProjectLibrary.readProject rethrow, desk modals into ReservationsDeskParts, shared ItHttp login helper) (#486)
 
 ## 5. Liviu Nedelcu: catalog + shared services
 
@@ -81,8 +82,15 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 | W7 | **Retire flow**: agree with Calin + Stefania (✅ agreed in #245) · publish `AssetRetiredEvent` in `catalog.api` for reassignment flow (✅ #280) | Calin's listener in reassignment |
 | ~~W7–W8~~ | ~~`STALE_VERSION` test~~ (✅ #220) · ~~audit log endpoint + page~~ (✅ #217, #221) · ~~class + ER diagrams, report chapter~~ (✅ #222, keep them current) | – |
 | W7–W9 (agreed 16 Nov) | **Live notifications (#290)** (`docs/superpowers/*/2026-11-10-live-notifications*`): ~~PR 1 (`LiveStreams`, `LiveStreamController`, `LiveEvent`, `LiveStreamIT`, api-contract)~~ (✅ #317) · ~~PR 2 (frontend `live.ts`, `LiveToasts.tsx`)~~ (✅ #339) · ~~PR 3 (push in `LoggingNotificationService`, `UserDisabledLiveStreamListener`, `LiveStreamIT`)~~ (✅ #340) · review polish (`aria-live`, pure updater, disable-vs-open race check, disable `LiveStreamIT`, #344) · ~~optional: add `PICKUP_PASS_VERIFIED` to the audit page's action filter~~ (✅ #288) | Section 7a (Stefania mounts `<LiveToasts />`) |
-| W8 | Help Calin with substitute-query edge cases (none, several, retired excluded) · **#363 audit fixes:** ~~backend PR 1 (`CatalogPersistence` SQLState `23505` + `CatalogConcurrencyIT`, `null` `excludeAssetId` parity, `findAssetsByIds`, true no-op status transitions, `globalErrors`)~~ (✅ #374) · ~~frontend PR 2 (`AssetDetailsPage` strict ID + reset, `AdminAuditLogPage` calendar actions + incident links + date check, modal submit guards)~~ (✅ #375) · ~~#402 client disconnect `DEBUG` handling in `GlobalExceptionHandler`~~ (✅ #423) · ~~#432 admin contacts a student (`POST /api/v1/admin/notifications/users/{userId}`, `ContactUserModal`)~~ (✅ #451) · ~~#439 SSE reload limit & 5 s 409 retry fix~~ (✅ #452) · #411 saved notification inbox (`notifications` table, `NotificationInboxService`, `NotificationController`, `NotificationBell`, #454) | – |
+| W8 | Help Calin with substitute-query edge cases (none, several, retired excluded) · **#363 audit fixes:** ~~backend PR 1 (`CatalogPersistence` SQLState `23505` + `CatalogConcurrencyIT`, `null` `excludeAssetId` parity, `findAssetsByIds`, true no-op status transitions, `globalErrors`)~~ (✅ #374) · ~~frontend PR 2 (`AssetDetailsPage` strict ID + reset, `AdminAuditLogPage` calendar actions + incident links + date check, modal submit guards)~~ (✅ #375) · ~~#402 client disconnect `DEBUG` handling in `GlobalExceptionHandler`~~ (✅ #423) · ~~#432 admin contacts a student (`POST /api/v1/admin/notifications/users/{userId}`, `ContactUserModal`)~~ (✅ #451) · ~~#439 SSE reload limit & 5 s 409 retry fix~~ (✅ #452) · ~~#411 saved notification inbox (`notifications` table, `NotificationInboxService`, `NotificationController`, `NotificationBell`)~~ (✅ #454) | – |
 | W10–W12 | ~~Coverage ≥ 70% (`catalog.service` 97.6%, `common.audit` 100%, `storage` 88.7%, `common.error` 88.9%, `notification` 90%) + PITest survivors hardened (`LiveStreamsTest`, `CatalogPersistenceTest`, `CatalogServiceTest`, `DatabaseAuditServiceTest`, #385)~~ · final class, ER and Asset state diagrams · report section · demo part (admin adds an asset, student filters, audit log) | – |
+
+**From status notes** (folded weekly; strike a line or move it into the table when it is done):
+
+- ~~demo rehearsal check (#468)~~ (✅ #405 closed) · ~~Impeccable a11y + phone audit part 1 (#468)~~ (✅ #479 and the catalog a11y PR)
+- Open from #468 Part 2: ~~P2-6 @Version on categories/lab rooms, P2-7 remove the Promise.resolve lint workaround~~ (✅ #483) · P2-10 AWS 2-tab SSE check, P2-11 demo-script check, P2-12 close completed issues (#411 still open) · plain red text in `ContactUserModal.tsx:94` (same swap as #497)
+- `parseSseChunk` Vitest tests: Vitest is on `main` since #491, due Fri 11 Dec (#397)
+- Waits on: Stefania's #478 (PagedTable pagination aria-labels) for 100 Lighthouse on /admin/inventory and /admin/audit-log
 
 ## 6. Calin Murariu: reservations + reassignment
 
@@ -100,6 +108,11 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 | Proposed, not agreed | **Calendar feed (#289)** (`docs/superpowers/*/2026-11-10-calendar-feed*`): ~~PR 1 (`calendar_feeds` migration, `CalendarTokenService`, `/me/calendar-feed` settings endpoints, `IcsWriter`)~~ (✅ #299) · ~~PR 2 (`ReservationRepository.findByUserIdOverlappingRange`, `CalendarFeedService`, `GET /api/v1/calendar/{token}.ics` in `CalendarFeedController`)~~ (✅ #300) · ~~PR 3 (frontend `CalendarSyncPage`)~~ (✅ #297) · ~~moved Calendar sync into a button on `MyReservationsPage` and removed the sidebar entry~~ (✅ #315, Closes #314) · ~~for Stefania's reliability page: a read method on `ReservationApi` for the minutes each asset was really in use (`usedMinutesByAsset`)~~ (✅ #298, Refs #289) | – |
 | ~~After M1~~ | ~~Decide what to do with drafts #58, #59, #61~~ (✅ settled 20 Nov) · ~~**#286** (#285) same-model substitute suggestions on booking conflict in `checkAvailability` + `CalendarBookingView`~~ (✅ #286 merged) | – |
 | W10–W12 | **Test lead**: ~~keep `docs/testing/test-plan.md` current (#101, #199), JaCoCo results, **test report**~~ (✅ 1,674 tests across 149 suites, 97.7% JaCoCo, 97%/98.3% PITest, #384, #464) · ~~full-flow integration tests~~ (✅ `ReassignmentFullFlowIT`: booking → next-free-slots → simulator dry-run vs real incident reassignment → live SSE `#449` + `/me` & `/me/summary` `#448` → cancel → waitlist auto-promotion, #383, #464) · ~~PIT survivors~~ (✅ #201, #316, #382 + 3 Dec pre-freeze check: 98.3% killed, 0 `NO_COVERAGE`, #464) · ~~reservation state diagram~~ (✅ `reservation-lifecycle.mmd` & `database-er.mmd` synced, #384) · ~~booking sequence diagram~~ (✅ #204) · ~~**Strategy pattern doc**~~ (✅ #205) · ~~report section~~ (✅ #203, synced with M2 features, lock DAG & 3 Dec metrics, #384, #464) · demo part (`#429` rehearsal) | – |
+
+**From status notes** (folded weekly; strike a line or move it into the table when it is done):
+
+- ~~#469 P2-7 Vitest tests for bookingRules~~ (✅ #495) · ~~mount `ReturnFeedbackPrompt` on My reservations~~ (✅ #494)
+- Open from #469: P2-2 AWS time check, manual Narrator pass
 
 ## 7. Stefania: incidents, user admin, frontend lead
 
@@ -128,6 +141,15 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 | W10–W12 | Coverage ≥ 70% (`incident.service`, user admin) · ~~**manual E2E checklist**~~ (written, `docs/testing/e2e-checklist.md`: 56 browser checks with Local/AWS ticks; run before each rehearsal) · ~~final use case + incident state diagrams~~ (written, `docs/diagrams/use-case.puml`, `incident-lifecycle.mmd`; `.png` of the use case still to render) · **Observer doc** · **user manual** with screenshots · ~~report chapter~~ (written, `docs/report/incidents-and-frontend.md`: incident rules and states, Observer link, photos, notifications, reliability, user admin, frontend foundation and pages, tests) · **demo script** + 2 rehearsals + video backup (you lead the demo) | – |
 | W10 | #467 PR A (items 1–6): ~~dimmed-text contrast, `autoContrast` on filled badges, reduced motion, underlined auth links, OS dark mode, self-hosted fonts~~ (✅ #473) · left: PR C (components and pages, items 12–21) | – |
 | W10 | #467 PR B (items 7–11): ~~lazy routes (main chunk 823 → 395 kB), one `<h1>` per page, `<main>` on login pages, tab title + focus + skip link, accessible scrollable menu~~ (✅ #474) · left: Liviu's `AssetDetailsPage` and Calin's `CalendarSyncPage` heading lines (posted on #467) | – |
+
+**From status notes** (folded weekly; strike a line or move it into the table when it is done):
+
+- ~~#409 "Was it working?" (next PR)~~ (✅ #490; issue #409 still open for the review)
+- #467 item 21, the comment for Liviu, Calin and Matei on #467 (theme changes, their heading lines and plain coloured texts)
+- ~~Waits on: Calin: mount `ReturnFeedbackPrompt`~~ (✅ #494)
+- Waits on: Liviu (`parseSseChunk`), Matei (desk helpers): their own helper tests by Fri 11 Dec (#397, #491); ~~Calin (`bookingRules`)~~ (✅ #495)
+- ~~photo upload outside the DB transaction (#364, #467 P2-6)~~ (✅ #493)
+- ~~Waits on: Matei: `DemoFlowIT` failure message~~ (✅ #498)
 
 ## 7a. New features, one per member (agreed 16 Nov)
 

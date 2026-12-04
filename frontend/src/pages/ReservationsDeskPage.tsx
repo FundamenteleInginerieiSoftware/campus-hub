@@ -19,7 +19,6 @@ import { fetchAdminUser, type AdminUser } from '../api/adminUsers.ts'
 import { errorMessage } from '../api/errorMessages.ts'
 import { checkOutReservation, returnReservation, searchReservations } from '../api/reservationDesk.ts'
 import { takesOutOfUseAtOnce, type Incident } from '../api/incidents.ts'
-import { MAX_SUBJECT_LENGTH } from '../api/notifications.ts'
 import type { VerifiedStudent } from '../api/pickupPass.ts'
 import { fetchAssetSummary, type AssetSummary, type Reservation, type ReservationStatus } from '../api/reservations.ts'
 import type { PageResponse } from '../api/types.ts'
@@ -29,54 +28,20 @@ import PageHeader from '../components/PageHeader.tsx'
 import ReportIncidentModal from '../components/ReportIncidentModal.tsx'
 import PagedTable, { type Column } from '../components/PagedTable.tsx'
 import { VerifiedMark, VerifyStudentDialog } from './ReservationsDeskParts.tsx'
+import {
+  dayOf,
+  defaultContactSubject,
+  searchFor,
+  TAB_STATUS,
+  timeOf,
+  todayInBucharest,
+  type Tab,
+} from './reservationsDeskHelpers.ts'
 
-type Tab = 'pickup' | 'out' | 'overdue'
 type VerifyDialogTarget = { kind: 'any' } | { kind: 'student'; userId: number }
 type ContactTarget = { userId: number; recipientLabel: string; initialSubject: string }
 
-// Each tab is one status. Only "To pick up" uses the chosen day: equipment that is out or overdue
-// has to come back whatever day it was booked for, so those tabs show all of it.
-const TAB_STATUS: Record<Tab, ReservationStatus> = {
-  pickup: 'CONFIRMED',
-  out: 'CHECKED_OUT',
-  overdue: 'OVERDUE',
-}
-
 const ALL_TABS: Tab[] = ['pickup', 'out', 'overdue']
-
-const PAGE_SIZE = 20
-
-// Today's date as "YYYY-MM-DD" in the lab's time zone, not the browser's ("en-CA" formats as YYYY-MM-DD).
-// The backend's Clock uses Europe/Bucharest too, so "today" means the same day on both sides.
-function todayInBucharest(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Bucharest' }).format(new Date())
-}
-
-// "2026-11-04T14:00:00" → "14:00". The backend sends local times without an offset,
-// so we cut the string instead of using Date, which would shift it to the browser's zone.
-function timeOf(iso: string): string {
-  return iso.split('T')[1]?.slice(0, 5) ?? ''
-}
-
-function dayOf(iso: string): string {
-  const [year, month, day] = iso.split('T')[0].split('-')
-  return `${day}.${month}.${year}`
-}
-
-function defaultContactSubject(reservation: Reservation, assetName: string): string {
-  const prefix = reservation.status === 'OVERDUE' ? 'Overdue return: ' : 'About your booking of '
-  return `${prefix}${assetName} (#${reservation.id})`.slice(0, MAX_SUBJECT_LENGTH)
-}
-
-function searchFor(tab: Tab, date: string, page: number, userId?: number) {
-  return searchReservations({
-    status: TAB_STATUS[tab],
-    userId,
-    date: tab === 'pickup' ? date : undefined,
-    page,
-    size: PAGE_SIZE,
-  })
-}
 
 export default function ReservationsDeskPage() {
   const [tab, setTab] = useState<Tab>('pickup')
