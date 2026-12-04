@@ -3,7 +3,7 @@
 **Role:** Member 4 (incidents, user admin)
 **Date:** 2026-12-04
 **Files:** `incident/service/IncidentService.java`, `IncidentServiceTest.java`, `IncidentPhotoServiceTest.java`, `incident/IncidentPhotoTransactionBoundaryIT.java` (new), `user/admin/AdminUserController.java`, `AdminUserFlowIT.java`, `docs/api-contract.md`, docs 34 and 35, `docs/status-notes/Visan_Stefania/fix-incident-photo-review-followups.md`, this folder's README
-**PR:** Refs #364, #467 (reviews of #493 and #492)
+**PR:** #500 (Refs #364, #467; reviews of #493 and #492)
 
 ---
 
