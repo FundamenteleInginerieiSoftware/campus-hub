@@ -5,22 +5,28 @@ classDiagram
         class CatalogApi {
             <<interface>>
             +getAsset(Long assetId) AssetSummary
+            +findAssetsByIds(Collection~Long~ assetIds) Map~Long, AssetSummary~
             +isBookable(Long assetId) boolean
-            +lockForBooking(Long assetId) void
-            +findSameModelSubstitutes(Long categoryId, String model, Long excludeAssetId) List~AssetSummary~
-            +findSameCategorySubstitutes(Long categoryId, Long excludeAssetId) List~AssetSummary~
+            +findAvailableByModel(String model, Long excludeAssetId) List~AssetSummary~
+            +findAvailableByCategory(Long categoryId, Long excludeAssetId) List~AssetSummary~
             +markUnderMaintenance(Long assetId) void
             +markAvailable(Long assetId) void
+            +lockForBooking(Long assetId) void
         }
         class AssetSummary {
             <<record>>
             +Long id
             +String name
             +String model
-            +String serialNumber
-            +AssetStatus status
             +Long categoryId
             +Long labRoomId
+            +AssetStatus status
+        }
+        class AssetRetiredEvent {
+            <<record>>
+            +Long assetId
+            +LocalDateTime retiredAt
+            +Long actorId
         }
     }
 
@@ -53,7 +59,6 @@ classDiagram
             +markUnderMaintenance(LocalDateTime now) void
             +markAvailable(LocalDateTime now) void
             +retire(LocalDateTime now) void
-            +isBookable() boolean
             +updateDetails(String name, String model, String description, Category category, LabRoom labRoom, LocalDateTime now) void
         }
         class AssetStatus {
@@ -71,17 +76,21 @@ classDiagram
             -CategoryRepository categoryRepository
             -LabRoomRepository labRoomRepository
             -AuditService auditService
+            -ApplicationEventPublisher eventPublisher
             -CurrentUser currentUser
             -Clock clock
-            +searchAssets(String search, Long categoryId, Long labRoomId, AssetStatus status, int page, int size, String sort) PageResponse~AssetResponse~
-            +getAssetById(Long id) AssetResponse
-            +createAsset(CreateAssetRequest req) AssetResponse
-            +updateAsset(Long id, UpdateAssetRequest req) AssetResponse
-            +retireAsset(Long id) AssetResponse
+            +search(String search, Long categoryId, Long labRoomId, AssetStatus status, int page, int size, String sort) PageResponse~AssetResponse~
+            +getById(Long id) AssetResponse
+            +create(CreateAssetRequest req) AssetResponse
+            +update(Long id, UpdateAssetRequest req) AssetResponse
+            +retire(Long id) AssetResponse
+        }
+        class CatalogPersistence {
+            ~saveOrThrowConflict(Supplier saveAndFlush, Set~String~ uniqueConstraintNames, Supplier conflictFactory)$ Object
         }
     }
 
-    namespace Common_And_Adapters {
+    namespace Common_And_Storage {
         class AppException {
             <<abstract>>
             -HttpStatus status
@@ -90,10 +99,10 @@ classDiagram
             +getCode() String
         }
         class GlobalExceptionHandler {
-            +handleAppException(AppException, HttpServletRequest) ProblemDetail
-            +handleValidation(MethodArgumentNotValidException, HttpServletRequest) ProblemDetail
-            +handleOptimisticLock(ObjectOptimisticLockingFailureException, HttpServletRequest) ProblemDetail
-            +handleUnexpected(Exception, HttpServletRequest) ProblemDetail
+            +handleAppException(AppException) ProblemDetail
+            +handleValidation(MethodArgumentNotValidException) ProblemDetail
+            +handleStaleVersion(ObjectOptimisticLockingFailureException) ProblemDetail
+            +handleUnexpected(Exception) ProblemDetail
         }
         class PageResponse~T~ {
             <<record>>
@@ -104,6 +113,10 @@ classDiagram
             +int totalPages
             +from(Page~T~)$ PageResponse~T~
             +from(Page~E~, Function~E,D~)$ PageResponse~D~
+        }
+        class PageRequests {
+            +of(int page, int size, Sort sort)$ Pageable
+            +parseSort(String sort, String defaultSort, Set~String~ allowedFields)$ Sort
         }
         class AuditService {
             <<interface>>
@@ -120,18 +133,60 @@ classDiagram
             +load(String key) Resource
             +delete(String key) void
         }
+    }
+
+    namespace Notification_And_Live_SSE {
         class NotificationService {
             <<interface>>
             +notifyUser(Long userId, String subject, String body) void
+        }
+        class LoggingNotificationService {
+            -LiveStreams liveStreams
+            -Clock clock
+            +notifyUser(Long userId, String subject, String body) void
+        }
+        class LiveStreams {
+            -ConcurrentHashMap~Long, List~SseEmitter~~ streamsByUser
+            +open(Long userId) SseEmitter
+            +send(Long userId, LiveEvent event) void
+            +heartbeat() void
+            +close(Long userId, SseEmitter emitter) void
+            +completeAll(Long userId) void
+            +openCount(Long userId) int
+        }
+        class LiveStreamController {
+            -LiveStreams liveStreams
+            -CurrentUser currentUser
+            -UserApi userApi
+            +stream(HttpServletResponse response) SseEmitter
+        }
+        class UserDisabledLiveStreamListener {
+            -LiveStreams liveStreams
+            +onUserDisabled(UserDisabledEvent event) void
+        }
+        class LiveEvent {
+            <<record>>
+            +String type
+            +String title
+            +String message
+            +LocalDateTime at
         }
     }
 
     CatalogService ..|> CatalogApi
     CatalogService --> Asset : loads & locks
     AssetService --> Asset : manages CRUD & retirement
+    AssetService --> CatalogPersistence : maps PG 23505 races
+    AssetService ..> AssetRetiredEvent : publishes on retire
     Asset --> Category : ManyToOne LAZY
     Asset --> LabRoom : ManyToOne LAZY
     Asset --> AssetStatus : status
     AssetService --> AuditService : records catalog audit trail
     DatabaseAuditService ..|> AuditService
+    DatabaseAuditService --> PageRequests : validates paging & sort
     GlobalExceptionHandler --> AppException : maps to RFC 9457 ProblemDetail
+    LoggingNotificationService ..|> NotificationService
+    LoggingNotificationService --> LiveStreams : pushes live SSE
+    LiveStreamController --> LiveStreams : opens & guards stream
+    UserDisabledLiveStreamListener --> LiveStreams : closes streams AFTER_COMMIT
+    LiveStreams ..> LiveEvent : serializes JSON
