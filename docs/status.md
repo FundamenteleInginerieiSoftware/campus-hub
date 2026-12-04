@@ -15,20 +15,39 @@ One line per PR, copied from the status notes by the weekly fold (newest at the 
 ### Matei Necula
 
 - status notes instead of shared status lines: one file per PR, weekly fold script, AGENTS.md §7 moved to docs/status.md (#480)
+- forged X-Forwarded-For check on AWS passed (doc 80 step 5) and desk badge contrast verified, #471 item 6 (#488)
+- DemoFlowIT failure messages name the reservation classes after the #477 split (#485)
+- readable status page: notes folder renamed to docs/status-notes/, docs/status.md starts with "Landed since 4 Dec", one bullet per PR, first fold run (#481)
+- prod SES notifications now save the bell inbox row first, so the bell works on AWS (#484, Refs #411, closes item 4 of #471)
+- readability cleanup of Matei's area from the 3 Dec code-quality audit, no behaviour change: shorter fix comments, `PasswordRules` for the 72-byte password rule (#486)
+- dropped the open weekly meeting row from docs/decisions.md, no open decisions left (#487)
+- DemoFlowIT step 11 message names IncidentPhotoService after #493 (#498)
+- desk scanner "not a pickup pass" hint uses the theme error colour, passes WCAG AA contrast (#497)
 
 ### Liviu Nedelcu
 
-_Nothing folded yet: open the notes in `docs/status-notes/`._
+- W11 sync of catalog report chapter and Mermaid diagrams with main (#390)
+- printable QR asset label modal on AssetDetailsPage and InventoryAssetsTab (#424)
+- free-in-this-slot filter on CatalogPage reusing checkAvailability and bookingRules (#453)
+- #468 P2-6 (@Version optimistic locking + Flyway migration + 409 STALE_VERSION tests + edit modal version on Category & LabRoom) and P2-7 (removed void Promise.resolve().then workarounds across 4 frontend pages) (#483)
+- Issue #468 Part 1 accessibility (WCAG 2.2 AA) and 390 px phone polish across CatalogPage, AssetDetailsPage, AdminInventory tabs, AdminAuditLogPage, LiveToasts, NotificationBell, and ContactUserModal (#482)
+- GlobalExceptionHandler DEBUG logging + HttpStatus.resolve 500 fallback + common.md SSE limit 8 (#479)
 
 ### Calin Murariu
 
-_Nothing folded yet: open the notes in `docs/status-notes/`._
+- mounted ReturnFeedbackPrompt on RETURNED rows in MyReservationsPage with answered-id filtering (#494, Refs #409, #469 P2-6)
+- added Vitest unit tests for bookingRules, calendarScheduleUtils, and reservationFormatters (#495, Refs #397, #469 P2-7)
+- delegated pagination bounds validation in ReassignmentService and ReservationServiceSupport to PageRequests.validatePageBounds (#496, Refs #467)
 
 ### Stefania
 
-_Nothing folded yet: open the notes in `docs/status-notes/`._
-
 ---
+- "Contact" button for the reporter in the admin Incident queue, with Liviu's ContactUserModal (#432), and the notification bell mounted in the top bar (#411) (#489)
+- #467 PR C (items 12–20): announced photo errors and AA error red, windows locked while sending, no hover-only text, full-screen phone windows, phone layout of Incident details and Users, named filter and pagination, `PlaceholderPage` removed; axe scan of my pages at 0 violations in light, dark and phone, with 6 more fixes (named window X, darker light-badge text, lighter dark-mode links) (#478)
+- "Was it working?" after a return: `return_feedback` table, `POST /api/v1/incidents/return-feedback` + `GET .../me`, `ReturnFeedbackPrompt` component, and "Complaints per 100 h" on Equipment health (#490, Refs #409)
+- Vitest for the pure frontend helpers: `npm test`, a "Test frontend" step in `ci`, first tests for `photoProblem` and `errorMessage` (#491, Refs #397)
+- Swagger 400/404/409 codes on every user-admin endpoint, and the `enabled` search filter tested; `com.campus.user.admin` at 100% lines (#492, Refs #364, #467 P2-7, P2-8)
+- incident photo upload outside the DB transaction: `IncidentPhotoService` checks, stores, then `IncidentService.attachStoredPhoto` saves the key in a short transaction; file cleanup on every failure path (#493, Refs #364, #467 P2-6)
 
 ## On `main` until 4 Dec 2026, by module
 
