@@ -16,7 +16,7 @@ import {
   ThemeIcon,
   Tooltip,
 } from '@mantine/core'
-import { useDebouncedValue } from '@mantine/hooks'
+import { useDebouncedValue, useMediaQuery } from '@mantine/hooks'
 import {
   IconAlertTriangle,
   IconCalendarPlus,
@@ -48,6 +48,14 @@ import { statusBadgeColor } from './catalog/assetStatus.ts'
 import SlotAvailabilityBar from './catalog/SlotAvailabilityBar.tsx'
 import { toSlotWindow } from './catalog/slotHelpers.ts'
 
+// Accessible names for Mantine Pagination's icon-only arrow controls (axe button-name, WCAG 4.1.2, #468).
+const PAGINATION_LABELS = {
+  first: 'First page',
+  previous: 'Previous page',
+  next: 'Next page',
+  last: 'Last page',
+} as const
+
 function statusLabel(status: AssetStatus): string {
   switch (status) {
     case 'AVAILABLE':
@@ -65,6 +73,8 @@ export default function CatalogPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const isAdmin = user?.role === 'ADMIN'
+  // Matches ReservationsDeskPage: full-screen modals on 390 px phones so the calendar isn't cramped (#468).
+  const isPhone = useMediaQuery('(max-width: 36em)')
 
   // Quick book modal state
   const [quickBookAsset, setQuickBookAsset] = useState<Asset | null>(null)
@@ -262,7 +272,7 @@ export default function CatalogPage() {
         description="Browse lab equipment, check real-time availability, and reserve time slots for your practical sessions."
         actions={
           isAdmin ? (
-            <Button component={Link} to="/admin/inventory" variant="light" color="blue">
+            <Button component={Link} to="/admin/inventory" variant="light" color="campus">
               Manage Inventory
             </Button>
           ) : undefined
@@ -272,10 +282,11 @@ export default function CatalogPage() {
       {error ? <ErrorAlert error={error} /> : null}
       {slotError ? <ErrorAlert error={slotError} /> : null}
 
-      {/* Filter and Search Bar */}
-      <Paper withBorder p="md" radius="md">
+      {/* Filter and Search Bar — visible labels instead of placeholder-only (WCAG 1.3.1/3.3.2, #468) */}
+      <Paper withBorder p="md" radius="md" bg="var(--app-surface)">
         <SimpleGrid cols={{ base: 1, sm: 2, md: isAdmin ? 5 : 4 }} spacing="sm">
           <TextInput
+            label="Search"
             placeholder="Search name, model, serial..."
             value={search}
             onChange={(e) => {
@@ -286,6 +297,7 @@ export default function CatalogPage() {
           />
 
           <Select
+            label="Category"
             placeholder="All Categories"
             data={categoryOptions}
             value={categoryId}
@@ -298,6 +310,7 @@ export default function CatalogPage() {
           />
 
           <Select
+            label="Lab room"
             placeholder="All Labs"
             data={labRoomOptions}
             value={labRoomId}
@@ -311,6 +324,7 @@ export default function CatalogPage() {
 
           {isAdmin ? (
             <Select
+              label="Status"
               placeholder="All Statuses"
               data={statusOptions}
               value={status}
@@ -325,6 +339,7 @@ export default function CatalogPage() {
           <Button
             variant="subtle"
             color="gray"
+            style={{ alignSelf: 'end' }}
             onClick={handleResetFilters}
             leftSection={<IconX size={16} />}
             disabled={!search && !categoryId && !labRoomId && !status && !slotDay}
@@ -357,7 +372,7 @@ export default function CatalogPage() {
       ) : (
         <>
           {displayedAssets.length === 0 ? (
-            <Paper withBorder p="xl" ta="center" radius="md">
+            <Paper withBorder p="xl" ta="center" radius="md" bg="var(--app-surface)">
               <ThemeIcon size={48} radius="xl" color="gray" variant="light" mb="sm">
                 <IconSearch size={24} />
               </ThemeIcon>
@@ -396,6 +411,7 @@ export default function CatalogPage() {
                     shadow="xs"
                     radius="md"
                     p="md"
+                    bg="var(--app-surface)"
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -405,7 +421,7 @@ export default function CatalogPage() {
                   >
                     <Stack gap="xs">
                       <Group justify="space-between" align="center" wrap="wrap" gap="xs">
-                        <Badge variant="light" color="blue" size="sm" leftSection={<IconFolder size={12} />}>
+                        <Badge variant="light" color="campus" size="sm" leftSection={<IconFolder size={12} />}>
                           {asset.categoryName}
                         </Badge>
                         <Group gap={4} wrap="wrap">
@@ -414,7 +430,8 @@ export default function CatalogPage() {
                               {isFreeInSlot ? 'Free in slot' : 'Busy in slot'}
                             </Badge>
                           ) : null}
-                          <Badge color={statusBadgeColor(asset.status)} variant="filled" size="sm">
+                          {/* Bug fixed (#468): filled teal failed 4.5:1 contrast; card/table status badges use light variant. */}
+                          <Badge color={statusBadgeColor(asset.status)} variant="light" size="sm">
                             {statusLabel(asset.status)}
                           </Badge>
                         </Group>
@@ -476,7 +493,7 @@ export default function CatalogPage() {
                       <Group gap={6}>
                         <Button
                           variant="light"
-                          color="blue"
+                          color="campus"
                           size="xs"
                           leftSection={<IconCalendarPlus size={14} />}
                           onClick={() => setQuickBookAsset(asset)}
@@ -506,6 +523,7 @@ export default function CatalogPage() {
                 total={pageData.totalPages}
                 value={pageData.page + 1}
                 onChange={(val) => setPage(val - 1)}
+                getControlProps={(control) => ({ 'aria-label': PAGINATION_LABELS[control] })}
               />
             </Group>
           ) : null}
@@ -529,6 +547,7 @@ export default function CatalogPage() {
           }
           size="xl"
           centered
+          fullScreen={isPhone}
         >
           <CalendarBookingView
             asset={{

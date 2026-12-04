@@ -92,6 +92,11 @@ function formatTimestamp(iso: string): string {
   return `${day}.${month}.${year} ${time}`.trim()
 }
 
+// Bug fixed (#468): Mantine light-variant green (~2.25:1), orange (~2.35:1), and red (~3.05:1)
+// fail WCAG AA 4.5:1 on light surfaces. With theme.ts autoContrast + luminanceThreshold 0.179 (#473),
+// filled badges pick black or white text at >= 4.58:1 in both light and dark modes; campus stays light.
+const FILLED_ACTION_COLORS = new Set(['green', 'orange', 'red'])
+
 function actionBadgeColor(action: string): string {
   if (
     action.endsWith('_CREATED') ||
@@ -255,11 +260,14 @@ export default function AdminAuditLogPage() {
     },
     {
       header: 'Action',
-      render: (row) => (
-        <Badge variant="light" color={actionBadgeColor(row.action)}>
-          {row.action}
-        </Badge>
-      ),
+      render: (row) => {
+        const color = actionBadgeColor(row.action)
+        return (
+          <Badge variant={FILLED_ACTION_COLORS.has(color) ? 'filled' : 'light'} color={color}>
+            {row.action}
+          </Badge>
+        )
+      },
     },
     {
       header: 'Entity',

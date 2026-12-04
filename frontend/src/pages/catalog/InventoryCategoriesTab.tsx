@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Group, Modal, Paper, Stack, Table, Text, Textarea, TextInput, Tooltip } from '@mantine/core'
-import { useDisclosure } from '@mantine/hooks'
+import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import { IconEdit, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useState } from 'react'
 import { createCategory, deleteCategory, updateCategory, type Category } from '../../api/catalog.ts'
@@ -11,6 +11,7 @@ interface InventoryCategoriesTabProps {
 }
 
 export default function InventoryCategoriesTab({ categories, onChanged }: InventoryCategoriesTabProps) {
+  const isPhone = useMediaQuery('(max-width: 36em)')
   const [categoryModalOpened, { open: openCategoryModal, close: closeCategoryModal }] = useDisclosure(false)
   const [editingCategory, setEditingCategory] = useState<Category | null>(null)
   const [categoryFormName, setCategoryFormName] = useState('')
@@ -89,56 +90,67 @@ export default function InventoryCategoriesTab({ categories, onChanged }: Invent
           </Button>
         </Group>
 
-        <Paper withBorder radius="md">
-          <Table striped highlightOnHover verticalSpacing="sm">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th style={{ width: 60 }}>ID</Table.Th>
-                <Table.Th style={{ width: 220 }}>Name</Table.Th>
-                <Table.Th>Description</Table.Th>
-                <Table.Th style={{ width: 120 }}>Actions</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {categories.length === 0 ? (
+        {/* ScrollContainer prevents sideways page overflow on 390 px phones (WCAG 1.4.10, #468). */}
+        <Paper withBorder radius="md" bg="var(--app-surface)">
+          <Table.ScrollContainer minWidth={560}>
+            <Table striped highlightOnHover verticalSpacing="sm">
+              <Table.Thead>
                 <Table.Tr>
-                  <Table.Td colSpan={4} style={{ textAlign: 'center' }}>
-                    No categories found.
-                  </Table.Td>
+                  <Table.Th>ID</Table.Th>
+                  <Table.Th>Name</Table.Th>
+                  <Table.Th>Description</Table.Th>
+                  <Table.Th style={{ width: 120 }}>Actions</Table.Th>
                 </Table.Tr>
-              ) : (
-                categories.map((c) => (
-                  <Table.Tr key={c.id}>
-                    <Table.Td>{c.id}</Table.Td>
-                    <Table.Td fw={600}>{c.name}</Table.Td>
-                    <Table.Td c="dimmed">{c.description || '—'}</Table.Td>
-                    <Table.Td>
-                      <Group gap="xs">
-                        <Tooltip label="Edit category">
-                          <ActionIcon variant="subtle" color="blue" onClick={() => handleOpenEditCategory(c)}>
-                            <IconEdit size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                        <Tooltip label="Delete category">
-                          <ActionIcon
-                            variant="subtle"
-                            color="red"
-                            onClick={() => {
-                              setDeletingCategory(c)
-                              setDeleteModalError(null)
-                              openDeleteCatModal()
-                            }}
-                          >
-                            <IconTrash size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                      </Group>
+              </Table.Thead>
+              <Table.Tbody>
+                {categories.length === 0 ? (
+                  <Table.Tr>
+                    <Table.Td colSpan={4} style={{ textAlign: 'center' }}>
+                      No categories found.
                     </Table.Td>
                   </Table.Tr>
-                ))
-              )}
-            </Table.Tbody>
-          </Table>
+                ) : (
+                  categories.map((c) => (
+                    <Table.Tr key={c.id}>
+                      <Table.Td>{c.id}</Table.Td>
+                      <Table.Td fw={600}>{c.name}</Table.Td>
+                      <Table.Td c="dimmed">{c.description || '—'}</Table.Td>
+                      <Table.Td>
+                        <Group gap="xs" wrap="nowrap">
+                          <Tooltip label="Edit category">
+                            <ActionIcon
+                              variant="subtle"
+                              color="campus"
+                              size="lg"
+                              aria-label={`Edit category ${c.name}`}
+                              onClick={() => handleOpenEditCategory(c)}
+                            >
+                              <IconEdit size={16} />
+                            </ActionIcon>
+                          </Tooltip>
+                          <Tooltip label="Delete category">
+                            <ActionIcon
+                              variant="subtle"
+                              color="red"
+                              size="lg"
+                              aria-label={`Delete category ${c.name}`}
+                              onClick={() => {
+                                setDeletingCategory(c)
+                                setDeleteModalError(null)
+                                openDeleteCatModal()
+                              }}
+                            >
+                              <IconTrash size={16} />
+                            </ActionIcon>
+                          </Tooltip>
+                        </Group>
+                      </Table.Td>
+                    </Table.Tr>
+                  ))
+                )}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
         </Paper>
       </Stack>
 
@@ -152,6 +164,7 @@ export default function InventoryCategoriesTab({ categories, onChanged }: Invent
         withCloseButton={!categoryFormLoading}
         title={editingCategory ? 'Edit Category' : 'Add New Category'}
         centered
+        fullScreen={isPhone}
       >
         <Stack gap="sm">
           {formModalError ? <ErrorAlert error={formModalError} /> : null}

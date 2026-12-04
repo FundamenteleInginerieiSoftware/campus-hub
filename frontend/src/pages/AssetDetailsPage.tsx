@@ -3,7 +3,6 @@ import {
   Badge,
   Box,
   Button,
-  Card,
   Center,
   Divider,
   Group,
@@ -152,12 +151,12 @@ export default function AssetDetailsPage() {
 
   return (
     <Stack gap="lg">
-      <Group justify="space-between" align="center">
+      <Group justify="space-between" align="center" wrap="wrap" gap="xs">
         <Button component={Link} to="/catalog" variant="subtle" leftSection={<IconArrowLeft size={16} />}>
           Back to Catalog
         </Button>
 
-        <Group gap="xs">
+        <Group gap="xs" wrap="wrap">
           {asset.status !== 'RETIRED' && (
             <Button
               component={Link}
@@ -195,19 +194,22 @@ export default function AssetDetailsPage() {
       {error ? <ErrorAlert error={error} /> : null}
 
       {/* Asset Hero & Metadata Card */}
-      <Paper withBorder p="lg" radius="md">
+      <Paper withBorder p="lg" radius="md" bg="var(--app-surface)">
         <Stack gap="md">
           <Group justify="space-between" align="flex-start" wrap="wrap">
             <div>
               <Group gap="xs" mb={4}>
-                <Badge variant="light" color="blue" leftSection={<IconFolder size={12} />}>
+                <Badge variant="light" color="campus" leftSection={<IconFolder size={12} />}>
                   {asset.categoryName}
                 </Badge>
                 <Badge color={statusBadgeColor(asset.status)} variant="filled">
                   {statusLabel(asset.status)}
                 </Badge>
               </Group>
-              <Title order={2}>{asset.name}</Title>
+              {/* Page has no PageHeader, so the asset name is the document h1 (WCAG 1.3.1, #468). */}
+              <Title order={1} size="h2">
+                {asset.name}
+              </Title>
               <Text size="md" c="dimmed" mt={2}>
                 Model: <strong>{asset.model}</strong>
               </Text>
@@ -218,7 +220,7 @@ export default function AssetDetailsPage() {
 
           <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
             <Group gap="sm">
-              <ThemeIcon size="md" radius="md" variant="light" color="blue">
+              <ThemeIcon size="md" radius="md" variant="light" color="campus">
                 <IconHash size={18} />
               </ThemeIcon>
               <div>
@@ -273,13 +275,11 @@ export default function AssetDetailsPage() {
         </Stack>
       </Paper>
 
-      {/* Booking / Operational Status Section */}
+      {/* Booking / Operational Status Section — flattened out of outer Card so phones don't lose ~48 px to 3 nested borders (#468). */}
       {asset.status === 'AVAILABLE' ? (
-        <Card withBorder radius="md" p="lg">
-          <Title order={3} mb="xs">
-            Reserve this Equipment
-          </Title>
-          <Text size="sm" c="dimmed" mb="md">
+        <Stack gap="xs">
+          <Title order={3}>Reserve this Equipment</Title>
+          <Text size="sm" c="dimmed">
             Select a convenient weekday time slot (08:00 – 20:00, max 4 hours duration) to reserve this equipment.
           </Text>
 
@@ -295,7 +295,7 @@ export default function AssetDetailsPage() {
               labRoomId: asset.labRoomId,
             }}
           />
-        </Card>
+        </Stack>
       ) : asset.status === 'UNDER_MAINTENANCE' ? (
         <Alert
           color="yellow"

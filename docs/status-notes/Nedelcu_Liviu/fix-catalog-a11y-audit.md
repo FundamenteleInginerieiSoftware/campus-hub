@@ -1,0 +1,3 @@
+Done: Issue #468 Part 1 accessibility (WCAG 2.2 AA) and 390 px phone polish across CatalogPage, AssetDetailsPage, AdminInventory tabs, AdminAuditLogPage, LiveToasts, NotificationBell, and ContactUserModal (#PR)
+Left: #468 Part 2 remaining M2 items (P2-6 @Version on categories/lab rooms, P2-7 remove Promise.resolve lint workaround, P2-10 AWS 2-tab SSE check, P2-11 demo-script check, P2-12b parseSseChunk Vitest tests after Stefania adds Vitest)
+Waits on: Stefania's #478 (PagedTable pagination aria-labels) for 100 Lighthouse on /admin/inventory and /admin/audit-log; Stefania's Vitest setup (#467 P2-10) for parseSseChunk unit tests
