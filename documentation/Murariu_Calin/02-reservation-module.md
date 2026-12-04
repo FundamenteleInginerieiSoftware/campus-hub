@@ -141,32 +141,27 @@ boolean existsOverlap(
 
 ---
 
-### 4. Service Layer: `ReservationService.java`
+### 4. Service Layer: `ReservationService.java` & Collaborators
 
-Located in `com.campus.reservation.service`. Implements `ReservationApi`.
+Located in `com.campus.reservation.service` (`ReservationService` implements `ReservationApi`, delegating read/search/availability queries to `ReservationQueryService`, desk check-out/return to `ReservationDeskService`, and scheduled sweep transitions to `ReservationLifecycleTransitionService`).
 
 #### A. `createReservation(CreateReservationRequest req)`
-1. **Validations:** Opening hours (Mon–Fri 08:00–20:00 on same date), :00 or :30 alignment, 30m–4h duration, max 14 days in advance, not in past.
-2. **Pessimistic Row Lock:** `catalogApi.lockForBooking(req.assetId())` acquires row lock in PostgreSQL FIRST.
-3. **Operational Check:** `catalogApi.isBookable(req.assetId())` ensures status is `AVAILABLE`.
-4. **Overlap Check:** `reservationRepository.existsOverlap(...)` prevents conflicting bookings.
-5. **Quota Check:** `reservationRepository.countByUserIdAndStatusIn(...) >= 2` (students only; admins bypass).
-6. **Persistence & Audit:** Saves `Reservation` and writes entry to `AuditService`.
+1. **Validations:** Opening hours (Mon–Fri 08:00–20:00 on same date), :00 or :30 alignment, 30m–4h duration, max 14 days in advance, not in past (`ReservationSlotValidator`).
+2. **Global Lock DAG (Quota FIRST):** `reservationRepository.lockUserQuota(userId)` + `ReservationServiceSupport.requireActiveUserAfterLock` acquires the user advisory lock and re-verifies active status first for all callers (including admins).
+3. **Pessimistic Row Lock SECOND:** `catalogApi.lockForBooking(req.assetId())` acquires row lock in PostgreSQL.
+4. **Operational Check:** `catalogApi.isBookable(req.assetId())` ensures status is `AVAILABLE`.
+5. **Overlap Check:** `reservationRepository.existsOverlap(...)` and `reservationHoldRepository.existsActiveOverlap(...)` prevent conflicting bookings/holds.
+6. **Quota Check:** `reservationRepository.countBookingSessionsByUserIdAndStatusIn(...) >= 2` (students only; admins bypass; bundles count as 1 session).
+7. **Persistence & Audit:** Confirms overlapping own holds (`FOR UPDATE ORDER BY id ASC`), saves `Reservation`, and writes entry to `AuditService`.
 
-#### B. `getMyReservations(ReservationStatus status, int page, int size)`
-Returns `PageResponse<ReservationResponse>` for `currentUser.id()`. Both `getMyReservations` and `getAdminReservations` (as well as `ReassignmentService.getLogs`) validate `page >= 0`, `1 <= size <= 100`, and `(long) page * size <= Integer.MAX_VALUE` (throwing `400 INVALID_PARAMETER`, #150) so huge page numbers never overflow Hibernate's `int` first-result offset into a 500 error.
+#### B. `ReservationQueryService`: `getMyReservations`, `getAdminReservations`, `getById`, `findCurrentCheckout`
+Read paths live in `ReservationQueryService` (called by `ReservationController`, `AdminReservationController`, and `ReservationService`'s `ReservationApi` delegates). Both `getMyReservations` and `getAdminReservations` (as well as `ReassignmentService.getLogs`) validate `page >= 0`, `1 <= size <= 100`, and `(long) page * size <= Integer.MAX_VALUE` (throwing `400 INVALID_PARAMETER`, #150) so huge page numbers never overflow Hibernate's `int` first-result offset into a 500 error. `getById(Long id)` throws `404 NotFoundException("RESERVATION_NOT_FOUND", ...)` for non-owned bookings (IDOR defense), and `findCurrentCheckout(Long assetId)` returns an active `CHECKED_OUT` or `OVERDUE` booking.
 
-#### C. `getById(Long id)`
-Returns `ReservationResponse` or throws `404 NotFoundException("RESERVATION_NOT_FOUND", ...)` if not owned and not admin.
+#### C. `cancelReservation(Long id)`
+Validates ownership/admin via `ReservationServiceSupport.loadOwnedOrAdminForUpdate`, checks start time (`!now.isBefore(r.getStartTime())`), calls `r.cancel(now, "Cancelled by user")`, cancels pending transfers, publishes `SlotFreedEvent`, and writes audit record.
 
-#### D. `cancelReservation(Long id)`
-Validates ownership/admin and start time (`!now.isBefore(r.getStartTime())`), calls `r.cancel(now, "Cancelled by user")`, and writes audit record.
-
-#### E. `moveToAsset(Long reservationId, Long expectedSourceAssetId, Long newAssetId, String reason)`
+#### D. `moveToAsset(Long reservationId, Long expectedSourceAssetId, Long newAssetId, String reason)`
 Annotated with `@Transactional(noRollbackFor = SubstituteNoLongerFreeException.class)` so that candidate collisions in the auto-reassignment engine do not roll back caller transactions; checks `expectedSourceAssetId` under row lock (`FOR UPDATE`) so concurrent handlers never move a booking twice.
-
-#### F. `findCurrentCheckout(Long assetId)`
-Finds active checkout matching `CHECKED_OUT` or `OVERDUE`.
 
 ---
 
@@ -183,7 +178,7 @@ Base path: `/api/v1/reservations`.
 
 DTO Records:
 - `CreateReservationRequest(Long assetId, LocalDateTime startTime, LocalDateTime endTime)`
-- `ReservationResponse(...)`: Clean response record exposing all DTO fields without exposing entity models.
+- `ReservationResponse(id, userId, assetId, originalAssetId, startTime, endTime, status, createdAt, checkedOutAt, returnedAt, cancelledAt, cancelReason, bundleId)`: Clean response record exposing all DTO fields without exposing entity models.
 
 ---
 

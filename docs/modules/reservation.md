@@ -41,10 +41,13 @@ public interface ReservationApi {
 [ HTTP Request ]
        │
        ▼
-ReservationController (@RestController)
+ReservationController / AdminReservationController (@RestController)
        │  (DTO Request)
        ▼
-ReservationService (@Service, implements ReservationApi)
+ReservationService (bookings, bundles, cancel, extend, ReservationApi writes)
+  ├── Delegates reads/search/availability/usage -> ReservationQueryService
+  ├── Desk check-out / return -> ReservationDeskService
+  └── Scheduled sweep state transitions -> ReservationLifecycleTransitionService
   ├── 1. Temporal Validations (Clock, opening hours, duration, slot alignment)
   ├── 2. ReservationRepository.lockUserQuota + UserApi.findActiveRole (pg_advisory_xact_lock(1, userId) FIRST for all callers incl. admins)
   ├── 3. CatalogApi.lockForBooking (Pessimistic row lock on asset SECOND)
@@ -62,11 +65,11 @@ PostgreSQL Table: `reservations`
 
 ## 4. Concurrency & Race-Condition Prevention
 
-All transactional write paths follow one strict **global lock DAG** (`Quota -> Reservation -> Asset -> Transfer -> Hold`, #362) so concurrent bookings, extensions, hold confirmations, transfers, and user-disable cancellations can never form an AB-BA or 3-way deadlock cycle:
-1. **Per-User Quota Lock FIRST:** `ReservationRepository.lockUserQuota(userId)` (`pg_advisory_xact_lock(1, userId)`) + `UserApi.findActiveRole(userId)` runs first for all callers (including admins) in `createReservation`, `executeBundleBooking`, `extendReservation`, `createHold`, `confirmHold`, and `acceptTransfer`. When an admin confirms another student's hold, both user quotas are locked in ascending `userId` order.
+All transactional write paths follow one strict **global lock DAG** (`Quota -> Reservation -> Asset -> Transfer -> Waitlist -> Hold`, #362, #370) so concurrent bookings, extensions, hold confirmations, waitlist promotions, transfers, and user-disable cancellations can never form an AB-BA or 3-way deadlock cycle:
+1. **Per-User Quota Lock FIRST:** `ReservationRepository.lockUserQuota(userId)` (`pg_advisory_xact_lock(1, userId)`) + `UserApi.findActiveRole(userId)` runs first for all callers (including admins) in `createReservation`, `executeBundleBooking`, `extendReservation`, `createHold`, `confirmHold`, `acceptTransfer`, `joinWaitlist`, and waitlist promotions. When an admin confirms another student's hold, both user quotas are locked in ascending `userId` order.
 2. **Reservation Row Lock SECOND:** `findByIdForUpdate` / `findByBundleIdForUpdate` (`ORDER BY id ASC`) / `findUpcomingConfirmedByUserForUpdate` (`ORDER BY id ASC`).
 3. **Asset Row Lock THIRD:** `catalogApi.lockForBooking(assetId)` (`SELECT ... FOR UPDATE` on `assets`, sorted ascending for bundles) serializes simultaneous requests for the same asset so the second transaction sees the first one's commit and returns `409 RESERVATION_CONFLICT`.
-4. **Transfer / Hold Row Locks LAST:** `ReservationTransferRepository.findByIdForUpdate`, `ReservationHoldRepository.findByIdForUpdate`, and `findActiveOverlappingForUserAndAssetsForUpdate` (`ORDER BY id ASC`).
+4. **Transfer / Waitlist / Hold Row Locks LAST:** `ReservationTransferRepository.findByIdForUpdate`, `WaitlistEntryRepository.findByAssetIdAndStatusForUpdate`, `ReservationHoldRepository.findByIdForUpdate`, and `findActiveOverlappingForUserAndAssetsForUpdate` (`ORDER BY id ASC`).
 5. **Optimistic Locking:** The `@Version` column on `Reservation`, `ReservationHold`, and `ReservationTransfer` acts as an additional safety net.
 
 ---
@@ -179,20 +182,20 @@ Students can queue for occupied slots (`waitlist_entries` table, partial unique 
 ## 14. Pre-Pickup & Pre-Return Reminders (`#406`)
 
 - **`ReservationLifecycleService.sendUpcomingReminders()`:** `@Scheduled` job (default 60s delay) that finds `CONFIRMED` bookings starting within `(now, now + 30 min]` (`pickup_reminded_at IS NULL`) and `CHECKED_OUT` bookings ending within `(now, now + 15 min]` (`return_reminded_at IS NULL`), using PostgreSQL partial indexes (`idx_reservations_pickup_reminders`, `idx_reservations_return_reminders`).
-- **Idempotency & Concurrency:** Each candidate is locked (`findByIdForUpdate`) and stamped via `ReservationService.markPickupReminded` / `markReturnReminded` in its own transaction before `NotificationService.notifyUser` runs after commit, guaranteeing each booking is reminded at most once per type even across concurrent cancellations, transfers, or sweeps.
+- **Idempotency & Concurrency:** Each candidate is locked (`findByIdForUpdate`) and stamped via `ReservationLifecycleTransitionService.markPickupReminded` / `markReturnReminded` in its own transaction before `NotificationService.notifyUser` runs after commit, guaranteeing each booking is reminded at most once per type even across concurrent cancellations, transfers, or sweeps.
 
 ---
 
 ## 15. Student "My Usage" Summary (`#410`)
 
 - **`GET /api/v1/reservations/me/summary` (`ReservationSummaryResponse`):** Extends the existing overview counts (`activeCount`, `completedCount`, `reassignedCount`) with `bookingsThisMonth`, `usedMinutes`, `noShowCount`, `topAssetId`, `topAssetName`, and `topAssetCount`.
-- **Bundle Counting Distinction:** `activeCount` counts active multi-asset bundles once (`countBookingSessionsByUserIdAndStatusIn`), whereas `bookingsThisMonth` counts each individual non-cancelled reservation line item in the current campus calendar month (`countMonthlyBookingsByUserId`). `usedMinutes` sums checked-out session durations computed in Java via `Duration.between(...)` rather than database-specific interval SQL.
+- **Bundle Counting Distinction:** `activeCount` counts active multi-asset bundles once (`countBookingSessionsByUserIdAndStatusIn` using `ReservationStatus.ACTIVE_STATUSES`), whereas `bookingsThisMonth` counts each individual non-cancelled reservation line item in the current campus calendar month (`countMonthlyBookingsByUserId`). `usedMinutes` sums checked-out session durations directly in PostgreSQL via `ReservationRepository.sumUsedMinutesByUserId(userId, now)` (matching `Duration.between(...).toMinutes()` with a `>= 0` guard).
 
 ---
 
-## 16. Defense Walkthrough: `ReservationService`, `WaitlistService` & Preventive Cascade (`#401`)
+## 16. Defense Walkthrough: Reservation Services, `WaitlistService` & Preventive Cascade (`#401`)
 
-- **Full walkthrough:** [`documentation/Murariu_Calin/76-reservation-and-waitlist-defense-walkthrough.md`](../../documentation/Murariu_Calin/76-reservation-and-waitlist-defense-walkthrough.md).
+- **Full walkthrough:** [`documentation/Murariu_Calin/76-reservation-and-waitlist-defense-walkthrough.md`](../../documentation/Murariu_Calin/76-reservation-and-waitlist-defense-walkthrough.md) (covers `ReservationService`, `ReservationQueryService`, `ReservationDeskService`, `ReservationLifecycleTransitionService`, `WaitlistService`, and preventive cascade).
 - **Waitlist peek-then-lock (`RETRY_FOR_EARLIER_HEAD`):** `WaitlistService.processPromotionsForAsset` runs a lock-free `peekNextCandidate` read transaction to learn `expectedUserId`, then opens a write transaction locking `Quota(expectedUserId) -> Asset -> Waitlist -> Hold`. If an earlier FIFO waiter's slot frees between peek and lock, `processNextPromotionStep` returns `RETRY_FOR_EARLIER_HEAD` (up to `MAX_HEAD_CHANGE_RETRIES = 10`) to release locks and re-peek rather than inverting `Quota -> Asset`.
 - **Preventive cascade vs `reassignment_log`:** Preventive cascade moves triggered by `ReservationLifecycleService` for `OVERDUE` assets never write to `reassignment_log` because `reservation` must not depend on `reassignment` (acyclic module boundaries). Instead, they update `reservations.original_asset_id`, record an `AuditService` entry (`REASSIGN_RESERVATION`), and notify the student with both asset names and the slot.
 

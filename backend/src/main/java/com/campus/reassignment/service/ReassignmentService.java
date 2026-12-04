@@ -20,6 +20,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiFunction;
 import lombok.RequiredArgsConstructor;
@@ -58,7 +59,7 @@ public class ReassignmentService {
     /**
      * Handles an {@link AssetDamagedEvent} by iterating over affected upcoming reservations.
      *
-     * <p>Bug fixed: each reservation state transition now runs in its own isolated {@code REQUIRES_NEW}
+     * <p>Bug fixed (#112): each reservation state transition now runs in its own isolated {@code REQUIRES_NEW}
      * transaction via {@link ReassignmentBookingProcessor}. An optimistic-lock conflict or concurrent
      * cancellation on one booking skips that item without rolling back other moved bookings or previously
      * persisted log entries, and notifications are only dispatched after successful transaction commit.
@@ -163,10 +164,18 @@ public class ReassignmentService {
         return strategyName != null && !strategyName.isBlank() ? strategyName + " substitute" : "automatic substitute";
     }
 
-    // Bug fixed (#123): whole seconds, like the contract format (2026-11-03T14:00:00), so timestamps
-    // in logs and responses do not drift with subsecond differences.
-    private LocalDateTime now() {
+    // Bug fixed (#123): truncate to whole seconds to match PostgreSQL timestamps and the API contract format.
+    static LocalDateTime truncatedNow(Clock clock) {
         return LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+    }
+
+    static Comparator<AssetSummary> sameRoomFirst(Long preferredLabRoomId) {
+        return Comparator.comparing((AssetSummary a) -> !Objects.equals(a.labRoomId(), preferredLabRoomId))
+                .thenComparing(AssetSummary::id);
+    }
+
+    private LocalDateTime now() {
+        return truncatedNow(clock);
     }
 
     private void sendNotificationSafely(Long userId, String subject, String body) {
@@ -189,7 +198,7 @@ public class ReassignmentService {
         if (size < 1 || size > 100) {
             throw new InvalidParameterException("Page size must be between 1 and 100");
         }
-        // Bug fixed (#150): prevents integer overflow when Hibernate casts pageable.getOffset() to int.
+        // Bug fixed (#150): reject large offsets before Hibernate casts pageable.getOffset() to int and overflows.
         if ((long) page * size > Integer.MAX_VALUE) {
             throw new InvalidParameterException("Page offset exceeds maximum supported value");
         }

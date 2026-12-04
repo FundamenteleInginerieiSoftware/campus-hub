@@ -21,9 +21,8 @@ public interface ReservationHoldRepository extends JpaRepository<ReservationHold
         Long getUserId();
     }
 
-    // Scalar lookup (does not load ReservationHold into L1 cache) so confirmHold can acquire locks in
-    // the global DAG order Quota -> Reservation -> Asset -> Transfer -> Waitlist -> Hold (here Quota -> Asset -> Hold),
-    // eliminating the Hold <-> Asset deadlock (#362 §1.2, #349).
+    // Scalar lookup (does not load ReservationHold into L1 cache) so confirmHold can lock in global DAG order
+    // (see ReservationServiceSupport), eliminating the Hold <-> Asset deadlock (#362 §1.2, #349).
     @Query("SELECT h.assetId AS assetId, h.userId AS userId FROM ReservationHold h WHERE h.id = :id")
     Optional<HoldLockTarget> findLockTargetById(@Param("id") Long id);
 
@@ -33,9 +32,8 @@ public interface ReservationHoldRepository extends JpaRepository<ReservationHold
 
     List<ReservationHold> findByUserIdAndStatusAndExpiresAtAfter(Long userId, HoldStatus status, LocalDateTime now);
 
-    // Locks active own holds overlapping [startTime, endTime] in ascending id order (last in the global DAG)
-    // so concurrent releaseHold waits instead of tripping @Version, and partial-overlap holds are also
-    // confirmed when direct-booking or waitlist-promoting a wider slot (#349, #362).
+    // Locks active own holds overlapping [startTime, endTime] in ascending id order (last in global DAG)
+    // so concurrent releases wait instead of tripping @Version and partial-overlap holds confirm cleanly (#349, #362).
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         SELECT h FROM ReservationHold h
@@ -58,6 +56,8 @@ public interface ReservationHoldRepository extends JpaRepository<ReservationHold
 
     long countByUserIdAndStatusAndExpiresAtAfter(Long userId, HoldStatus status, LocalDateTime now);
 
+    // Typed Long parameters (:excludeHoldId / :excludeUserId) keep NULL checks safe on PostgreSQL here
+    // without needing dynamic Specifications.
     @Query("""
         SELECT COUNT(h) > 0 FROM ReservationHold h
         WHERE h.assetId = :assetId
@@ -76,6 +76,7 @@ public interface ReservationHoldRepository extends JpaRepository<ReservationHold
             @Param("excludeHoldId") Long excludeHoldId,
             @Param("excludeUserId") Long excludeUserId);
 
+    // Keep: typed Long :excludeUserId null check is safe on PostgreSQL (Hibernate binds BIGINT).
     @Query("""
         SELECT DISTINCT h.assetId FROM ReservationHold h
         WHERE h.status = 'ACTIVE'
@@ -90,6 +91,7 @@ public interface ReservationHoldRepository extends JpaRepository<ReservationHold
             @Param("now") LocalDateTime now,
             @Param("excludeUserId") Long excludeUserId);
 
+    // Keep: typed Long :excludeUserId null check is safe on PostgreSQL (Hibernate binds BIGINT).
     @Query("""
         SELECT DISTINCT h.assetId FROM ReservationHold h
         WHERE h.status = 'ACTIVE'
@@ -106,8 +108,7 @@ public interface ReservationHoldRepository extends JpaRepository<ReservationHold
     """)
     int expireOldHolds(@Param("now") LocalDateTime now);
 
-    // Cooldown check (#240 point 4): verifies if the student has recently acquired a hold that overlaps
-    // with the requested window on this asset, preventing script loops that vary start/end slightly.
+    // Cooldown check (#240 point 4): verifies if the student recently held an overlapping window on this asset.
     @Query("""
         SELECT COUNT(h) > 0 FROM ReservationHold h
         WHERE h.userId = :userId

@@ -43,7 +43,6 @@ classDiagram
         <<interface>>
         +name() String
         +findCandidates(ReservationSummary reservation, AssetSummary damaged) List~AssetSummary~
-        +findSubstitute(ReservationSummary reservation, AssetSummary damaged) Optional~AssetSummary~
     }
 
     class SameModelStrategy {
@@ -51,7 +50,6 @@ classDiagram
         -ReservationApi reservationApi
         +name() String
         +findCandidates(...) List~AssetSummary~
-        +findSubstitute(...) Optional~AssetSummary~
     }
 
     class SameCategoryStrategy {
@@ -110,13 +108,6 @@ public interface SubstituteStrategy {
      * Finds operational, free candidates ranked according to the strategy's heuristics.
      */
     List<AssetSummary> findCandidates(ReservationSummary reservation, AssetSummary damaged);
-
-    /**
-     * Default helper returning the top-ranked candidate.
-     */
-    default Optional<AssetSummary> findSubstitute(ReservationSummary reservation, AssetSummary damaged) {
-        return findCandidates(reservation, damaged).stream().findFirst();
-    }
 }
 ```
 
@@ -137,19 +128,12 @@ class SameModelStrategy implements SubstituteStrategy {
     }
 
     @Override
-    public Optional<AssetSummary> findSubstitute(ReservationSummary reservation, AssetSummary damaged) {
-        return findCandidates(reservation, damaged).stream().findFirst();
-    }
-
-    @Override
     public List<AssetSummary> findCandidates(ReservationSummary reservation, AssetSummary damaged) {
         List<AssetSummary> candidates = catalogApi.findAvailableByModel(damaged.model(), damaged.id());
 
         return candidates.stream()
                 .filter(candidate -> candidate.status() == AssetStatus.AVAILABLE)
-                .sorted(Comparator.comparing((AssetSummary a) -> Objects.equals(a.labRoomId(), damaged.labRoomId()))
-                        .reversed()
-                        .thenComparing(AssetSummary::id))
+                .sorted(ReassignmentService.sameRoomFirst(damaged.labRoomId()))
                 .filter(candidate -> reservationApi.isAssetFree(
                         candidate.id(), reservation.start(), reservation.end(), reservation.id()))
                 .toList();
@@ -162,7 +146,7 @@ class SameModelStrategy implements SubstituteStrategy {
   2. `candidate.status() == AssetStatus.AVAILABLE`
   3. `reservationApi.isAssetFree(candidate.id(), reservation.start(), reservation.end(), reservation.id()) == true`
 - **Locality Preference & Deterministic Tie-Breaking:**
-  - Candidates located in the **same laboratory room** (`labRoomId == damaged.labRoomId()`) are ranked first so students do not have to move to another room.
+  - Candidates located in the **same laboratory room** (`labRoomId == damaged.labRoomId()`) are ranked first via `ReassignmentService.sameRoomFirst(...)` so students do not have to move to another room.
   - Secondary sort by `candidate.id ASC` ensures deterministic behavior across repeated executions.
 
 ### Concrete Strategy 2: `SameCategoryStrategy` (`@Order(2)`)
@@ -182,19 +166,12 @@ class SameCategoryStrategy implements SubstituteStrategy {
     }
 
     @Override
-    public Optional<AssetSummary> findSubstitute(ReservationSummary reservation, AssetSummary damaged) {
-        return findCandidates(reservation, damaged).stream().findFirst();
-    }
-
-    @Override
     public List<AssetSummary> findCandidates(ReservationSummary reservation, AssetSummary damaged) {
         List<AssetSummary> candidates = catalogApi.findAvailableByCategory(damaged.categoryId(), damaged.id());
 
         return candidates.stream()
                 .filter(candidate -> candidate.status() == AssetStatus.AVAILABLE)
-                .sorted(Comparator.comparing((AssetSummary a) -> Objects.equals(a.labRoomId(), damaged.labRoomId()))
-                        .reversed()
-                        .thenComparing(AssetSummary::id))
+                .sorted(ReassignmentService.sameRoomFirst(damaged.labRoomId()))
                 .filter(candidate -> reservationApi.isAssetFree(
                         candidate.id(), reservation.start(), reservation.end(), reservation.id()))
                 .toList();
@@ -296,25 +273,26 @@ sequenceDiagram
 If all candidates from `SameModelStrategy` fail (or throw `SubstituteNoLongerFreeException`), the engine moves to `SameCategoryStrategy`. Since candidates of the same model also belong to the same category, `ReassignmentBookingProcessor` keeps a `Set<Long> attemptedCandidateIds = new HashSet<>()` and skips candidates that were already attempted, avoiding redundant database locks and duplicate attempts.
 
 ### Isolated Transaction Execution & Fallback:
-Inside `ReassignmentBookingProcessor.processSingleBooking`:
+`ReassignmentBookingProcessor.processSingleBooking` iterates strategies, calls `tryMoveWithRetry(...)` (which delegates atomic moves to `tryMove(...)` inside `requiresNewTx`), and falls back to `forceCancel(...)`:
 ```java
 // Fallback when no strategy finds a free substitute:
 return inRequiresNewTransaction(() -> {
-    boolean cancelled = reservationApi.forceCancel(
-            booking.id(), sourceAssetId, "Equipment failure, incident #" + event.incidentId());
+    Optional<Long> cancelledOwnerId = reservationApi.forceCancel(booking.id(), sourceAssetId, cancelReason);
 
-    if (cancelled) {
+    if (cancelledOwnerId.isPresent()) {
         ReassignmentLog logEntry = new ReassignmentLog(
-                event.incidentId(),
+                incidentId,
+                trigger,
                 booking.id(),
-                event.assetId(),
+                sourceAssetId,
                 null,
                 ReassignmentOutcome.FORCE_CANCELLED,
                 null,
-                LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS));
+                ReassignmentService.truncatedNow(clock));
         reassignmentLogRepository.save(logEntry);
 
-        return Optional.of(new ReassignmentExecutionResult(ReassignmentOutcome.FORCE_CANCELLED, null));
+        return Optional.of(new ReassignmentExecutionResult(
+                ReassignmentOutcome.FORCE_CANCELLED, null, cancelledOwnerId.get(), null));
     }
 
     return Optional.empty();

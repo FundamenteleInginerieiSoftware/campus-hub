@@ -13,7 +13,6 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Optional;
@@ -66,9 +65,9 @@ public class CalendarTokenService {
         // Store SHA-256 rather than BCrypt: a 256-bit random token cannot be brute-forced, and a
         // deterministic hash lets public feed requests resolve the user in one indexed DB lookup.
         String tokenHash = hash(token);
-        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
 
-        // Atomic upsert prevents SQLState 23505 on concurrent double-clicks (#362 §3).
+        // Atomic upsert avoids SQLState 23505 on concurrent double-clicks (#362 §3).
         calendarFeedRepository.upsertToken(userId, tokenHash, now);
 
         auditService.record(userId, "CALENDAR_FEED_CREATED", "USER", userId, "Created private calendar feed link");

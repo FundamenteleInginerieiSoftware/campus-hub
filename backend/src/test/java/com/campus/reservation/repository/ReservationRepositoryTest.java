@@ -934,4 +934,51 @@ class ReservationRepositoryTest {
                         "top asset count must be 2 (excluding cancelledNov); see ReservationRepository.findMostBookedAssetsByUserId")
                 .isEqualTo(2L);
     }
+
+    @Test
+    @DisplayName(
+            "sumUsedMinutesByUserId sums returned and live checked-out durations excluding unclaimed, sub-minute, and foreign bookings")
+    void sumUsedMinutesByUserId_sumsCompletedAndActiveSessions() {
+        jdbcTemplate.update("""
+            INSERT INTO users (id, email, password_hash, full_name, role, enabled, created_at)
+            VALUES (200, 'student200@campus.test', '{bcrypt}hash', 'Student 200', 'STUDENT', true, NOW())
+            ON CONFLICT (id) DO NOTHING
+            """);
+
+        LocalDateTime now = LocalDateTime.now(TEST_CLOCK).truncatedTo(ChronoUnit.SECONDS); // 2026-11-02T10:00:00
+
+        // 1. Returned session: checked out 08:00, returned 09:30 -> 90 minutes
+        Reservation returnedSession = new Reservation(USER_ID, ASSET_ID, now.minusHours(2), now, now.minusDays(1));
+        returnedSession.checkOut(now.minusHours(2));
+        returnedSession.returnItem(now.minusMinutes(30));
+        reservationRepository.saveAndFlush(returnedSession);
+
+        // 2. Active checkout: checked out at 09:15 (45 minutes before now 10:00) -> 45 minutes
+        Reservation activeCheckout =
+                new Reservation(USER_ID, ASSET_ID, now.minusMinutes(45), now.plusHours(1), now.minusDays(1));
+        activeCheckout.checkOut(now.minusMinutes(45));
+        reservationRepository.saveAndFlush(activeCheckout);
+
+        // 3. Sub-minute session (45s) -> floors down to 0 minutes in PostgreSQL
+        Reservation subMinuteSession =
+                new Reservation(USER_ID, ASSET_ID, now.minusHours(4), now.minusHours(3), now.minusDays(1));
+        subMinuteSession.checkOut(now.minusHours(4));
+        subMinuteSession.returnItem(now.minusHours(4).plusSeconds(45));
+        reservationRepository.saveAndFlush(subMinuteSession);
+
+        // 4. Second user's completed 60-minute session -> must be excluded by user_id filter
+        Reservation otherUserSession =
+                new Reservation(200L, ASSET_ID, now.minusHours(3), now.minusHours(2), now.minusDays(1));
+        otherUserSession.checkOut(now.minusHours(3));
+        otherUserSession.returnItem(now.minusHours(2));
+        reservationRepository.saveAndFlush(otherUserSession);
+
+        // base in setUp was never checked out -> contributes 0 minutes
+        long usedMinutes = reservationRepository.sumUsedMinutesByUserId(USER_ID, now);
+
+        assertThat(usedMinutes)
+                .as(
+                        "usedMinutes must sum returned (90m) + live (45m), floor <1m (0m), and exclude other users' bookings; see ReservationRepository.sumUsedMinutesByUserId")
+                .isEqualTo(135L);
+    }
 }

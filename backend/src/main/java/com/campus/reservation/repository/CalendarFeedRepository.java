@@ -19,8 +19,8 @@ public interface CalendarFeedRepository extends JpaRepository<CalendarFeed, Long
 
     void deleteByUserId(Long userId);
 
-    // Bug fixed (#362 §3): atomic PostgreSQL upsert avoids SQLState 23505 (500) when a user double-clicks
-    // "Generate link" and two concurrent transactions both observe findByUserId() == empty.
+    // Bug fixed (#362): atomic PostgreSQL upsert avoids SQLState 23505 (500) when a user double-clicks
+    // "Generate link" and concurrent transactions both see no row yet.
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
                 INSERT INTO calendar_feeds (user_id, token_hash, created_at)

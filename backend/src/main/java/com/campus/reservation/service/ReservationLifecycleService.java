@@ -12,14 +12,12 @@ import com.campus.reservation.web.LifecycleSweepSummary;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -41,7 +39,6 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class ReservationLifecycleService {
 
-    private static final int NO_SHOW_GRACE_MINUTES = 30;
     private static final int PREVENTIVE_CASCADE_HORIZON_MINUTES = 60;
     static final int PICKUP_REMINDER_HORIZON_MINUTES = 30;
     static final int RETURN_REMINDER_HORIZON_MINUTES = 15;
@@ -51,6 +48,8 @@ public class ReservationLifecycleService {
 
     private final ReservationRepository reservationRepository;
     private final ReservationService reservationService;
+    private final ReservationQueryService reservationQueryService;
+    private final ReservationLifecycleTransitionService transitionService;
     private final HoldService holdService;
     private final WaitlistService waitlistService;
     private final CatalogApi catalogApi;
@@ -138,15 +137,15 @@ public class ReservationLifecycleService {
         Set<Long> assetIds = new HashSet<>();
         duePickup.forEach(r -> assetIds.add(r.getAssetId()));
         dueReturn.forEach(r -> assetIds.add(r.getAssetId()));
-        Map<Long, AssetSummary> assetsById = loadAssetSummariesSafely(assetIds);
+        Map<Long, AssetSummary> assetsById = new HashMap<>(loadAssetSummariesSafely(assetIds));
 
         int sentCount = 0;
         for (Reservation r : duePickup) {
             try {
-                Optional<ReservationService.ReminderTarget> targetOpt =
-                        reservationService.markPickupReminded(r.getId(), PICKUP_REMINDER_HORIZON_MINUTES);
+                Optional<ReservationLifecycleTransitionService.ReminderTarget> targetOpt =
+                        transitionService.markPickupReminded(r.getId(), PICKUP_REMINDER_HORIZON_MINUTES);
                 if (targetOpt.isPresent()) {
-                    ReservationService.ReminderTarget target = targetOpt.get();
+                    ReservationLifecycleTransitionService.ReminderTarget target = targetOpt.get();
                     sentCount++;
                     String assetName = resolveAssetName(assetsById, target.assetId());
                     notifySafely(
@@ -167,10 +166,10 @@ public class ReservationLifecycleService {
 
         for (Reservation r : dueReturn) {
             try {
-                Optional<ReservationService.ReminderTarget> targetOpt =
-                        reservationService.markReturnReminded(r.getId(), RETURN_REMINDER_HORIZON_MINUTES);
+                Optional<ReservationLifecycleTransitionService.ReminderTarget> targetOpt =
+                        transitionService.markReturnReminded(r.getId(), RETURN_REMINDER_HORIZON_MINUTES);
                 if (targetOpt.isPresent()) {
-                    ReservationService.ReminderTarget target = targetOpt.get();
+                    ReservationLifecycleTransitionService.ReminderTarget target = targetOpt.get();
                     sentCount++;
                     String assetName = resolveAssetName(assetsById, target.assetId());
                     notifySafely(
@@ -194,24 +193,36 @@ public class ReservationLifecycleService {
     private Map<Long, AssetSummary> loadAssetSummariesSafely(Set<Long> assetIds) {
         try {
             Map<Long, AssetSummary> result = catalogApi.findAssetsByIds(assetIds);
-            return result != null ? result : Map.of();
+            // Copy into a mutable map so resolveAssetName can cache fallback lookups across reminders.
+            return result != null ? new HashMap<>(result) : new HashMap<>();
         } catch (RuntimeException e) {
             log.warn("Failed to batch-load asset summaries for reminders: {}", e.getMessage());
-            return Map.of();
+            return new HashMap<>();
         }
     }
 
-    private static String resolveAssetName(Map<Long, AssetSummary> assetsById, Long assetId) {
+    private String resolveAssetName(Map<Long, AssetSummary> assetsById, Long assetId) {
         AssetSummary asset = assetsById.get(assetId);
+        if (asset == null) {
+            // Re-fetch once if a concurrent reassignment moved this reservation after the initial query.
+            try {
+                asset = catalogApi.getAsset(assetId);
+                if (asset != null) {
+                    assetsById.put(assetId, asset);
+                }
+            } catch (RuntimeException e) {
+                log.warn("Failed to fallback-load asset #{} for reminder: {}", assetId, e.getMessage());
+            }
+        }
         return asset != null ? asset.name() : "Asset #" + assetId;
     }
 
     private LocalDateTime now() {
-        return LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        return ReservationServiceSupport.truncatedNow(clock);
     }
 
     private int processNoShows(LocalDateTime now) {
-        LocalDateTime cutoff = now.minusMinutes(NO_SHOW_GRACE_MINUTES);
+        LocalDateTime cutoff = now.minusMinutes(ReservationSlotValidator.CHECKOUT_GRACE_MINUTES);
         List<Reservation> unclaimed = reservationRepository.findConfirmedBeforeCutoff(cutoff);
         int releasedCount = 0;
 
@@ -220,7 +231,7 @@ public class ReservationLifecycleService {
                 // Safety net: use the userId returned under the FOR UPDATE row lock rather than the unlocked
                 // list read (in practice acceptTransfer rejects once startTime has passed, while no-show runs +30m
                 // later).
-                Optional<Long> markedUserId = reservationService.markNoShow(r.getId());
+                Optional<Long> markedUserId = transitionService.markNoShow(r.getId());
                 if (markedUserId.isPresent()) {
                     releasedCount++;
                     notifySafely(
@@ -247,7 +258,7 @@ public class ReservationLifecycleService {
         for (Reservation overdue : expiredCheckouts) {
             boolean marked;
             try {
-                marked = reservationService.markOverdue(overdue.getId());
+                marked = transitionService.markOverdue(overdue.getId());
             } catch (RuntimeException e) {
                 log.warn(
                         "Skipping overdue transition for reservation #{} due to concurrent update: {}",
@@ -295,17 +306,13 @@ public class ReservationLifecycleService {
                     continue;
                 }
 
-                // Bug fixed (#155): fetch the overdue asset and its ordered same-model substitutes once per
-                // overdueAssetId instead of inside the inner loop, and prioritize substitutes in the same lab room
-                // (then lowest ID) while strictly filtering for AVAILABLE status.
+                // Bug fixed (#155): load the overdue asset and ordered same-model substitutes once per asset instead of
+                // inside the inner loop, keeping same-lab substitutes first and filtering for AVAILABLE status.
                 AssetSummary currentAsset = catalogApi.getAsset(overdueAssetId);
                 List<AssetSummary> orderedSubstitutes =
                         catalogApi.findAvailableByModel(currentAsset.model(), overdueAssetId).stream()
                                 .filter(sub -> sub.status() == AssetStatus.AVAILABLE)
-                                .sorted(Comparator.comparing((AssetSummary a) ->
-                                                Objects.equals(a.labRoomId(), currentAsset.labRoomId()))
-                                        .reversed()
-                                        .thenComparing(AssetSummary::id))
+                                .sorted(ReservationServiceSupport.sameRoomFirst(currentAsset.labRoomId()))
                                 .toList();
 
                 for (Reservation threatened : threatenedBookings) {
@@ -314,7 +321,7 @@ public class ReservationLifecycleService {
                     }
                 }
             } catch (RuntimeException e) {
-                // Bug fixed (#267): one failing asset no longer stops the cascade for the others.
+                // Bug fixed (#267): keep per-asset cascade isolated so one failing asset does not abort the rest.
                 log.warn("Preventive cascade failed for overdue asset #{}", overdueAssetId, e);
             }
         }
@@ -328,13 +335,13 @@ public class ReservationLifecycleService {
                 + threatened.getStartTime().format(REMINDER_TIME_FORMATTER) + "–"
                 + threatened.getEndTime().format(REMINDER_TIME_FORMATTER);
         for (AssetSummary sub : orderedSubstitutes) {
-            if (!reservationService.isAssetFree(
+            if (!reservationQueryService.isAssetFree(
                     sub.id(), threatened.getStartTime(), threatened.getEndTime(), threatened.getId())) {
                 continue;
             }
             try {
-                // Notify the owner read under FOR UPDATE inside moveToAsset rather than the stale unlocked
-                // snapshot (handles concurrent P2P transfer acceptance before cascade, #362 §2.1).
+                // Notify owner read under FOR UPDATE inside moveToAsset (handles concurrent transfer before cascade,
+                // #362 §2.1).
                 Optional<Long> movedOwnerId = reservationService.moveToAsset(
                         threatened.getId(),
                         overdueAsset.id(),

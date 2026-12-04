@@ -12,7 +12,6 @@ import com.campus.reservation.api.ReservationSummary;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -40,6 +39,8 @@ public class MaintenanceImpactSimulator {
 
     static final long MAX_WINDOW_DAYS = 90;
     private static final int REASSIGNED_WEIGHT = 1;
+    // Force-cancelled bookings break a student's lab plan completely with no substitute, so weight 3x higher than a
+    // swap.
     private static final int FORCE_CANCELLED_WEIGHT = 3;
 
     private final CatalogApi catalogApi;
@@ -68,7 +69,7 @@ public class MaintenanceImpactSimulator {
         }
 
         AssetSummary target = catalogApi.getAsset(request.assetId());
-        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime now = ReassignmentService.truncatedNow(clock);
 
         List<ReservationSummary> affected = reservationApi.findUpcomingActiveByAsset(target.id(), now).stream()
                 .filter(b -> b.start().isBefore(request.windowEnd()) && b.end().isAfter(request.windowStart()))

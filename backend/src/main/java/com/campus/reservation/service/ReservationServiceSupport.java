@@ -1,10 +1,13 @@
 package com.campus.reservation.service;
 
+import com.campus.catalog.api.AssetSummary;
+import com.campus.common.error.ConflictException;
 import com.campus.common.error.ForbiddenException;
 import com.campus.common.error.InvalidParameterException;
 import com.campus.common.error.NotFoundException;
 import com.campus.common.security.CurrentUser;
 import com.campus.notification.api.NotificationService;
+import com.campus.reservation.api.ReservationStatus;
 import com.campus.reservation.domain.Reservation;
 import com.campus.reservation.repository.ReservationHoldRepository;
 import com.campus.reservation.repository.ReservationRepository;
@@ -14,13 +17,19 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Package-private utilities shared across {@link ReservationService}, {@link HoldService},
- * and {@link TransferService} (whole-second clock reading, after-commit notifications, and locked ownership lookup).
+ * Package-private utilities and concurrency invariants shared across reservation services.
+ *
+ * <p>Global lock DAG across all write paths: {@code Quota -> Reservation -> Asset -> Transfer -> Waitlist -> Hold}
+ * (when two user quotas must be locked, acquire them in ascending {@code userId} order).
  */
 @Slf4j
 final class ReservationServiceSupport {
@@ -29,16 +38,14 @@ final class ReservationServiceSupport {
 
     private ReservationServiceSupport() {}
 
-    // Bug fixed (#123): whole seconds, like the contract format (2026-11-03T14:00:00), so POST and GET
-    // return consistent values without subsecond drift between API responses and PostgreSQL storage.
-    // Note: because boundary comparisons (e.g. past check) use this truncated now, a booking starting at
-    // 10:00:00 requested at 10:00:00.9 is accepted within the same second rather than being flagged as BOOKING_IN_PAST.
+    // Bug fixed (#123): truncate to whole seconds so POST and GET match PostgreSQL storage without subsecond drift.
+    // Boundary checks (e.g. past-start) see whole seconds too, matching the API timestamp format.
     static LocalDateTime truncatedNow(Clock clock) {
         return LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
     }
 
     /**
-     * Dispatches notification to the recipient strictly after the active database transaction commits (#240 point 2).
+     * Dispatches notification to the recipient strictly after the active database transaction commits.
      * Prevents phantom notifications in production (e.g. SES) if an operation subsequently rolls back.
      */
     static void notifyUserAfterCommit(
@@ -92,6 +99,28 @@ final class ReservationServiceSupport {
         return reservation;
     }
 
+    static List<Reservation> loadOwnedOrAdminBundle(
+            ReservationRepository reservationRepository, CurrentUser currentUser, UUID bundleId, boolean forUpdate) {
+        Long userId = currentUser.id();
+        boolean isAdmin = currentUser.isAdmin();
+        List<Reservation> items;
+        if (forUpdate) {
+            items = isAdmin
+                    ? reservationRepository.findByBundleIdForUpdate(bundleId)
+                    : reservationRepository.findByBundleIdAndUserIdForUpdate(bundleId, userId);
+        } else {
+            items = reservationRepository.findByBundleIdOrderByAssetIdAsc(bundleId);
+            // Non-admins can only view their own bundle items.
+            if (!isAdmin) {
+                items = items.stream().filter(r -> r.getUserId().equals(userId)).toList();
+            }
+        }
+        if (items.isEmpty()) {
+            throw new NotFoundException("BUNDLE_NOT_FOUND", "Reservation bundle not found");
+        }
+        return items;
+    }
+
     static Long currentUserIdOrNull(CurrentUser currentUser) {
         try {
             return currentUser.id();
@@ -101,7 +130,7 @@ final class ReservationServiceSupport {
         }
     }
 
-    // Bug fixed (#150): prevents integer overflow when Hibernate casts pageable.getOffset() to int.
+    // Bug fixed (#150): reject huge page offsets before Hibernate casts pageable.getOffset() to int and overflows.
     static void validatePagination(int page, int size) {
         if (page < 0) {
             throw new InvalidParameterException("Page index must not be negative");
@@ -114,13 +143,31 @@ final class ReservationServiceSupport {
         }
     }
 
-    // Bug fixed (#229): a booking/hold/transfer request that passed the JWT check right before an admin
-    // disabled the account can block on lockUserQuota(userId), wait for cancelUpcomingReservationsForUser
-    // to finish, and then insert a new CONFIRMED booking for the disabled user. Re-checking findActiveRole
-    // right after acquiring the per-user advisory lock closes that race window.
+    // Bug fixed (#229): a request authenticated before an admin disables the user could wait on lockUserQuota
+    // and still insert a booking afterward. Fix: re-check active status from the DB under the lock.
     static Role requireActiveUserAfterLock(UserApi userApi, Long userId) {
         return userApi.findActiveRole(userId)
                 .orElseThrow(() -> new ForbiddenException("USER_DISABLED", "Account is disabled or no longer active"));
+    }
+
+    static boolean hasReachedActiveReservationLimit(ReservationRepository reservationRepository, Long userId) {
+        return reservationRepository.countBookingSessionsByUserIdAndStatusIn(userId, ReservationStatus.ACTIVE_STATUSES)
+                >= MAX_ACTIVE_RESERVATIONS;
+    }
+
+    static void ensureUnderActiveReservationLimit(
+            ReservationRepository reservationRepository, Long userId, String message) {
+        if (hasReachedActiveReservationLimit(reservationRepository, userId)) {
+            throw new ConflictException("RESERVATION_LIMIT_REACHED", message);
+        }
+    }
+
+    /**
+     * Orders substitute equipment with units in {@code preferredLabRoomId} first, then ascending asset ID.
+     */
+    static Comparator<AssetSummary> sameRoomFirst(Long preferredLabRoomId) {
+        return Comparator.comparing((AssetSummary asset) -> !Objects.equals(asset.labRoomId(), preferredLabRoomId))
+                .thenComparing(AssetSummary::id);
     }
 
     static void confirmOwnedHoldsForSlots(
@@ -133,9 +180,8 @@ final class ReservationServiceSupport {
         if (assetIds == null || assetIds.isEmpty()) {
             return;
         }
-        // Lock overlapping own holds FOR UPDATE ORDER BY id ASC (last in Quota -> Reservation -> Asset -> Transfer ->
-        // Waitlist -> Hold) so concurrent releaseHold waits instead of tripping @Version and partial-overlap holds
-        // are confirmed cleanly (#349, #362).
+        // Lock overlapping own holds FOR UPDATE ORDER BY id ASC (last in global lock DAG) so concurrent
+        // hold releases wait instead of tripping @Version and partial overlaps are confirmed cleanly (#349, #362).
         reservationHoldRepository
                 .findActiveOverlappingForUserAndAssetsForUpdate(userId, assetIds, start, end, now)
                 .stream()
