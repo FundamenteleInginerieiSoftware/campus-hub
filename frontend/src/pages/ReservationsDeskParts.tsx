@@ -16,6 +16,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client.ts'
 import { errorMessage } from '../api/errorMessages.ts'
 import { verifyPickupPass, type VerifiedStudent } from '../api/pickupPass.ts'
+import { parsePositiveUserId } from './reservationsDeskHelpers.ts'
 
 // Lazy-loaded so the QR scanner and zxing-wasm glue stay out of the main bundle until an admin opens the camera.
 const ScanPassPanel = lazy(() => import('./ScanPassPanel.tsx').then((m) => ({ default: m.ScanPassPanel })))
@@ -27,13 +28,6 @@ type Props = {
   studentName?: string
   onClose: () => void
   onVerified: (student: VerifiedStudent) => void
-}
-
-function parsePositiveUserId(raw: string): number | null {
-  const trimmed = raw.trim()
-  if (!/^\d+$/.test(trimmed)) return null
-  const parsed = Number(trimmed)
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
 }
 
 // Verifies a student's 6-digit pickup pass (typed or scanned as QR) against Matei's PickupPassService.

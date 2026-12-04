@@ -332,6 +332,8 @@ campus-hub/
 |---|---|
 | `frontend/src/pages/ReservationsDeskPage.tsx` | The admin's page at the lab counter (`/admin/reservations`): three lists (to pick up today, out now, overdue), real student names shown right away, a top-bar "Scan student pass" button that verifies any student and filters the table and counts to them (with a "Show all students" reset banner), plus "Check out" and "Return" buttons. On a phone each booking is a card. |
 | `frontend/src/api/reservationDesk.ts` | The three calls the page makes to Calin's admin reservation endpoints: search (with optional status, `userId`, and date filters), check out, return. |
+| `frontend/src/pages/reservationsDeskHelpers.ts` | The small "calculator" functions of the desk page (today's date in Bucharest, times, the 'Student ID' box, the camera error texts), moved out of the page files so they can be tested alone |
+| `frontend/src/pages/reservationsDeskHelpers.test.ts` | 25 automatic checks for those functions; each failure message names the rule and the function |
 
 ### Frontend: Projects pages (`41-projects-pages.md`, `42-project-reserve-all.md`, `43-project-bundle-banner.md`)
 | File | What it does |
@@ -533,6 +535,8 @@ campus-hub/
 |---|---|
 | `ReservationsDeskPage.tsx` | Tabs = one status each (`CONFIRMED` / `CHECKED_OUT` / `OVERDUE`); only "To pick up" sends `date` (default: today in Europe/Bucharest via `Intl.DateTimeFormat('en-CA', …)`). One effect loads the open tab (`ignore` flag against stale answers, `loading` ends in `finally` only for the latest request), a second one loads the tab counts with `size=1`. Asset names come from Liviu's `GET /api/v1/assets/{id}` (via Calin's `fetchAssetSummary`) and student names from Stefania's `GET /api/v1/admin/users/{id}` (`fetchAdminUser`), fetched in parallel and cached per id (`requestedAssetIds` / `requestedUserIds` refs, with failure retry). `VerifyDialogTarget` supports top-bar `{ kind: 'any' }` (kiosk scan + `filteredStudent` teal banner, `userId` filter on both list and counts, `reloadToken` bump on re-scan) and row `{ kind: 'student', userId }`. Buttons call check-out / return, then reload; 409s show the text from `errorMessages.ts` with "Could not … reservation #id" as title. `<PagedTable>` on desktop, a local `PhoneList` (same columns, one card per booking) below 48em. Details in `26-reservations-desk-page.md` and `71-desk-scan-any-pass.md`. |
 | `reservationDesk.ts` | `searchReservations({ status, userId, date, page, size })` → `GET /api/v1/admin/reservations` (`sortDir=asc`, optional `userId` added in `71-desk-scan-any-pass.md`), `checkOutReservation(id)` → `POST …/{id}/check-out`, `returnReservation(id)` → `POST …/{id}/return`. Types (`Reservation`, `ReservationStatus`) imported from Calin's `src/api/reservations.ts`, not copied. |
+| `reservationsDeskHelpers.ts` | Pure helpers moved out of `ReservationsDeskPage.tsx`, `ReservationsDeskParts.tsx`, `ScanPassPanel.tsx` with the same behaviour: `todayInBucharest(now = new Date())`, `timeOf`, `dayOf`, `defaultContactSubject`, `searchFor` (+ `Tab`, `TAB_STATUS`), `parsePositiveUserId`, `cameraMessage` (type-only import of `IScannerError`) |
+| `reservationsDeskHelpers.test.ts` | Vitest, one rule per test, fixed `Date` instants; `searchReservations` is mocked with `vi.mock` to read the query `searchFor` builds |
 
 ### Frontend: Projects pages
 | File | Key points |
