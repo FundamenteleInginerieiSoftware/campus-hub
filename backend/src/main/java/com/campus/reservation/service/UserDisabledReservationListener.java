@@ -14,16 +14,16 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Reacts to {@link UserDisabledEvent} (#229, #302, #349) by cancelling the disabled account's
- * upcoming {@code CONFIRMED} reservations and active {@code WAITING} waitlist entries.
+ * Reacts to {@link UserDisabledEvent} by cancelling the disabled account's upcoming
+ * {@code CONFIRMED} reservations and active {@code WAITING} waitlist entries.
  *
  * <p>Runs {@code AFTER_COMMIT} in two separate {@code REQUIRES_NEW} transactions via
  * {@link TransactionTemplate}, each inside its own {@code try / catch (RuntimeException)}:
  * <ol>
  *   <li>Step 1 acquires {@code lockUserQuota(userId)} first, re-checks {@code userApi.findActiveRole(userId)}
  *       (skipping cancellation if the account was already re-enabled), and cancels upcoming reservations.
- *       Holding {@code lockUserQuota} here acts as a barrier draining any in-flight {@code joinWaitlist}
- *       before Step 2 scans {@code waitlist_entries}, closing the orphan-{@code WAITING} race (#349).</li>
+ *       Holding {@code lockUserQuota} here drains any in-flight {@code joinWaitlist} before Step 2 scans
+ *       {@code waitlist_entries}.</li>
  *   <li>Step 2 cancels {@code WAITING} waitlist entries in its own {@code REQUIRES_NEW} transaction
  *       (following {@code Quota -> Waitlist} inside {@code cancelWaitingEntriesForUser}) so a waitlist
  *       failure cannot roll back Step 1's booking cancellations.</li>
@@ -61,9 +61,8 @@ public class UserDisabledReservationListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onUserDisabled(UserDisabledEvent event) {
         // Step 1: cancel upcoming CONFIRMED reservations FIRST in its own REQUIRES_NEW transaction.
-        // Acquiring lockUserQuota(userId) here drains any in-flight joinWaitlist / createReservation
-        // before Step 2 scans waitlist_entries, and re-checking findActiveRole under the lock closes
-        // the disable -> immediate re-enable race (#349).
+        // Locking lockUserQuota first drains in-flight bookings/waitlists before Step 2 and catches fast re-enables
+        // (#349).
         AtomicBoolean reEnabled = new AtomicBoolean(false);
         try {
             requiresNewTx.executeWithoutResult(status -> {
@@ -98,9 +97,8 @@ public class UserDisabledReservationListener {
             return;
         }
 
-        // Step 2: cancel WAITING waitlist entries in a separate REQUIRES_NEW transaction (following the
-        // global Quota -> Waitlist DAG inside cancelWaitingEntriesForUser) so a waitlist failure cannot
-        // roll back Step 1's reservation cancellations (#349, #370).
+        // Step 2: cancel WAITING entries in a separate REQUIRES_NEW tx so waitlist errors don't undo Step 1 (#349,
+        // #370).
         try {
             requiresNewTx.executeWithoutResult(status -> {
                 int cancelledWaitlist = waitlistService.cancelWaitingEntriesForUser(event.userId());

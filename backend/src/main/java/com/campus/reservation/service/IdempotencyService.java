@@ -10,7 +10,6 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Optional;
@@ -96,8 +95,8 @@ public class IdempotencyService {
         }
 
         String fingerprint = computeFingerprint(userId, method, path, payload);
-        // Whole seconds, like every other timestamp the team stores (#130, #135).
-        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        // Whole seconds to stay consistent with stored PostgreSQL timestamps (#130, #135).
+        LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
 
         Optional<ResponseEntity<T>> replay;
         try {
@@ -207,7 +206,7 @@ public class IdempotencyService {
             initialDelayString = "${app.reservation.idempotency-cleanup-initial-delay-ms:600000}")
     @Transactional
     public int sweepExpiredRecords() {
-        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
         int deleted = repository.deleteExpiredRecords(now);
         if (deleted > 0) {
             log.info("Purged {} expired idempotency records older than {}", deleted, now);

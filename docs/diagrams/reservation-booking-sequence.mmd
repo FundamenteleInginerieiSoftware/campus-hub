@@ -25,16 +25,27 @@ sequenceDiagram
 
     Note over Res: Validate slot invariants:<br/>- 08:00 to 20:00 opening hours<br/>- :00 or :30 alignment<br/>- 30 min to 4 hour duration<br/>- within 14 days, future time
 
-    Note over Res: 1. Pessimistic Row Locking to prevent double bookings
+    Note over Res: 1. Global Lock DAG: Quota advisory lock FIRST (for all callers incl. admins)<br/>+ active-user re-check after acquiring lock
+    Res->>Repo: lockUserQuota(userId)
+    activate Repo
+    Repo->>DB: SELECT pg_advisory_xact_lock(1, CAST(:userId AS integer))
+    DB-->>Repo: locked
+    Repo-->>Res: void
+    deactivate Repo
+
+    Res->>Sec: UserApi.findActiveRole(userId)
+    Sec-->>Res: role (or 403 USER_DISABLED)
+
+    Note over Res: 2. Pessimistic Asset Row Lock SECOND
     Res->>Cat: lockForBooking(assetId)
     activate Cat
     Cat->>DB: SELECT * FROM assets WHERE id = :id FOR UPDATE
-    Note over DB: Acquires row-level FOR UPDATE lock.<br/>Concurrent bookings on same asset wait here.
+    Note over DB: Concurrent bookings on same asset wait here.
     DB-->>Cat: Asset
     Cat-->>Res: void
     deactivate Cat
 
-    Note over Res: 2. Operational Status Check
+    Note over Res: 3. Operational Status Check
     Res->>Cat: isBookable(assetId)
     activate Cat
     Cat-->>Res: boolean isBookable
@@ -43,11 +54,11 @@ sequenceDiagram
         Res-->>Ctrl: 409 Conflict (ASSET_NOT_BOOKABLE)
     end
 
-    Note over Res: 3. Temporal Overlap Collision Check
-    Res->>Repo: existsOverlap(assetId, start, end, ACTIVE_STATUSES, -1)
+    Note over Res: 4. Temporal Overlap Check (reservations & foreign active holds)
+    Res->>Repo: existsOverlap(assetId, start, end, -1)
     activate Repo
-    Repo->>DB: SELECT * FROM reservations WHERE asset_id = :id<br/>AND status IN ('CONFIRMED', 'CHECKED_OUT', 'OVERDUE')<br/>AND start_time < :end AND end_time > :start
-    DB-->>Repo: overlapping rows
+    Repo->>DB: SELECT EXISTS (...) FROM reservations WHERE asset_id = :id<br/>AND status IN ('CONFIRMED', 'CHECKED_OUT', 'OVERDUE')<br/>AND start_time < :end AND end_time > :start
+    DB-->>Repo: boolean exists
     Repo-->>Res: boolean exists
     deactivate Repo
 
@@ -55,18 +66,10 @@ sequenceDiagram
         Res-->>Ctrl: 409 Conflict (RESERVATION_CONFLICT)
     end
 
-    alt Not admin (!currentUser.isAdmin())
-        Note over Res: 4. Student Active Quota Advisory Lock
-        Res->>Repo: lockUserQuota(userId)
+    alt Student role (admins bypass)
+        Res->>Repo: countBookingSessionsByUserIdAndStatusIn(userId, ACTIVE_STATUSES)
         activate Repo
-        Repo->>DB: SELECT pg_advisory_xact_lock(1, CAST(:userId AS integer))
-        DB-->>Repo: count
-        Repo-->>Res: 1
-        deactivate Repo
-
-        Res->>Repo: countByUserIdAndStatusIn(userId, ACTIVE_STATUSES)
-        activate Repo
-        Repo->>DB: SELECT COUNT(*) FROM reservations WHERE user_id = :id<br/>AND status IN ('CONFIRMED', 'CHECKED_OUT', 'OVERDUE')
+        Repo->>DB: SELECT COUNT(DISTINCT COALESCE(CAST(bundle_id AS TEXT), CAST(id AS TEXT))) ...
         DB-->>Repo: count
         Repo-->>Res: count
         deactivate Repo
@@ -75,6 +78,8 @@ sequenceDiagram
             Res-->>Ctrl: 409 Conflict (RESERVATION_LIMIT_REACHED)
         end
     end
+
+    Note over Res: 5. Confirm student's own overlapping active holds (FOR UPDATE id ASC) & save
 
     Res->>Repo: save(Reservation[status=CONFIRMED, assetId, userId, start, end])
     activate Repo

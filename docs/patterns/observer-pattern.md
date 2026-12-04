@@ -293,9 +293,7 @@ public class ReassignmentService {
         }
     }
 
-    // Bug fixed (#123): whole seconds, like the contract format (2026-11-03T14:00:00), so timestamps
-    // in logs and responses do not drift with subsecond differences.
-    private LocalDateTime now() {
+    static LocalDateTime truncatedNow(Clock clock) {
         return LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
     }
 }
@@ -392,9 +390,9 @@ To listen for `AssetDamagedEvent` in a new feature (e.g. an automatic confirmati
 ### Q5: "Is `ReassignmentService.handle` idempotent? What happens if an event is processed twice?"
 > **Answer:**  
 > Yes, `ReassignmentService.handle` is strictly idempotent (ADR-004). If the same `AssetDamagedEvent` is delivered more than once (e.g. at-least-once SQS delivery or manual trigger replay):
-> 1. `reservationApi.findUpcomingActiveByAsset(event.assetId(), now)` queries for active upcoming bookings on the damaged asset (`CONFIRMED, CHECKED_OUT, OVERDUE`).
+> 1. `reservationApi.findUpcomingActiveByAsset(event.assetId(), now)` queries upcoming bookings on the damaged asset that are eligible for automatic reassignment (`CONFIRMED` with `endTime` after `now`).
 > 2. Bookings that were successfully reassigned during the first run now have their `assetId` updated to the substitute asset ID (with `originalAssetId` referencing the damaged asset). They no longer match `event.assetId()`.
-> 3. Bookings that could not be substituted were transitioned to `CANCELLED`. They are no longer in an active status.
+> 3. Bookings that could not be substituted were transitioned to `FORCE_CANCELLED`. They are no longer `CONFIRMED`.
 > 4. Consequently, a second run finds zero matching bookings on the damaged asset and safely performs no operations.
 
 ### Q6: "What is the known trade-off of the in-memory Spring event bus, and why is AWS SQS a stretch goal?"

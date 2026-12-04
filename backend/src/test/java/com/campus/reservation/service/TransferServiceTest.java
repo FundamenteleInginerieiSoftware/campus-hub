@@ -642,4 +642,26 @@ class TransferServiceTest {
                 .isInstanceOf(NotFoundException.class)
                 .hasFieldOrPropertyWithValue("code", "RESERVATION_NOT_FOUND");
     }
+
+    @Test
+    @DisplayName("Transfer: acceptTransfer throws 404 TRANSFER_NOT_FOUND when caller is not the recipient")
+    void acceptTransfer_nonRecipient_throws404() {
+        Long intendedRecipientId = 99L;
+        Long strangerUserId = 777L;
+        ReservationTransfer transfer = new ReservationTransfer(100L, USER_ID, intendedRecipientId, requestedAt);
+        ReflectionTestUtils.setField(transfer, "id", 500L);
+
+        when(currentUser.id()).thenReturn(strangerUserId);
+        when(userApi.findActiveRole(strangerUserId)).thenReturn(Optional.of(Role.STUDENT));
+        when(reservationTransferRepository.findByIdForUpdate(500L)).thenReturn(Optional.of(transfer));
+
+        assertThatThrownBy(() -> transferService.acceptTransfer(500L))
+                .as(
+                        "ownership: non-recipient must receive 404 TRANSFER_NOT_FOUND rather than accepting someone else's transfer; see TransferService.acceptTransfer")
+                .isInstanceOf(NotFoundException.class)
+                .hasFieldOrPropertyWithValue("code", "TRANSFER_NOT_FOUND");
+        assertThat(transfer.getStatus())
+                .as("rejected accept attempt must leave transfer PENDING; see TransferService.acceptTransfer")
+                .isEqualTo(TransferStatus.PENDING);
+    }
 }

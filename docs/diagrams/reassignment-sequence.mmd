@@ -31,27 +31,27 @@ sequenceDiagram
     Res-->>Reass: List<ReservationSummary>
 
     loop For each upcoming booking (chronological)
-        Note over Reass: ReassignmentBookingProcessor (@Transactional, REQUIRES_NEW)
-        Reass->>Strat: findSubstitute(booking, damaged)
+        Note over Reass: ReassignmentBookingProcessor (programmatic TransactionTemplate REQUIRES_NEW per move/cancel)
+        Reass->>Strat: findCandidates(booking, damaged)
         activate Strat
         Note over Strat: Strategy 1: SameModelStrategy (@Order 1)<br/>Strategy 2: SameCategoryStrategy (@Order 2)
         Strat->>Cat: findAvailableByModel(...) / findAvailableByCategory(...)
         Cat-->>Strat: candidate assets
         Strat->>Res: isAssetFree(candidateId, start, end, bookingId)
         Res-->>Strat: boolean free
-        Strat-->>Reass: Optional<AssetSummary>
+        Strat-->>Reass: List<AssetSummary>
         deactivate Strat
 
         alt Substitute asset found
             Reass->>Res: moveToAsset(bookingId, sourceAssetId, candidateId, reason)
             Reass->>Log: save(ReassignmentLog[outcome=REASSIGNED, strategy=...])
             Note over Reass: Booking transaction commits
-            Reass->>Notif: notifyUser(userId, "Reservation moved to substitute asset")
+            Reass->>Notif: notifyUser(userId, "Reservation Reassigned", ...)
         else No substitute available
             Reass->>Res: forceCancel(bookingId, sourceAssetId, reason)
             Reass->>Log: save(ReassignmentLog[outcome=FORCE_CANCELLED, reason=...])
             Note over Reass: Booking transaction commits
-            Reass->>Notif: notifyUser(userId, "Reservation cancelled due to damaged asset")
+            Reass->>Notif: notifyUser(userId, "Reservation Cancelled", ...)
         end
     end
     deactivate Reass

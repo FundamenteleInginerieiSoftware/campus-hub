@@ -8,6 +8,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+/**
+ * Local in-process Observer listener for {@link AssetDamagedEvent} when SQS messaging is disabled.
+ */
 @Component
 @ConditionalOnProperty(name = "app.messaging.sqs.enabled", havingValue = "false", matchIfMissing = true)
 @RequiredArgsConstructor

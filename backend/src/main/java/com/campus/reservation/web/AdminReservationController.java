@@ -2,6 +2,8 @@ package com.campus.reservation.web;
 
 import com.campus.common.paging.PageResponse;
 import com.campus.reservation.api.ReservationStatus;
+import com.campus.reservation.service.ReservationDeskService;
+import com.campus.reservation.service.ReservationQueryService;
 import com.campus.reservation.service.ReservationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -37,6 +39,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminReservationController {
 
     private final ReservationService reservationService;
+    private final ReservationQueryService reservationQueryService;
+    private final ReservationDeskService reservationDeskService;
 
     @Operation(
             summary = "Search reservations (Admin)",
@@ -61,7 +65,7 @@ public class AdminReservationController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
             @RequestParam(defaultValue = "desc") String sortDir) {
         return ResponseEntity.ok(
-                reservationService.getAdminReservations(status, userId, assetId, date, page, size, sortDir));
+                reservationQueryService.getAdminReservations(status, userId, assetId, date, page, size, sortDir));
     }
 
     @Operation(
@@ -79,7 +83,7 @@ public class AdminReservationController {
     })
     @PostMapping("/{id}/check-out")
     public ResponseEntity<ReservationResponse> checkOut(@PathVariable Long id) {
-        return ResponseEntity.ok(reservationService.checkOutReservation(id));
+        return ResponseEntity.ok(reservationDeskService.checkOutReservation(id));
     }
 
     @Operation(summary = "Return reservation", description = "Marks a checked-out or overdue reservation as returned")
@@ -92,7 +96,7 @@ public class AdminReservationController {
     })
     @PostMapping("/{id}/return")
     public ResponseEntity<ReservationResponse> returnItem(@PathVariable Long id) {
-        return ResponseEntity.ok(reservationService.returnReservation(id));
+        return ResponseEntity.ok(reservationDeskService.returnReservation(id));
     }
 
     @Operation(

@@ -23,6 +23,7 @@ import com.campus.reassignment.repository.ReassignmentLogRepository;
 import com.campus.reservation.api.ReservationStatus;
 import com.campus.reservation.domain.Reservation;
 import com.campus.reservation.repository.ReservationRepository;
+import com.campus.reservation.service.ReservationQueryService;
 import com.campus.reservation.service.ReservationService;
 import com.campus.reservation.service.TransferService;
 import com.campus.user.api.UserApi;
@@ -54,6 +55,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import({
     ReassignmentService.class,
     ReassignmentBookingProcessor.class,
+    ReservationQueryService.class,
     ReservationService.class,
     TransferService.class,
     SameModelStrategy.class,

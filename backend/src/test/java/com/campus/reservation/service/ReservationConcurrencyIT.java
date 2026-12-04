@@ -75,6 +75,12 @@ class ReservationConcurrencyIT {
     private ReservationService reservationService;
 
     @Autowired
+    private ReservationDeskService reservationDeskService;
+
+    @Autowired
+    private ReservationLifecycleTransitionService transitionService;
+
+    @Autowired
     private HoldService holdService;
 
     @Autowired
@@ -355,7 +361,7 @@ class ReservationConcurrencyIT {
             readyLatch.countDown();
             try {
                 startLatch.await();
-                reservationService.returnReservation(reservationId);
+                reservationDeskService.returnReservation(reservationId);
                 returnSuccess.incrementAndGet();
             } catch (Throwable t) {
                 unexpectedExceptions.add(t);
@@ -773,7 +779,7 @@ class ReservationConcurrencyIT {
             setupSecurityContext(ADMIN_ID, "ADMIN");
             try {
                 transactionTemplate.executeWithoutResult(status -> {
-                    reservationService.checkOutReservation(booking.getId());
+                    reservationDeskService.checkOutReservation(booking.getId());
                     checkOutLockHeld.countDown();
                     try {
                         noShowStarted.await(5, TimeUnit.SECONDS);
@@ -795,7 +801,7 @@ class ReservationConcurrencyIT {
                         .as("checkOutReservation must acquire the reservation row lock first")
                         .isTrue();
                 noShowStarted.countDown();
-                markNoShowResult.set(reservationService.markNoShow(booking.getId()));
+                markNoShowResult.set(transitionService.markNoShow(booking.getId()));
             } catch (Throwable t) {
                 unexpected.add(t);
             } finally {
@@ -812,15 +818,15 @@ class ReservationConcurrencyIT {
 
         assertThat(noShowBlockedOnLock.get())
                 .as("markNoShow must block on the reservation row lock held by checkOutReservation; "
-                        + "see ReservationService.markNoShow")
+                        + "see ReservationLifecycleTransitionService.markNoShow")
                 .isTrue();
         assertThat(unexpected)
                 .as("markNoShow waiting behind checkOutReservation must not throw STALE_VERSION; "
-                        + "see ReservationService.markNoShow")
+                        + "see ReservationLifecycleTransitionService.markNoShow")
                 .isEmpty();
         assertThat(markNoShowResult.get())
                 .as("markNoShow must return empty once checkOutReservation committed CHECKED_OUT; "
-                        + "see ReservationService.markNoShow")
+                        + "see ReservationLifecycleTransitionService.markNoShow")
                 .isEmpty();
 
         Reservation after = reservationRepository.findById(booking.getId()).orElseThrow();

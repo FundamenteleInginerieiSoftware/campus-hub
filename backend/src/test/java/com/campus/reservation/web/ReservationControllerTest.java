@@ -22,6 +22,7 @@ import com.campus.reservation.api.ReservationStatus;
 import com.campus.reservation.domain.TransferStatus;
 import com.campus.reservation.service.IdempotencyService;
 import com.campus.reservation.service.NextFreeSlotsService;
+import com.campus.reservation.service.ReservationQueryService;
 import com.campus.reservation.service.ReservationService;
 import com.campus.reservation.service.TransferService;
 import java.time.LocalDateTime;
@@ -49,6 +50,9 @@ class ReservationControllerTest {
 
     @MockitoBean
     private ReservationService reservationService;
+
+    @MockitoBean
+    private ReservationQueryService reservationQueryService;
 
     @MockitoBean
     private TransferService transferService;
@@ -169,7 +173,7 @@ class ReservationControllerTest {
     @DisplayName("GET /api/v1/reservations/me returns 200 OK with PageResponse")
     void getMyReservationsReturns200() throws Exception {
         PageResponse<ReservationResponse> page = new PageResponse<>(List.of(sampleResponse), 0, 20, 1L, 1);
-        when(reservationService.getMyReservations(
+        when(reservationQueryService.getMyReservations(
                         org.mockito.ArgumentMatchers.<List<ReservationStatus>>any(), anyInt(), anyInt()))
                 .thenReturn(page);
 
@@ -198,7 +202,7 @@ class ReservationControllerTest {
     @Test
     @DisplayName("GET /api/v1/reservations/me/summary returns 200 OK with summary and usage counts")
     void getMySummaryReturns200() throws Exception {
-        when(reservationService.getMySummary())
+        when(reservationQueryService.getMySummary())
                 .thenReturn(new ReservationSummaryResponse(2L, 5L, 1L, 4L, 180L, 1L, 10L, "Rigol Scope", 3L));
 
         mockMvc.perform(get("/api/v1/reservations/me/summary"))
@@ -217,7 +221,7 @@ class ReservationControllerTest {
     @Test
     @DisplayName("GET /api/v1/reservations/{id} returns 200 OK for owner or admin")
     void getByIdReturns200() throws Exception {
-        when(reservationService.getById(1L)).thenReturn(sampleResponse);
+        when(reservationQueryService.getById(1L)).thenReturn(sampleResponse);
 
         mockMvc.perform(get("/api/v1/reservations/1"))
                 .andExpect(status().isOk())
@@ -227,7 +231,7 @@ class ReservationControllerTest {
     @Test
     @DisplayName("GET /api/v1/reservations/{id} returns 404 on IDOR (unauthorized user)")
     void getByIdIdorReturns404() throws Exception {
-        when(reservationService.getById(999L))
+        when(reservationQueryService.getById(999L))
                 .thenThrow(new NotFoundException("RESERVATION_NOT_FOUND", "Reservation not found: 999"));
 
         mockMvc.perform(get("/api/v1/reservations/999"))
@@ -275,7 +279,7 @@ class ReservationControllerTest {
     void checkAvailabilityReturns200() throws Exception {
         AvailabilityResponse resp = AvailabilityResponse.forAsset(
                 10L, LocalDateTime.of(2026, 11, 2, 14, 0), LocalDateTime.of(2026, 11, 2, 16, 0), true, null);
-        when(reservationService.checkAvailability(eq(10L), isNull(), any(), any()))
+        when(reservationQueryService.checkAvailability(eq(10L), isNull(), any(), any()))
                 .thenReturn(resp);
 
         mockMvc.perform(get("/api/v1/reservations/availability")
@@ -400,7 +404,7 @@ class ReservationControllerTest {
     void checkAvailabilityCategoryReturns200() throws Exception {
         AvailabilityResponse resp = AvailabilityResponse.forCategory(
                 5L, LocalDateTime.of(2026, 11, 2, 14, 0), LocalDateTime.of(2026, 11, 2, 16, 0), List.of(10L, 20L));
-        when(reservationService.checkAvailability(isNull(), eq(5L), any(), any()))
+        when(reservationQueryService.checkAvailability(isNull(), eq(5L), any(), any()))
                 .thenReturn(resp);
 
         mockMvc.perform(get("/api/v1/reservations/availability")
@@ -416,7 +420,7 @@ class ReservationControllerTest {
     @Test
     @DisplayName("GET /api/v1/reservations/availability without assetId or categoryId returns 409 Conflict")
     void checkAvailabilityMissingBothIdsReturns409() throws Exception {
-        when(reservationService.checkAvailability(isNull(), isNull(), any(), any()))
+        when(reservationQueryService.checkAvailability(isNull(), isNull(), any(), any()))
                 .thenThrow(new BusinessRuleException(
                         "MISSING_PARAMETER", "Either assetId or categoryId must be provided"));
 
@@ -467,7 +471,7 @@ class ReservationControllerTest {
                 1,
                 List.of(sampleResponse));
 
-        when(reservationService.getBundle(bundleId)).thenReturn(response);
+        when(reservationQueryService.getBundle(bundleId)).thenReturn(response);
 
         mockMvc.perform(get("/api/v1/reservations/bundle/" + bundleId))
                 .andExpect(status().isOk())

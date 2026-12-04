@@ -39,35 +39,44 @@ The design strictly follows the classic Gang of Four (GoF) Strategy Pattern:
 classDiagram
     class SubstituteStrategy {
         <<interface>>
-        +findSubstitute(ReservationSummary reservation, AssetSummary damaged) Optional~AssetSummary~
         +name() String
+        +findCandidates(ReservationSummary reservation, AssetSummary damaged) List~AssetSummary~
     }
 
     class SameModelStrategy {
         -CatalogApi catalogApi
         -ReservationApi reservationApi
-        +findSubstitute(...) Optional~AssetSummary~
         +name() String
+        +findCandidates(...) List~AssetSummary~
     }
 
     class SameCategoryStrategy {
         -CatalogApi catalogApi
         -ReservationApi reservationApi
-        +findSubstitute(...) Optional~AssetSummary~
         +name() String
+        +findCandidates(...) List~AssetSummary~
     }
 
     class ReassignmentService {
+        -CatalogApi catalogApi
+        -ReservationApi reservationApi
+        -NotificationService notificationService
+        -ReassignmentBookingProcessor bookingProcessor
+        +handle(AssetDamagedEvent event) void
+    }
+
+    class ReassignmentBookingProcessor {
         -List~SubstituteStrategy~ strategies
         -ReservationApi reservationApi
         -ReassignmentLogRepository logRepo
-        -NotificationService notificationService
-        +handle(AssetDamagedEvent event) void
+        -TransactionTemplate requiresNewTx
+        +processSingleBooking(...) Optional~ReassignmentExecutionResult~
     }
 
     SubstituteStrategy <|.. SameModelStrategy : implements (@Order 1)
     SubstituteStrategy <|.. SameCategoryStrategy : implements (@Order 2)
-    ReassignmentService o--> SubstituteStrategy : iterates ordered strategies
+    ReassignmentService --> ReassignmentBookingProcessor : delegates per booking
+    ReassignmentBookingProcessor o--> SubstituteStrategy : iterates ordered strategies
 ```
 
 #### Roles in the Pattern:
@@ -100,17 +109,18 @@ public class ReassignmentService {
 - `SameModelStrategy` is annotated with `@Order(1)` (highest priority).
 - `SameCategoryStrategy` is annotated with `@Order(2)` (fallback priority).
 
-When `handle(event)` executes:
+In `ReassignmentBookingProcessor`, candidate discovery (`findCandidates(...)`) runs outside write transactions so `tryMoveWithRetry(...)` / `tryMove(...)` can acquire pessimistic asset locks inside `requiresNewTx` without stale L1 cache state:
 ```java
 for (SubstituteStrategy strategy : strategies) {
-    Optional<AssetSummary> candidate = strategy.findSubstitute(booking, damaged);
-    if (candidate.isPresent()) {
-        boolean moved = reservationApi.moveToAsset(booking.id(), event.assetId(), candidate.get().id(), "Incident #" + event.incidentId());
-        if (moved) {
-            reassignmentLogRepository.save(new ReassignmentLog(event.incidentId(), booking.id(), event.assetId(), candidate.get().id(), ReassignmentOutcome.REASSIGNED, strategy.name(), now));
-            notificationService.notifyUser(booking.userId(), "Reservation moved to substitute asset");
+    List<AssetSummary> candidates = strategy.findCandidates(booking, damaged);
+    for (AssetSummary candidate : candidates) {
+        if (!attemptedCandidateIds.add(candidate.id())) {
+            continue;
         }
-        break; // First matching strategy wins
+        Optional<ReassignmentExecutionResult> moved = tryMoveWithRetry(...);
+        if (moved.isPresent()) {
+            return moved; // First matching substitute wins
+        }
     }
 }
 ```

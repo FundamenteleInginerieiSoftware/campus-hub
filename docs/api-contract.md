@@ -201,7 +201,7 @@ The frontend shows a message per `code` (fall back to `detail`). Never put stack
 
 ### Reservations (Calin)
 
-`USER_DISABLED` 403 · `RESERVATION_NOT_FOUND` 404 · `HOLD_NOT_FOUND` 404 · `TRANSFER_NOT_FOUND` 404 · `BUNDLE_NOT_FOUND` 404 · `WAITLIST_ENTRY_NOT_FOUND` 404 · `RESERVATION_CONFLICT` 409 · `SLOT_HELD` 409 · `HOLD_EXPIRED` 409 · `ACTIVE_HOLD_LIMIT_REACHED` 409 · `HOLD_COOLDOWN_ACTIVE` 409 · `INVALID_HOLD_STATUS_TRANSITION` 409 · `ASSET_NOT_BOOKABLE` 409 · `RESERVATION_LIMIT_REACHED` 409 · `BOOKING_TOO_FAR_AHEAD` 409 · `BOOKING_IN_PAST` 409 · `INVALID_TIME_RANGE` 409 · `INVALID_DURATION` 409 · `OUTSIDE_OPENING_HOURS` 409 · `SLOT_NOT_ALIGNED` 409 · `CANCELLATION_NOT_ALLOWED` 409 · `CHECKOUT_WINDOW_CLOSED` 409 · `INVALID_RESERVATION_STATUS_TRANSITION` 409 · `CANNOT_TRANSFER_TO_SELF` 409 · `TRANSFER_ALREADY_PENDING` 409 · `TRANSFER_NOT_ALLOWED` 409 · `TRANSFER_LIMIT_REACHED` 409 · `INVALID_TRANSFER_STATUS_TRANSITION` 409 · `BUNDLE_TRANSFER_NOT_ALLOWED` 409 · `BUNDLE_EXTEND_NOT_ALLOWED` 409 · `DUPLICATE_ASSET_IN_BUNDLE` 409 · `SLOT_ALREADY_FREE` 409 · `WAITLIST_ALREADY_JOINED` 409 · `WAITLIST_LIMIT_REACHED` 409 · `OWN_RESERVATION_CONFLICT` 409 · `INVALID_WAITLIST_STATUS_TRANSITION` 409 · `MISSING_PARAMETER` 409 · `CONFLICTING_PARAMETERS` 409
+`INVALID_IDEMPOTENCY_KEY` 400 · `IDEMPOTENCY_KEY_PAYLOAD_MISMATCH` 400 · `USER_DISABLED` 403 · `RESERVATION_NOT_FOUND` 404 · `HOLD_NOT_FOUND` 404 · `TRANSFER_NOT_FOUND` 404 · `BUNDLE_NOT_FOUND` 404 · `WAITLIST_ENTRY_NOT_FOUND` 404 · `CALENDAR_FEED_NOT_FOUND` 404 · `RESERVATION_CONFLICT` 409 · `EXTENSION_CONFLICT` 409 · `RESERVATION_ALREADY_EXPIRED` 409 · `SLOT_HELD` 409 · `HOLD_EXPIRED` 409 · `ACTIVE_HOLD_LIMIT_REACHED` 409 · `HOLD_COOLDOWN_ACTIVE` 409 · `INVALID_HOLD_STATUS_TRANSITION` 409 · `ASSET_NOT_BOOKABLE` 409 · `RESERVATION_LIMIT_REACHED` 409 · `BOOKING_TOO_FAR_AHEAD` 409 · `BOOKING_IN_PAST` 409 · `INVALID_TIME_RANGE` 409 · `INVALID_DURATION` 409 · `OUTSIDE_OPENING_HOURS` 409 · `SLOT_NOT_ALIGNED` 409 · `CANCELLATION_NOT_ALLOWED` 409 · `CHECKOUT_WINDOW_CLOSED` 409 · `INVALID_RESERVATION_STATUS_TRANSITION` 409 · `CANNOT_TRANSFER_TO_SELF` 409 · `TRANSFER_ALREADY_PENDING` 409 · `TRANSFER_NOT_ALLOWED` 409 · `TRANSFER_LIMIT_REACHED` 409 · `INVALID_TRANSFER_STATUS_TRANSITION` 409 · `BUNDLE_TRANSFER_NOT_ALLOWED` 409 · `BUNDLE_EXTEND_NOT_ALLOWED` 409 · `INVALID_BUNDLE_SIZE` 409 · `DUPLICATE_ASSET_IN_BUNDLE` 409 · `SLOT_ALREADY_FREE` 409 · `WAITLIST_ALREADY_JOINED` 409 · `WAITLIST_LIMIT_REACHED` 409 · `OWN_RESERVATION_CONFLICT` 409 · `INVALID_WAITLIST_STATUS_TRANSITION` 409 · `CONCURRENT_IDEMPOTENT_REQUEST` 409 · `MISSING_PARAMETER` 409 · `CONFLICTING_PARAMETERS` 409
 
 ### Incidents (Stefania)
 
@@ -227,7 +227,7 @@ Each owner adds their endpoints here (method + path, access, request/response JS
 |---|---|---|
 | Auth / users | Matei (auth), Stefania (admin) | `/api/v1/auth/**`, `/api/v1/users/me`, `/api/v1/admin/users/**` |
 | Catalog / Shared | Liviu | `/api/v1/assets`, `/api/v1/categories`, `/api/v1/lab-rooms`, `/api/v1/admin/assets`, `/api/v1/admin/categories`, `/api/v1/admin/lab-rooms`, `/api/v1/admin/audit-logs` |
-| Reservations | Calin | `/api/v1/reservations/**`, `/api/v1/admin/reservations/**`, `/api/v1/admin/reassignments` |
+| Reservations | Calin | `/api/v1/reservations/**`, `/api/v1/calendar/**`, `/api/v1/admin/reservations/**`, `/api/v1/admin/reassignments/**` |
 | Incidents | Stefania | `/api/v1/incidents/**`, `/api/v1/admin/incidents/**` |
 | Projects | Matei | `/api/v1/projects/**` |
 
@@ -356,10 +356,13 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
   "endTime": "2026-11-03T16:00:00",
   "totalAssets": 3,
   "reservations": [ /* list of ReservationResponse */ ]
+}
 
 // ExtendReservationRequest
 {
   "newEndTime": "2026-11-03T14:00:00"
+}
+
 // InitiateTransferRequest
 {
   "recipientUserId": 2
@@ -374,8 +377,6 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
   "status": "PENDING",
   "requestedAt": "2026-11-09T10:00:00",
   "respondedAt": null
-
-
 }
 
 // ReservationResponse (returned by booking, check-out, return, cancel)
@@ -391,7 +392,8 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
   "checkedOutAt": null,
   "returnedAt": null,
   "cancelledAt": null,
-  "cancelReason": null
+  "cancelReason": null,
+  "bundleId": null
 }
 
 // LifecycleSweepSummary (returned by POST /api/v1/admin/reservations/jobs/run-lifecycle)

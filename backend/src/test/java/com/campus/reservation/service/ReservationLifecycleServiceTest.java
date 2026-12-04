@@ -48,6 +48,12 @@ class ReservationLifecycleServiceTest {
     private ReservationService reservationService;
 
     @Mock
+    private ReservationQueryService reservationQueryService;
+
+    @Mock
+    private ReservationLifecycleTransitionService transitionService;
+
+    @Mock
     private HoldService holdService;
 
     @Mock
@@ -69,6 +75,8 @@ class ReservationLifecycleServiceTest {
         lifecycleService = new ReservationLifecycleService(
                 reservationRepository,
                 reservationService,
+                reservationQueryService,
+                transitionService,
                 holdService,
                 waitlistService,
                 catalogApi,
@@ -115,14 +123,14 @@ class ReservationLifecycleServiceTest {
 
         when(reservationRepository.findConfirmedBeforeCutoff(now.minusMinutes(30)))
                 .thenReturn(List.of(noShowRes));
-        when(reservationService.markNoShow(11L)).thenReturn(Optional.of(101L));
+        when(transitionService.markNoShow(11L)).thenReturn(Optional.of(101L));
         when(reservationRepository.findCheckedOutPastEnd(now)).thenReturn(List.of(overdueRes));
-        when(reservationService.markOverdue(22L)).thenReturn(true);
+        when(transitionService.markOverdue(22L)).thenReturn(true);
         when(reservationRepository.findByStatus(ReservationStatus.OVERDUE)).thenReturn(List.of(overdueRes));
         when(reservationRepository.findUpcomingConfirmedByAsset(ASSET_ID, now)).thenReturn(List.of(threatenedRes));
         when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset);
         when(catalogApi.findAvailableByModel("Tek-100", ASSET_ID)).thenReturn(List.of(sub));
-        when(reservationService.isAssetFree(
+        when(reservationQueryService.isAssetFree(
                         SUB_ASSET_ID, threatenedRes.getStartTime(), threatenedRes.getEndTime(), 33L))
                 .thenReturn(true);
         when(reservationService.moveToAsset(eq(33L), eq(ASSET_ID), eq(SUB_ASSET_ID), any()))
@@ -175,12 +183,12 @@ class ReservationLifecycleServiceTest {
         when(reservationRepository.findConfirmedBeforeCutoff(now.minusMinutes(30)))
                 .thenReturn(List.of());
         when(reservationRepository.findCheckedOutPastEnd(now)).thenReturn(List.of(overdueRes));
-        when(reservationService.markOverdue(22L)).thenReturn(true);
+        when(transitionService.markOverdue(22L)).thenReturn(true);
         when(reservationRepository.findByStatus(ReservationStatus.OVERDUE)).thenReturn(List.of(overdueRes));
         when(reservationRepository.findUpcomingConfirmedByAsset(ASSET_ID, now)).thenReturn(List.of(threatenedRes));
         when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset);
         when(catalogApi.findAvailableByModel("Tek-100", ASSET_ID)).thenReturn(List.of(sub));
-        when(reservationService.isAssetFree(
+        when(reservationQueryService.isAssetFree(
                         SUB_ASSET_ID, threatenedRes.getStartTime(), threatenedRes.getEndTime(), 33L))
                 .thenReturn(false);
 
@@ -219,12 +227,12 @@ class ReservationLifecycleServiceTest {
         when(reservationRepository.findConfirmedBeforeCutoff(now.minusMinutes(30)))
                 .thenReturn(List.of());
         when(reservationRepository.findCheckedOutPastEnd(now)).thenReturn(List.of(overdueRes));
-        when(reservationService.markOverdue(22L)).thenReturn(true);
+        when(transitionService.markOverdue(22L)).thenReturn(true);
         when(reservationRepository.findByStatus(ReservationStatus.OVERDUE)).thenReturn(List.of(overdueRes));
         when(reservationRepository.findUpcomingConfirmedByAsset(ASSET_ID, now)).thenReturn(List.of(threatenedRes));
         when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset);
         when(catalogApi.findAvailableByModel("Tek-100", ASSET_ID)).thenReturn(List.of(sub));
-        when(reservationService.isAssetFree(
+        when(reservationQueryService.isAssetFree(
                         SUB_ASSET_ID, threatenedRes.getStartTime(), threatenedRes.getEndTime(), 33L))
                 .thenReturn(true);
         when(reservationService.moveToAsset(eq(33L), eq(ASSET_ID), eq(SUB_ASSET_ID), any()))
@@ -262,7 +270,7 @@ class ReservationLifecycleServiceTest {
         when(reservationRepository.findConfirmedBeforeCutoff(now.minusMinutes(30)))
                 .thenReturn(List.of());
         when(reservationRepository.findCheckedOutPastEnd(now)).thenReturn(List.of(overdueRes));
-        when(reservationService.markOverdue(22L)).thenReturn(true);
+        when(transitionService.markOverdue(22L)).thenReturn(true);
         when(reservationRepository.findByStatus(ReservationStatus.OVERDUE)).thenReturn(List.of(overdueRes));
         when(reservationRepository.findUpcomingConfirmedByAsset(ASSET_ID, now)).thenReturn(List.of(farFutureRes));
 
@@ -298,9 +306,9 @@ class ReservationLifecycleServiceTest {
 
         when(reservationRepository.findConfirmedBeforeCutoff(now.minusMinutes(30)))
                 .thenReturn(List.of(r1, r2));
-        when(reservationService.markNoShow(51L))
+        when(transitionService.markNoShow(51L))
                 .thenThrow(new ObjectOptimisticLockingFailureException(Reservation.class, 51L));
-        when(reservationService.markNoShow(52L)).thenReturn(Optional.of(202L));
+        when(transitionService.markNoShow(52L)).thenReturn(Optional.of(202L));
         when(reservationRepository.findCheckedOutPastEnd(now)).thenReturn(List.of());
 
         LifecycleSweepSummary summary = lifecycleService.runLifecycleSweep();
@@ -352,11 +360,12 @@ class ReservationLifecycleServiceTest {
         when(reservationRepository.findConfirmedBeforeCutoff(now1.minusMinutes(30)))
                 .thenReturn(List.of());
         when(reservationRepository.findCheckedOutPastEnd(now1)).thenReturn(List.of(overdueRes));
-        when(reservationService.markOverdue(22L)).thenReturn(true);
+        when(transitionService.markOverdue(22L)).thenReturn(true);
         when(reservationRepository.findByStatus(ReservationStatus.OVERDUE)).thenReturn(List.of(overdueRes));
         when(reservationRepository.findUpcomingConfirmedByAsset(ASSET_ID, now1))
                 .thenReturn(List.of(threatened1, threatened2));
-        when(reservationService.isAssetFree(SUB_ASSET_ID, threatened1.getStartTime(), threatened1.getEndTime(), 33L))
+        when(reservationQueryService.isAssetFree(
+                        SUB_ASSET_ID, threatened1.getStartTime(), threatened1.getEndTime(), 33L))
                 .thenReturn(true);
         when(reservationService.moveToAsset(eq(33L), eq(ASSET_ID), eq(SUB_ASSET_ID), any()))
                 .thenReturn(Optional.of(103L));
@@ -372,6 +381,8 @@ class ReservationLifecycleServiceTest {
         ReservationLifecycleService service2 = new ReservationLifecycleService(
                 reservationRepository,
                 reservationService,
+                reservationQueryService,
+                transitionService,
                 holdService,
                 waitlistService,
                 catalogApi,
@@ -384,7 +395,8 @@ class ReservationLifecycleServiceTest {
         // No new expired checkouts, reservation 22L is already OVERDUE
         when(reservationRepository.findCheckedOutPastEnd(now2)).thenReturn(List.of());
         when(reservationRepository.findUpcomingConfirmedByAsset(ASSET_ID, now2)).thenReturn(List.of(threatened2));
-        when(reservationService.isAssetFree(SUB_ASSET_ID, threatened2.getStartTime(), threatened2.getEndTime(), 44L))
+        when(reservationQueryService.isAssetFree(
+                        SUB_ASSET_ID, threatened2.getStartTime(), threatened2.getEndTime(), 44L))
                 .thenReturn(true);
         when(reservationService.moveToAsset(eq(44L), eq(ASSET_ID), eq(SUB_ASSET_ID), any()))
                 .thenReturn(Optional.of(104L));
@@ -452,7 +464,8 @@ class ReservationLifecycleServiceTest {
 
         // Both substitutes (15L in different room and 25L in same room) are free, so the strategy
         // ordering alone determines that sameRoomSub (25L) is selected first over differentRoomSub (15L).
-        when(reservationService.isAssetFree(anyLong(), any(), any(), anyLong())).thenReturn(true);
+        when(reservationQueryService.isAssetFree(anyLong(), any(), any(), anyLong()))
+                .thenReturn(true);
         when(reservationService.moveToAsset(eq(33L), eq(ASSET_ID), eq(25L), any()))
                 .thenReturn(Optional.of(103L));
         when(reservationService.moveToAsset(eq(44L), eq(ASSET_ID), eq(25L), any()))
@@ -498,7 +511,7 @@ class ReservationLifecycleServiceTest {
         when(reservationRepository.findUpcomingConfirmedByAsset(ASSET_ID, now)).thenReturn(List.of(threatened));
         when(catalogApi.getAsset(ASSET_ID)).thenReturn(overdueAsset);
         when(catalogApi.findAvailableByModel("Tek-100", ASSET_ID)).thenReturn(List.of(sub));
-        when(reservationService.isAssetFree(eq(SUB_ASSET_ID), any(), any(), eq(33L)))
+        when(reservationQueryService.isAssetFree(eq(SUB_ASSET_ID), any(), any(), eq(33L)))
                 .thenReturn(true);
         when(reservationService.moveToAsset(eq(33L), eq(ASSET_ID), eq(SUB_ASSET_ID), any()))
                 .thenThrow(new RuntimeException("Concurrent conflict"));
@@ -537,7 +550,7 @@ class ReservationLifecycleServiceTest {
         when(reservationRepository.findConfirmedBeforeCutoff(now.minusMinutes(30)))
                 .thenReturn(List.of(staleSnapshot));
         // Simulate a concurrent transfer before markNoShow acquired FOR UPDATE: locked row now belongs to 202L.
-        when(reservationService.markNoShow(77L)).thenReturn(Optional.of(202L));
+        when(transitionService.markNoShow(77L)).thenReturn(Optional.of(202L));
         when(reservationRepository.findCheckedOutPastEnd(now)).thenReturn(List.of());
 
         LifecycleSweepSummary summary = lifecycleService.runLifecycleSweep();
@@ -583,7 +596,7 @@ class ReservationLifecycleServiceTest {
         when(reservationRepository.findUpcomingConfirmedByAsset(ASSET_ID, now)).thenReturn(List.of(threatenedRes));
         when(catalogApi.getAsset(ASSET_ID)).thenReturn(asset);
         when(catalogApi.findAvailableByModel("Tek-100", ASSET_ID)).thenReturn(List.of(sub));
-        when(reservationService.isAssetFree(
+        when(reservationQueryService.isAssetFree(
                         SUB_ASSET_ID, threatenedRes.getStartTime(), threatenedRes.getEndTime(), 33L))
                 .thenReturn(true);
         when(reservationService.moveToAsset(eq(33L), eq(ASSET_ID), eq(SUB_ASSET_ID), any()))
@@ -645,11 +658,11 @@ class ReservationLifecycleServiceTest {
         when(reservationRepository.findCheckedOutDueForReturnReminder(now, now.plusMinutes(15)))
                 .thenReturn(List.of(returnDue));
         when(catalogApi.findAssetsByIds(any())).thenReturn(Map.of(ASSET_ID, asset1, SUB_ASSET_ID, asset2));
-        when(reservationService.markPickupReminded(41L, 30))
-                .thenReturn(Optional.of(new ReservationService.ReminderTarget(
+        when(transitionService.markPickupReminded(41L, 30))
+                .thenReturn(Optional.of(new ReservationLifecycleTransitionService.ReminderTarget(
                         101L, ASSET_ID, pickupDue.getStartTime(), pickupDue.getEndTime())));
-        when(reservationService.markReturnReminded(42L, 15))
-                .thenReturn(Optional.of(new ReservationService.ReminderTarget(
+        when(transitionService.markReturnReminded(42L, 15))
+                .thenReturn(Optional.of(new ReservationLifecycleTransitionService.ReminderTarget(
                         102L, SUB_ASSET_ID, returnDue.getStartTime(), returnDue.getEndTime())));
 
         int sent = lifecycleService.sendUpcomingReminders();
@@ -709,8 +722,8 @@ class ReservationLifecycleServiceTest {
         when(reservationRepository.findCheckedOutDueForReturnReminder(now, now.plusMinutes(15)))
                 .thenReturn(List.of(returnDue));
         when(catalogApi.findAssetsByIds(Set.of(SUB_ASSET_ID))).thenReturn(Map.of(SUB_ASSET_ID, asset2));
-        when(reservationService.markReturnReminded(43L, 15))
-                .thenReturn(Optional.of(new ReservationService.ReminderTarget(
+        when(transitionService.markReturnReminded(43L, 15))
+                .thenReturn(Optional.of(new ReservationLifecycleTransitionService.ReminderTarget(
                         102L, SUB_ASSET_ID, returnDue.getStartTime(), returnDue.getEndTime())));
 
         int sent = lifecycleService.sendUpcomingReminders();
@@ -753,9 +766,9 @@ class ReservationLifecycleServiceTest {
         when(reservationRepository.findCheckedOutDueForReturnReminder(now, now.plusMinutes(15)))
                 .thenReturn(List.of(alreadyRemindedReturn));
         when(catalogApi.findAssetsByIds(any())).thenThrow(new RuntimeException("Catalog unreachable"));
-        when(reservationService.markPickupReminded(51L, 30))
+        when(transitionService.markPickupReminded(51L, 30))
                 .thenThrow(new ObjectOptimisticLockingFailureException(Reservation.class, 51L));
-        when(reservationService.markReturnReminded(52L, 15)).thenReturn(Optional.empty());
+        when(transitionService.markReturnReminded(52L, 15)).thenReturn(Optional.empty());
 
         int sent = lifecycleService.sendUpcomingReminders();
 
@@ -764,5 +777,121 @@ class ReservationLifecycleServiceTest {
                         "skipped/errored reminders must not increment sentCount or emit emails; see ReservationLifecycleService.sendUpcomingReminders")
                 .isZero();
         verify(notificationService, never()).notifyUser(anyLong(), any(), any());
+    }
+
+    @Test
+    @DisplayName("sendUpcomingReminders falls back to catalogApi.getAsset when booking moved before locking")
+    void sendUpcomingRemindersFallsBackWhenBookingReassignedBeforeLock() {
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        Reservation pickupDue = new Reservation(
+                101L,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 10, 25),
+                LocalDateTime.of(2026, 11, 2, 12, 0),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        ReflectionTestUtils.setField(pickupDue, "id", 61L);
+
+        AssetSummary originalAsset =
+                new AssetSummary(ASSET_ID, "Broken Scope", "DS1054Z", 1L, 1L, AssetStatus.UNDER_MAINTENANCE);
+        AssetSummary movedSubstitute =
+                new AssetSummary(SUB_ASSET_ID, "Backup Scope", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE);
+
+        when(reservationRepository.findConfirmedDueForPickupReminder(now, now.plusMinutes(30)))
+                .thenReturn(List.of(pickupDue));
+        when(reservationRepository.findCheckedOutDueForReturnReminder(now, now.plusMinutes(15)))
+                .thenReturn(List.of());
+        when(catalogApi.findAssetsByIds(Set.of(ASSET_ID))).thenReturn(Map.of(ASSET_ID, originalAsset));
+        when(transitionService.markPickupReminded(61L, 30))
+                .thenReturn(Optional.of(new ReservationLifecycleTransitionService.ReminderTarget(
+                        101L, SUB_ASSET_ID, pickupDue.getStartTime(), pickupDue.getEndTime())));
+        when(catalogApi.getAsset(SUB_ASSET_ID)).thenReturn(movedSubstitute);
+
+        int sent = lifecycleService.sendUpcomingReminders();
+
+        assertThat(sent)
+                .as(
+                        "moved reminder must succeed using fallback asset name; see ReservationLifecycleService.sendUpcomingReminders")
+                .isEqualTo(1);
+        verify(catalogApi).getAsset(SUB_ASSET_ID);
+        verify(notificationService)
+                .notifyUser(
+                        eq(101L),
+                        eq("Upcoming Equipment Pickup"),
+                        eq(
+                                "Reminder: pick up Backup Scope at 10:25 (reservation #61). Open Pickup pass in the app to show your desk code."));
+    }
+
+    @Test
+    @DisplayName("sendUpcomingReminders caches fallback substitute assets and falls back cleanly on null")
+    void sendUpcomingRemindersCachesFallbackSubstituteAssetAndHandlesNullFallback() {
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        Reservation firstMoved = new Reservation(
+                101L,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 10, 20),
+                LocalDateTime.of(2026, 11, 2, 11, 0),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        ReflectionTestUtils.setField(firstMoved, "id", 71L);
+
+        Reservation secondMoved = new Reservation(
+                102L,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 10, 25),
+                LocalDateTime.of(2026, 11, 2, 11, 30),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        ReflectionTestUtils.setField(secondMoved, "id", 72L);
+
+        Reservation missingFallback = new Reservation(
+                103L,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 10, 30),
+                LocalDateTime.of(2026, 11, 2, 12, 0),
+                LocalDateTime.of(2026, 11, 1, 14, 0));
+        ReflectionTestUtils.setField(missingFallback, "id", 73L);
+
+        AssetSummary originalAsset =
+                new AssetSummary(ASSET_ID, "Broken Scope", "DS1054Z", 1L, 1L, AssetStatus.UNDER_MAINTENANCE);
+        AssetSummary movedSubstitute =
+                new AssetSummary(SUB_ASSET_ID, "Backup Scope", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE);
+
+        when(reservationRepository.findConfirmedDueForPickupReminder(now, now.plusMinutes(30)))
+                .thenReturn(List.of(firstMoved, secondMoved, missingFallback));
+        when(reservationRepository.findCheckedOutDueForReturnReminder(now, now.plusMinutes(15)))
+                .thenReturn(List.of());
+        when(catalogApi.findAssetsByIds(Set.of(ASSET_ID))).thenReturn(Map.of(ASSET_ID, originalAsset));
+        when(transitionService.markPickupReminded(71L, 30))
+                .thenReturn(Optional.of(new ReservationLifecycleTransitionService.ReminderTarget(
+                        101L, SUB_ASSET_ID, firstMoved.getStartTime(), firstMoved.getEndTime())));
+        when(transitionService.markPickupReminded(72L, 30))
+                .thenReturn(Optional.of(new ReservationLifecycleTransitionService.ReminderTarget(
+                        102L, SUB_ASSET_ID, secondMoved.getStartTime(), secondMoved.getEndTime())));
+        when(transitionService.markPickupReminded(73L, 30))
+                .thenReturn(Optional.of(new ReservationLifecycleTransitionService.ReminderTarget(
+                        103L, 999L, missingFallback.getStartTime(), missingFallback.getEndTime())));
+        when(catalogApi.getAsset(SUB_ASSET_ID)).thenReturn(movedSubstitute);
+        when(catalogApi.getAsset(999L)).thenReturn(null);
+
+        int sent = lifecycleService.sendUpcomingReminders();
+
+        assertThat(sent)
+                .as(
+                        "moved and null-fallback reminders must all be delivered; see ReservationLifecycleService.sendUpcomingReminders")
+                .isEqualTo(3);
+        // Mockito's single-arg verify asserts exact invocation count of 1 (proving cache reuse).
+        verify(catalogApi).getAsset(SUB_ASSET_ID);
+        verify(notificationService)
+                .notifyUser(
+                        eq(102L),
+                        eq("Upcoming Equipment Pickup"),
+                        eq(
+                                "Reminder: pick up Backup Scope at 10:25 (reservation #72). Open Pickup pass in the app to show your desk code."));
+        verify(notificationService)
+                .notifyUser(
+                        eq(103L),
+                        eq("Upcoming Equipment Pickup"),
+                        eq(
+                                "Reminder: pick up Asset #999 at 10:30 (reservation #73). Open Pickup pass in the app to show your desk code."));
     }
 }
