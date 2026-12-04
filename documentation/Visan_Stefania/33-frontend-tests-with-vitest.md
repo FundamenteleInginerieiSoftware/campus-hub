@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead, CI)
 **Date:** 2026-12-04
 **Files:** `frontend/package.json` (+ lock), `frontend/src/api/incidents.test.ts` (new), `frontend/src/api/errorMessages.test.ts` (new), `.github/workflows/ci.yml`, `docs/modules/frontend.md`, `docs/status-notes/Visan_Stefania/ci-frontend-vitest.md`, this folder's README
-**PR:** Refs #397
+**PR:** #491 (Refs #397)
 
 ---
 
