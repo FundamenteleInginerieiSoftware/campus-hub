@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { fetchAnsweredReturnFeedback } from '../../api/incidents.ts'
 import { subscribeLive } from '../../api/live.ts'
 import {
   acceptTransfer,
@@ -69,6 +70,10 @@ export function useMyReservationsState() {
   const [summary, setSummary] = useState<ReservationSummary>(INITIAL_SUMMARY)
   const [assetCache, setAssetCache] = useState<Record<number, AssetSummary>>({})
   const assetCacheRef = useRef<Record<number, AssetSummary>>({})
+  const [answeredFeedbackIds, setAnsweredFeedbackIds] = useState<Set<number> | null>(null)
+  // Keep in-session answers in a ref until tab/page/reload so ReturnFeedbackPrompt stays mounted
+  // long enough to announce "Thanks for the feedback." via role="status" (#409, #469 P2-6).
+  const sessionAnsweredFeedbackIdsRef = useRef<Set<number>>(new Set())
   const [reloadToken, setReloadToken] = useState(0)
 
   const [activeModal, setActiveModal] = useState<ReservationModalState>(null)
@@ -179,6 +184,18 @@ export function useMyReservationsState() {
       })
       .catch(() => {})
 
+    // Load already-answered booking ids so RETURNED rows don't flash or re-ask (#409, #469 P2-6).
+    fetchAnsweredReturnFeedback()
+      .then((ids) => {
+        if (ignore) return
+        const next = new Set(ids)
+        for (const id of sessionAnsweredFeedbackIdsRef.current) next.add(id)
+        setAnsweredFeedbackIds(next)
+      })
+      .catch(() => {
+        if (!ignore) setAnsweredFeedbackIds((prev) => prev ?? new Set())
+      })
+
     return () => {
       ignore = true
     }
@@ -238,7 +255,21 @@ export function useMyReservationsState() {
     }
   }, [listState.pageNumber, listState.filterTab, reloadToken])
 
+  function flushSessionAnsweredFeedback() {
+    if (sessionAnsweredFeedbackIdsRef.current.size === 0) return
+    setAnsweredFeedbackIds((prev) => {
+      const next = new Set(prev ?? [])
+      for (const id of sessionAnsweredFeedbackIdsRef.current) next.add(id)
+      return next
+    })
+  }
+
+  function markFeedbackAnswered(reservationId: number) {
+    sessionAnsweredFeedbackIdsRef.current.add(reservationId)
+  }
+
   function handleTabChange(val: string) {
+    flushSessionAnsweredFeedback()
     setListState({
       filterTab: val as ReservationFilterTab,
       pageNumber: 0,
@@ -250,6 +281,7 @@ export function useMyReservationsState() {
 
   function handlePageChange(newPage: number) {
     if (newPage === listState.pageNumber) return
+    flushSessionAnsweredFeedback()
     setListState((prev) => ({ ...prev, pageData: null, error: null, loading: true, pageNumber: newPage }))
   }
 
@@ -296,6 +328,8 @@ export function useMyReservationsState() {
     listState,
     summary,
     assetCache,
+    answeredFeedbackIds,
+    markFeedbackAnswered,
     activeModal,
     setActiveModal,
     feedback,
