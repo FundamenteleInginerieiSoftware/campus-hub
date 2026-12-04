@@ -3,7 +3,7 @@
 **Role:** Member 4 (user admin)
 **Date:** 2026-12-04
 **Files:** `backend/src/main/java/com/campus/user/admin/AdminUserController.java`, `backend/src/test/java/com/campus/user/admin/AdminUserFlowIT.java`, `docs/status-notes/Visan_Stefania/docs-user-admin-swagger-and-tests.md`, this folder's README
-**PR:** Refs #364, #467 (P2-7 and P2-8)
+**PR:** #492 (Refs #364, #467) (P2-7 and P2-8)
 
 ---
 
