@@ -75,6 +75,9 @@ export default function ExtendReservationModal({ reservation, assetName, onClose
     <Modal
       opened
       onClose={() => !loading && onClose()}
+      closeOnClickOutside={!loading}
+      closeOnEscape={!loading}
+      withCloseButton={!loading}
       title={<Text fw={600}>Extend Reservation #{reservation.id}</Text>}
       centered
     >
