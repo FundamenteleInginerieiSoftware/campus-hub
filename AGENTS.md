@@ -48,7 +48,7 @@ If the repo (`README.md`, `CONTRIBUTING.md`, `CODEOWNERS`, this file, `docs/deci
 
    Then save the marker: `git rev-parse origin/main > "$seen"`. If nothing changed, say so in one line.
    **Writing for teammates:** when a doc change needs a specific person, name them in the text ("Liviu: same for the audit table") so this brief picks it up.
-5. Look up the week (section 8), what they own, what is left for them (`docs/whats-left.md` **plus** the notes not folded yet in `docs/status/<Surname_Name>/`), and whether they must **WAIT** for someone (section 9). Then propose the next concrete step.
+5. Look up the week (section 8), what they own, what is left for them (`docs/whats-left.md` **plus** the notes not folded yet in `docs/status-notes/<Surname_Name>/`), and whether they must **WAIT** for someone (section 9). Then propose the next concrete step.
 
 | # | Name | GitHub | Owns |
 |---|---|---|---|
@@ -137,7 +137,7 @@ void lockForBooking(Long assetId);
 7. **Squash merge after 1 approval** from any teammate. Branch auto-deletes.
 8. **Sync daily:** `git fetch && git rebase origin/main`, then `git push --force-with-lease` (**only on your own branch**, never on `main` or someone else's branch).
 
-**PR checklist:** linked issue · `./gradlew build` passes · new logic has tests (happy path + at least one failure case) · Swagger annotations on new endpoints · migration version checked against `main` · no entity returned from a controller · `docs/api-contract.md` updated if the API changed · personal doc + your status note in `docs/status/` (End of every task) · screenshots for frontend PRs.
+**PR checklist:** linked issue · `./gradlew build` passes · new logic has tests (happy path + at least one failure case) · Swagger annotations on new endpoints · migration version checked against `main` · no entity returned from a controller · `docs/api-contract.md` updated if the API changed · personal doc + your status note in `docs/status-notes/` (End of every task) · screenshots for frontend PRs.
 
 **Flyway migrations** (`backend/src/main/resources/db/migration/`):
 - Name: `V<YYYY_MM_DD_HHMM>__<module>_<desc>.sql`, e.g. `V2026_10_20_1430__catalog_create_assets.sql` (confirm in `docs/decisions.md`).
@@ -148,13 +148,13 @@ void lockForBooking(Long assetId);
 
 **End of every task (the agent does this, in the same PR, before asking for review):** the docs travel with the code, so `main` always says what is really done and nobody has to write the status for you.
 1. **Personal doc:** add `documentation/<Surname_Name>/NN-<topic>.md` (Part 1 + Part 2, section 6), or update this PR's doc if it already has one.
-2. **Your status note: one new file per PR**, `docs/status/<Surname_Name>/<branch-name>.md` (same folder name as in `documentation/`; slashes in the branch name become `-`; the PR must **add** it, editing an older note doesn't count), with these lines (one or more of each; `-` when there is nothing):
+2. **Your status note: one new file per PR**, `docs/status-notes/<Surname_Name>/<branch-name>.md` (same folder name as in `documentation/`; slashes in the branch name become `-`; the PR must **add** it, editing an older note doesn't count), with these lines (one or more of each; `-` when there is nothing):
    ```
    Done: <what this PR finishes, in a few words> (#PR)
    Left: <what it leaves open in your area>
    Waits on: <what it now waits for, and from whom>
    ```
-   Add the PR number with a second push right after `gh pr create`. Template and example: `docs/status/README.md`.
+   Add the PR number with a second push right after `gh pr create`. Template and example: `docs/status-notes/README.md`.
 3. **Don't edit `docs/status.md`, the tables of `docs/whats-left.md` or section 7 of this file for status.** Once a week Matei runs `python3 scripts/fold-status.py`: it appends every note to `docs/status.md` (`Done`) and to your section of `docs/whats-left.md` (`Left`, `Waits on`), one line per PR, and deletes the notes. Each PR adds its own new file, so open PRs never edit the same line and never conflict over status. (Until 4 Dec every PR appended to the same long lines here and in `whats-left.md`, so nearly every PR hit merge conflicts.)
 4. **Shared docs this change touches:** `docs/api-contract.md` (API changed), `docs/modules/<module>.md` (public API or how to test changed), `docs/diagrams/` (entity or migration changed), `docs/decisions.md` (a team decision was made).
 
@@ -227,7 +227,7 @@ Need something not listed? **Stop and tell the user to talk to the team** (usual
   | Path | Content |
   |---|---|
   | `docs/status.md` | What is on `main`, by module and PR (was section 7 of this file). Only Matei's weekly fold edits it |
-  | `docs/status/<Surname_Name>/` | One status note per open or freshly merged PR (`Done` / `Left` / `Waits on`), folded weekly |
+  | `docs/status-notes/<Surname_Name>/` | One status note per open or freshly merged PR (`Done` / `Left` / `Waits on`), folded weekly |
   | `docs/whats-left.md` | What is still to do, per member. PRs add `Left` lines through their status note |
   | `docs/decisions.md` | Every team decision + date (kickoff defaults, business rule numbers, real week dates) |
   | `docs/requirements/<module>.md` | User stories with Given/When/Then acceptance criteria, business rules, glossary |

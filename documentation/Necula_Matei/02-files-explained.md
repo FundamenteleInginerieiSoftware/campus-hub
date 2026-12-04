@@ -13,7 +13,7 @@ campus-hub/
 │   ├── ISSUE_TEMPLATE/  bug.md  task.md  user-story.md  config.yml
 │   └── workflows/ci.yml  docs-check.yml  deploy.yml  sync-wiki.yml   (docs-check: 50, 91; deploy: 59, sync-wiki: 64)
 ├── docs/  decisions.md  api-contract.md  plan-w4-w6.md  whats-left.md  status.md   (status.md: 91)
-│   ├── status/README.md + one note per PR                (91-status-notes-no-conflicts.md)
+│   ├── status-notes/README.md + one note per PR          (91-status-notes-no-conflicts.md, 92-status-readable.md)
 │   ├── reusable-template-blueprint.md  runbook.md        (74-template-blueprint-report-runbook.md)
 │   ├── superpowers/specs/ + plans/                       (38-project-assistant-design.md)
 │   ├── adr/  001-local-first … 005-aws-account-free-plan        (AWS ADRs)
@@ -95,7 +95,7 @@ campus-hub/
 | `CONTRIBUTING.md` | The team rules in short: how to use Git, who owns which folder, database rules, code and test rules. |
 | `AGENTS.md` | Instructions for the AI assistants each of us uses, so they follow the same rules: who owns what, what never to do, what to wait for. |
 | `CLAUDE.md` | One line that tells Claude Code to read `AGENTS.md`. |
-| `.gitignore` | Files Git must never upload: build output, editor settings, passwords. |
+| `.gitignore` | Files Git must never upload: build output, editor settings, passwords, Python cache (`__pycache__/`, 92). |
 | `.gitattributes` | Same line endings on Windows, Mac and Linux, so files don't look "completely changed". |
 | `.editorconfig` | Same formatting basics in every editor (spaces, indentation, encoding). |
 | `Dockerfile` | The recipe for the box the app runs in on AWS: it builds the website, puts it inside the backend, and keeps only what is needed to run (`19-dockerfile.md`). |
@@ -108,7 +108,7 @@ campus-hub/
 | `pull_request_template.md` | The form every pull request starts with: what, why, how to test, a checklist. |
 | `ISSUE_TEMPLATE/` | Forms for new issues: bug, task, user story. |
 | `workflows/ci.yml` | The robot that builds and tests every pull request. It must be green before merging. |
-| `workflows/docs-check.yml` | A second, quick robot: when a pull request changes the app, it checks that the author also wrote their personal notes and added a status note in `docs/status/` (`50-docs-check.md`; status note since `91-status-notes-no-conflicts.md`). |
+| `workflows/docs-check.yml` | A second, quick robot: when a pull request changes the app, it checks that the author also wrote their personal notes and added a status note in `docs/status-notes/` (`50-docs-check.md`; status note since `91-status-notes-no-conflicts.md`). |
 | `workflows/deploy.yml` | The robot that puts `main` on AWS after `ci` is green: builds the app's image, uploads it, tells the server to switch to it and waits until the app answers. Logs in to AWS without any stored key (`59-deploy-workflow.md`). |
 | `workflows/sync-wiki.yml` | The robot that copies `PROGRESS.md` into the GitHub Wiki's `Home` page whenever the progress page or its sketches change on `main`, fixing image and file links automatically (`64-wiki-sync-and-readme-nav.md`). |
 | `copilot-instructions.md` | Tells GitHub Copilot to read and follow `AGENTS.md`. |
@@ -274,8 +274,8 @@ campus-hub/
 |---|---|
 | `docs/plan-w4-w6.md` | The detailed plan for weeks 4–6, up to the first milestone (M1, 15 Nov). |
 | `docs/whats-left.md` | One list per team member of what is still to do, week by week, until the defense. Since 4 Dec the open items from PRs arrive through the weekly fold of the status notes (`91-status-notes-no-conflicts.md`). |
-| `docs/status.md` | What is already on `main`, by module, with the PR numbers. Was section 7 of `AGENTS.md` until 4 Dec (moved word for word, `91-status-notes-no-conflicts.md`). |
-| `docs/status/README.md` | How to write a status note: one new small file per pull request (`Done`, `Left`, `Waits on`), so two pull requests never edit the same line. |
+| `docs/status.md` | What is already on `main`, by module, with the PR numbers: first what landed since 4 Dec, then everything before, one bullet per PR. Was section 7 of `AGENTS.md` until 4 Dec (moved word for word, `91-status-notes-no-conflicts.md`; made readable in `92-status-readable.md`). |
+| `docs/status-notes/README.md` | How to write a status note: one new small file per pull request (`Done`, `Left`, `Waits on`), so two pull requests never edit the same line. |
 | `scripts/fold-status.py` | My weekly tool: copies every status note into `docs/status.md` and `docs/whats-left.md`, one line per pull request, then deletes the notes. `--dry-run` shows what it would do. |
 
 ### `docs/`: AWS architecture (doc `09-aws-architecture.md`)
