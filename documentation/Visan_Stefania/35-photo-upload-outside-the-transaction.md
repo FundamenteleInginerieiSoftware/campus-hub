@@ -3,7 +3,7 @@
 **Role:** Member 4 (incidents)
 **Date:** 2026-12-04
 **Files:** `incident/service/IncidentPhotoService.java` (new), `incident/service/IncidentService.java`, `incident/web/IncidentController.java`, `IncidentPhotoServiceTest.java` (new), `IncidentServiceTest.java`, `IncidentControllerTest.java`, `IncidentFlowIT.java` (messages), `docs/modules/incident.md`, `docs/status-notes/Visan_Stefania/fix-incident-photo-outside-transaction.md`, this folder's README
-**PR:** Refs #364, #467 (P2-6)
+**PR:** #493 (Refs #364, #467, P2-6)
 
 ---
 

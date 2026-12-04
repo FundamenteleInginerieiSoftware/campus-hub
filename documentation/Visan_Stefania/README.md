@@ -53,7 +53,7 @@ Every document has two parts:
 | 31 | [`31-contact-reporter-and-notification-bell.md`](./31-contact-reporter-and-notification-bell.md) | Contact the reporter and the notification bell | #489 (Closes #432, Refs #411) | Contact button in the Incident queue with Liviu's `ContactUserModal`; `NotificationBell` mounted in the top bar |
 | 32 | [`32-was-it-working-return-feedback.md`](./32-was-it-working-return-feedback.md) | "Was it working?" after a return | #490 (Refs #409) | `return_feedback` table, own-booking/RETURNED/once rules, complaints per 100 h on Equipment health, `ReturnFeedbackPrompt` for Calin to mount |
 | 33 | [`33-frontend-tests-with-vitest.md`](./33-frontend-tests-with-vitest.md) | Frontend tests with Vitest | #491 (Refs #397) | `npm test` + CI step, first tests for `photoProblem` and `errorMessage`, how teammates add theirs |
-| 35 | [`35-photo-upload-outside-the-transaction.md`](./35-photo-upload-outside-the-transaction.md) | Photo upload outside the database transaction | Refs #364, #467 | `IncidentPhotoService` (no transaction) → store → short `attachStoredPhoto`; who deletes which file on each failure |
+| 35 | [`35-photo-upload-outside-the-transaction.md`](./35-photo-upload-outside-the-transaction.md) | Photo upload outside the database transaction | #493 (Refs #364, #467) | `IncidentPhotoService` (no transaction) → store → short `attachStoredPhoto`; who deletes which file on each failure |
 
 ---
 
