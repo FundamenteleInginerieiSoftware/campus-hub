@@ -1,4 +1,5 @@
 import { Button, Group, Modal, Stack, Text, Textarea, TextInput } from '@mantine/core'
+import { useMediaQuery } from '@mantine/hooks'
 import { IconMailForward } from '@tabler/icons-react'
 import { useState, type FormEvent } from 'react'
 import { MAX_BODY_LENGTH, MAX_SUBJECT_LENGTH, sendAdminMessage } from '../api/notifications.ts'
@@ -158,6 +159,7 @@ export default function ContactUserModal({
   onClose,
   onSent,
 }: ContactUserModalProps) {
+  const isPhone = useMediaQuery('(max-width: 36em)')
   const [sending, setSending] = useState(false)
 
   return (
@@ -166,6 +168,7 @@ export default function ContactUserModal({
       onClose={onClose}
       title="Contact student"
       centered
+      fullScreen={isPhone}
       closeOnClickOutside={!sending}
       closeOnEscape={!sending}
       withCloseButton={!sending}

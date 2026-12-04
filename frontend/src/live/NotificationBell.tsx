@@ -243,7 +243,7 @@ export default function NotificationBell() {
                         {item.subject}
                       </Text>
                       {isUnread ? (
-                        <Badge size="xs" color="blue" variant="dot" style={{ flexShrink: 0 }}>
+                        <Badge size="xs" color="campus" variant="dot" style={{ flexShrink: 0 }}>
                           New
                         </Badge>
                       ) : null}

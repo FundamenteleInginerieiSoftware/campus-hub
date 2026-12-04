@@ -11,7 +11,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core'
-import { useDebouncedValue, useDisclosure } from '@mantine/hooks'
+import { useDebouncedValue, useDisclosure, useMediaQuery } from '@mantine/hooks'
 import { IconEdit, IconPlus, IconQrcode, IconSearch, IconTrash } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import {
@@ -44,6 +44,7 @@ export default function InventoryAssetsTab({
   onTotalChange,
   onError,
 }: InventoryAssetsTabProps) {
+  const isPhone = useMediaQuery('(max-width: 36em)')
   const [assetsPage, setAssetsPage] = useState<PageResponse<Asset>>({
     content: [],
     page: 0,
@@ -198,38 +199,8 @@ export default function InventoryAssetsTab({
         </div>
       ),
     },
-    {
-      header: 'Serial Number',
-      render: (a) => (
-        <Text size="sm" ff="monospace">
-          {a.serialNumber}
-        </Text>
-      ),
-    },
-    {
-      header: 'Category',
-      render: (a) => (
-        <Badge variant="light" color="blue" size="sm">
-          {a.categoryName}
-        </Badge>
-      ),
-    },
-    {
-      header: 'Lab Room',
-      render: (a) => (
-        <Text size="sm">
-          {a.labRoomCode} ({a.labRoomName})
-        </Text>
-      ),
-    },
-    {
-      header: 'Status',
-      render: (a) => (
-        <Badge color={statusBadgeColor(a.status)} variant="filled" size="sm">
-          {a.status}
-        </Badge>
-      ),
-    },
+    // Bug fixed (#468): Actions was the last column so Edit/Retire were off-screen at 390 px.
+    // Moving it right after Equipment keeps row actions visible and gives a natural Tab order.
     {
       header: 'Actions',
       render: (a) => (
@@ -240,14 +211,21 @@ export default function InventoryAssetsTab({
                 <ActionIcon
                   variant="subtle"
                   color="gray"
-                  aria-label="Print QR label"
+                  size="lg"
+                  aria-label={`Print QR label for ${a.name}`}
                   onClick={() => setQrLabelAsset(a)}
                 >
                   <IconQrcode size={16} />
                 </ActionIcon>
               </Tooltip>
               <Tooltip label="Edit equipment details">
-                <ActionIcon variant="subtle" color="blue" onClick={() => handleOpenEditAsset(a)}>
+                <ActionIcon
+                  variant="subtle"
+                  color="campus"
+                  size="lg"
+                  aria-label={`Edit ${a.name}`}
+                  onClick={() => handleOpenEditAsset(a)}
+                >
                   <IconEdit size={16} />
                 </ActionIcon>
               </Tooltip>
@@ -255,6 +233,8 @@ export default function InventoryAssetsTab({
                 <ActionIcon
                   variant="subtle"
                   color="red"
+                  size="lg"
+                  aria-label={`Retire ${a.name}`}
                   onClick={() => {
                     setRetiringAsset(a)
                     setRetireModalError(null)
@@ -273,13 +253,52 @@ export default function InventoryAssetsTab({
         </Group>
       ),
     },
+    {
+      header: 'Serial Number',
+      render: (a) => (
+        <Text size="sm" ff="monospace">
+          {a.serialNumber}
+        </Text>
+      ),
+    },
+    {
+      header: 'Category',
+      render: (a) => (
+        <Badge
+          variant="light"
+          color="campus"
+          size="sm"
+          style={{ overflow: 'visible', textOverflow: 'clip' }}
+          styles={{ label: { overflow: 'visible', textOverflow: 'clip' } }}
+        >
+          {a.categoryName}
+        </Badge>
+      ),
+    },
+    {
+      header: 'Lab Room',
+      render: (a) => (
+        <Text size="sm">
+          {a.labRoomCode} ({a.labRoomName})
+        </Text>
+      ),
+    },
+    {
+      header: 'Status',
+      render: (a) => (
+        <Badge color={statusBadgeColor(a.status)} variant="light" size="sm">
+          {a.status}
+        </Badge>
+      ),
+    },
   ]
 
   return (
     <>
       <Stack gap="md">
-        <Group justify="space-between" align="center">
+        <Group justify="space-between" align="center" wrap="wrap">
           <TextInput
+            aria-label="Search equipment"
             placeholder="Search equipment..."
             value={assetSearchQuery}
             onChange={(e) => {
@@ -287,7 +306,8 @@ export default function InventoryAssetsTab({
               setAssetCurrentPage(0)
             }}
             leftSection={<IconSearch size={16} />}
-            style={{ width: 320 }}
+            w="100%"
+            maw={320}
           />
 
           <Button leftSection={<IconPlus size={16} />} onClick={handleOpenAddAsset}>
@@ -316,6 +336,7 @@ export default function InventoryAssetsTab({
         title={editingAsset ? 'Edit Equipment Asset' : 'Add New Equipment Asset'}
         size="lg"
         centered
+        fullScreen={isPhone}
       >
         <Stack gap="sm">
           {assetModalError ? <ErrorAlert error={assetModalError} /> : null}

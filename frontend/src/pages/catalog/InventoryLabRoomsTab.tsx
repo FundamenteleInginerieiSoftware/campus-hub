@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Group, Modal, Paper, Stack, Table, Text, TextInput, Tooltip } from '@mantine/core'
-import { useDisclosure } from '@mantine/hooks'
+import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import { IconEdit, IconPlus, IconTrash } from '@tabler/icons-react'
 import { useState } from 'react'
 import { createLabRoom, deleteLabRoom, updateLabRoom, type LabRoom } from '../../api/catalog.ts'
@@ -11,6 +11,7 @@ interface InventoryLabRoomsTabProps {
 }
 
 export default function InventoryLabRoomsTab({ labRooms, onChanged }: InventoryLabRoomsTabProps) {
+  const isPhone = useMediaQuery('(max-width: 36em)')
   const [roomModalOpened, { open: openRoomModal, close: closeRoomModal }] = useDisclosure(false)
   const [editingRoom, setEditingRoom] = useState<LabRoom | null>(null)
   const [roomFormCode, setRoomFormCode] = useState('')
@@ -94,60 +95,71 @@ export default function InventoryLabRoomsTab({ labRooms, onChanged }: InventoryL
           </Button>
         </Group>
 
-        <Paper withBorder radius="md">
-          <Table striped highlightOnHover verticalSpacing="sm">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th style={{ width: 60 }}>ID</Table.Th>
-                <Table.Th style={{ width: 120 }}>Code</Table.Th>
-                <Table.Th style={{ width: 240 }}>Name</Table.Th>
-                <Table.Th>Building</Table.Th>
-                <Table.Th style={{ width: 120 }}>Actions</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {labRooms.length === 0 ? (
+        {/* ScrollContainer prevents sideways page overflow on 390 px phones (WCAG 1.4.10, #468). */}
+        <Paper withBorder radius="md" bg="var(--app-surface)">
+          <Table.ScrollContainer minWidth={560}>
+            <Table striped highlightOnHover verticalSpacing="sm">
+              <Table.Thead>
                 <Table.Tr>
-                  <Table.Td colSpan={5} style={{ textAlign: 'center' }}>
-                    No lab rooms found.
-                  </Table.Td>
+                  <Table.Th>ID</Table.Th>
+                  <Table.Th>Code</Table.Th>
+                  <Table.Th>Name</Table.Th>
+                  <Table.Th>Building</Table.Th>
+                  <Table.Th style={{ width: 120 }}>Actions</Table.Th>
                 </Table.Tr>
-              ) : (
-                labRooms.map((r) => (
-                  <Table.Tr key={r.id}>
-                    <Table.Td>{r.id}</Table.Td>
-                    <Table.Td fw={700} ff="monospace">
-                      {r.code}
-                    </Table.Td>
-                    <Table.Td>{r.name}</Table.Td>
-                    <Table.Td c="dimmed">{r.building || '—'}</Table.Td>
-                    <Table.Td>
-                      <Group gap="xs">
-                        <Tooltip label="Edit lab room">
-                          <ActionIcon variant="subtle" color="blue" onClick={() => handleOpenEditRoom(r)}>
-                            <IconEdit size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                        <Tooltip label="Delete lab room">
-                          <ActionIcon
-                            variant="subtle"
-                            color="red"
-                            onClick={() => {
-                              setDeletingRoom(r)
-                              setDeleteModalError(null)
-                              openDeleteRoomModal()
-                            }}
-                          >
-                            <IconTrash size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                      </Group>
+              </Table.Thead>
+              <Table.Tbody>
+                {labRooms.length === 0 ? (
+                  <Table.Tr>
+                    <Table.Td colSpan={5} style={{ textAlign: 'center' }}>
+                      No lab rooms found.
                     </Table.Td>
                   </Table.Tr>
-                ))
-              )}
-            </Table.Tbody>
-          </Table>
+                ) : (
+                  labRooms.map((r) => (
+                    <Table.Tr key={r.id}>
+                      <Table.Td>{r.id}</Table.Td>
+                      <Table.Td fw={700} ff="monospace">
+                        {r.code}
+                      </Table.Td>
+                      <Table.Td>{r.name}</Table.Td>
+                      <Table.Td c="dimmed">{r.building || '—'}</Table.Td>
+                      <Table.Td>
+                        <Group gap="xs" wrap="nowrap">
+                          <Tooltip label="Edit lab room">
+                            <ActionIcon
+                              variant="subtle"
+                              color="campus"
+                              size="lg"
+                              aria-label={`Edit lab room ${r.code}`}
+                              onClick={() => handleOpenEditRoom(r)}
+                            >
+                              <IconEdit size={16} />
+                            </ActionIcon>
+                          </Tooltip>
+                          <Tooltip label="Delete lab room">
+                            <ActionIcon
+                              variant="subtle"
+                              color="red"
+                              size="lg"
+                              aria-label={`Delete lab room ${r.code}`}
+                              onClick={() => {
+                                setDeletingRoom(r)
+                                setDeleteModalError(null)
+                                openDeleteRoomModal()
+                              }}
+                            >
+                              <IconTrash size={16} />
+                            </ActionIcon>
+                          </Tooltip>
+                        </Group>
+                      </Table.Td>
+                    </Table.Tr>
+                  ))
+                )}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
         </Paper>
       </Stack>
 
@@ -161,6 +173,7 @@ export default function InventoryLabRoomsTab({ labRooms, onChanged }: InventoryL
         withCloseButton={!roomFormLoading}
         title={editingRoom ? 'Edit Lab Room' : 'Add New Lab Room'}
         centered
+        fullScreen={isPhone}
       >
         <Stack gap="sm">
           {formModalError ? <ErrorAlert error={formModalError} /> : null}
