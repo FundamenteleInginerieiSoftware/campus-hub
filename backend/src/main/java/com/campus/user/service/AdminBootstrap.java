@@ -3,7 +3,6 @@ package com.campus.user.service;
 import com.campus.user.api.Role;
 import com.campus.user.domain.User;
 import com.campus.user.repository.UserRepository;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import lombok.extern.slf4j.Slf4j;
@@ -57,8 +56,7 @@ public class AdminBootstrap implements CommandLineRunner {
         }
         // Same limits as RegisterRequest. A bad value stops the app at startup with this message,
         // instead of creating an admin nobody can log in with (BCrypt only reads 72 bytes).
-        int bytes = password.getBytes(StandardCharsets.UTF_8).length;
-        if (password.length() < 8 || bytes > 72) {
+        if (password.length() < 8 || !PasswordRules.fitsBcrypt(password)) {
             throw new IllegalStateException("ADMIN_PASSWORD must be 8 characters to 72 bytes long");
         }
         userRepository.save(new User(

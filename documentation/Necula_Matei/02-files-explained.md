@@ -645,3 +645,10 @@ Result: `./gradlew build` → BUILD SUCCESSFUL, 32 tests (6 after #13, +2 for us
 | `backend/src/test/java/com/campus/user/repository/PasswordResetTokenRepositoryTest.java` | `@DataJpaTest` against real PostgreSQL (`campus_test`): `findUsableUserIdByTokenHash` boundary (`expiresAt == now`), scoped `markUnusedAsUsed`, strict `>` cutoff on `countByUserIdAndCreatedAtAfter`, `findByTokenHashForUpdate` row lock, and `ON DELETE CASCADE` on user deletion. |
 | `backend/src/test/java/com/campus/project/ProjectFlowIT.java` | `@SpringBootTest` + `MockMvc` + `@Transactional` (reuses cached context): unauthenticated 401, RO/EN project search, live slot availability via Liviu's `CatalogApi` and Calin's `ReservationApi`, real `POST /api/v1/projects/{slug}/reserve` bundle booking, and 409 `PROJECT_COMPONENT_UNAVAILABLE` for a second student. |
 | `backend/src/test/resources/projects-valid/unsorted-filenames/{a-second,z-first}.json`, `projects-invalid/null-root/null.json` | Test fixtures for `ProjectLibraryTest`: out-of-order filenames verifying slug sorting, and a root `null` JSON file verifying startup rejection. |
+
+## Code-quality cleanup (`95-code-quality-cleanup.md`)
+
+| File | What it does |
+|---|---|
+| `backend/src/main/java/com/campus/user/service/PasswordRules.java` | The BCrypt 72-byte password limit in one place: `MAX_BCRYPT_BYTES = 72` (a compile-time constant, so `@Size(max = ...)` accepts it) and a null-safe `fitsBcrypt(String)`. Replaces 6 copies in `AuthService`, `UserService`, `AdminBootstrap`, `RegisterRequest`, `ChangePasswordRequest`, `ResetPasswordRequest`. |
+| `backend/src/test/java/com/campus/user/service/PasswordRulesTest.java` | 4 plain JUnit tests: null does not fit, 72 vs 73 ASCII bytes, 36 vs 37 x "ș" (2 bytes each). |

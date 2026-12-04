@@ -125,6 +125,7 @@ pitest {
     // SecurityConfig's @Bean methods run once, when Spring starts. PIT runs many mutants in one JVM and
     // Spring reuses the context it already started, so these mutants always "survive" even though a
     // broken bean would stop the app. The lambdas inside them run on every request and stay mutated.
+    // Keep in sync with the method names in config/SecurityConfig.java (PIT matches names, not classes).
     excludedMethods = [
         'apiChain',
         'requestRejectedHandler',

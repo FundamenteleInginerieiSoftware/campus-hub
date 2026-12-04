@@ -1,12 +1,12 @@
 package com.campus.user.web;
 
+import com.campus.user.service.PasswordRules;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Body of POST /api/v1/auth/register. With {@code @Valid} on the controller parameter, Spring
@@ -16,9 +16,8 @@ import java.nio.charset.StandardCharsets;
 public record RegisterRequest(
         @Schema(example = "ana.popescu@campus.test") @NotBlank @Email @Size(max = 255)
         String email,
-        // 72 is BCrypt's limit, but in bytes: letters like "ș" take 2 bytes, so a long password full
-        // of them can still be too long for BCrypt. Contract rule, still to confirm (api-contract §3).
-        @Schema(example = "parola123") @NotBlank @Size(min = 8, max = 72)
+        // BCrypt's limit is in bytes, not characters (see PasswordRules): the bytes are checked below.
+        @Schema(example = "parola123") @NotBlank @Size(min = 8, max = PasswordRules.MAX_BCRYPT_BYTES)
         String password,
 
         @Schema(example = "Ana Popescu") @NotBlank @Size(max = 100)
@@ -39,6 +38,6 @@ public record RegisterRequest(
     @JsonIgnore
     @AssertTrue(message = "must be at most 72 bytes (letters like ș count twice)")
     public boolean isPasswordWithinBcryptLimit() {
-        return password == null || password.getBytes(StandardCharsets.UTF_8).length <= 72;
+        return password == null || PasswordRules.fitsBcrypt(password);
     }
 }
