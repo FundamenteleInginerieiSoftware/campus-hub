@@ -20,6 +20,9 @@ export type AssetReliabilityItem = {
   vsModel: number | null
   level: ReliabilityLevel
   reason: string
+  // #409: thumbs-down answers to "Was it working?" after a return, and the same per 100 h of use.
+  complaints: number
+  complaintsPer100h: number
 }
 
 export type ReliabilityReport = {

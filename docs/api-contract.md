@@ -206,7 +206,7 @@ The frontend shows a message per `code` (fall back to `detail`). Never put stack
 
 ### Incidents (Stefania)
 
-`INCIDENT_NOT_FOUND` 404 · `PHOTO_NOT_FOUND` 404 · `INVALID_PHOTO_TYPE` 400 · `INVALID_INCIDENT_STATUS_TRANSITION` 409 · `TOO_MANY_OPEN_INCIDENTS` 409 (#229) (+ `ASSET_NOT_FOUND`, `ASSET_RETIRED` and `PHOTO_TOO_LARGE` above)
+`INCIDENT_NOT_FOUND` 404 · `PHOTO_NOT_FOUND` 404 · `INVALID_PHOTO_TYPE` 400 · `INVALID_INCIDENT_STATUS_TRANSITION` 409 · `TOO_MANY_OPEN_INCIDENTS` 409 (#229) · `FEEDBACK_NOT_ALLOWED` 409 · `FEEDBACK_ALREADY_GIVEN` 409 (#409) (+ `ASSET_NOT_FOUND`, `ASSET_RETIRED` and `PHOTO_TOO_LARGE` above)
 
 ### Projects (Matei)
 
@@ -275,13 +275,20 @@ Rules (decisions.md, "User admin"): an admin can't disable or demote themselves;
 
 After the report commits, `AssetDamagedEvent(incidentId, assetId, reportedById, occurredAt)` starts Calin's reassignment engine.
 
+### Return feedback, "Was it working?" (Stefania, #409)
+
+| Method & path | Access | Request | Response | Errors |
+|---|---|---|---|---|
+| `POST /api/v1/incidents/return-feedback` | logged in, own booking | `{"reservationId": 40, "ok": false, "note": "loose probe"}` (`note` optional, max 500; blank = none) | `201` + `{"id","reservationId","assetId","ok","note","createdAt"}`. One answer per booking; `ok: false` counts as a complaint in the reliability report | 400 `VALIDATION_FAILED`, 401, 404 `RESERVATION_NOT_FOUND` (also someone else's booking), 409 `FEEDBACK_NOT_ALLOWED` (booking not `RETURNED`), 409 `FEEDBACK_ALREADY_GIVEN` |
+| `GET /api/v1/incidents/return-feedback/me` | logged in | – | `200` + `[40, 42]`: ids of my bookings that already have an answer | 401 |
+
 ### Equipment reliability (Stefania)
 
 | Method & path | Access | Request | Response | Errors |
 |---|---|---|---|---|
 | `GET /api/v1/admin/reliability?days=180` | admin | – | `200` + `ReliabilityReportResponse`: the units with at least one failure in the last `days` days, worst first. Not paged. `days` 30–365, default 180 | 400 `VALIDATION_FAILED` (`days` outside 30–365), 401, 403 |
 
-A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `HIGH`/`CRITICAL` ones. `usageHours` comes from Calin's `ReservationApi.usedMinutesByAsset` (check-out → return). `failuresPer100h = failures × 100 / max(usageHours, 10)`. `vsModel` compares the unit with the **other** units of the same model together (`null` when they have less than 10 h of use together or never failed). **Level:** `INSPECT` = at least 3 failures, or at least 2 and `vsModel` ≥ 2.0; `WATCH` = at least 1 failure; units without failures are not listed. **Order:** `INSPECT` first, then `failuresPer100h` (highest first), then `assetId`. Every number has one decimal; `mtbfHours`, `avgRepairHours` and `vsModel` can be `null` (never `NaN`). Calculated on every call, nothing stored; an asset the catalog no longer knows is skipped.
+A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `HIGH`/`CRITICAL` ones. `usageHours` comes from Calin's `ReservationApi.usedMinutesByAsset` (check-out → return). `failuresPer100h = failures × 100 / max(usageHours, 10)`. `vsModel` compares the unit with the **other** units of the same model together (`null` when they have less than 10 h of use together or never failed). **Level:** `INSPECT` = at least 3 failures, or at least 2 and `vsModel` ≥ 2.0; `WATCH` = at least 1 failure; units without failures are not listed. **Complaints (#409):** `complaints` = thumbs-down answers after a return in the window, `complaintsPer100h = complaints × 100 / max(usageHours, 10)`; shown next to the failures, they never change the level or who is listed. **Order:** `INSPECT` first, then `failuresPer100h` (highest first), then `assetId`. Every number has one decimal; `mtbfHours`, `avgRepairHours` and `vsModel` can be `null` (never `NaN`). Calculated on every call, nothing stored; an asset the catalog no longer knows is skipped.
 
 ```json
 // ReliabilityReportResponse
@@ -291,7 +298,8 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
     "assetId": 2, "assetName": "Oscilloscope DS1054Z #2", "model": "DS1054Z", "status": "AVAILABLE",
     "failures": 2, "severeFailures": 1, "usageHours": 40.0, "failuresPer100h": 5.0,
     "mtbfHours": 20.0, "avgRepairHours": null, "vsModel": 6.0, "level": "INSPECT",
-    "reason": "2 incidents in the last 180 days; fails 6.0× more often than other DS1054Z units"
+    "reason": "2 incidents in the last 180 days; fails 6.0× more often than other DS1054Z units",
+    "complaints": 1, "complaintsPer100h": 2.5
   }]
 }
 ```

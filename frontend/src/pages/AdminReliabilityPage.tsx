@@ -117,6 +117,11 @@ export default function AdminReliabilityPage() {
     },
     { header: 'Hours used', render: (r) => oneDecimal(r.usageHours) },
     { header: 'Per 100 h', render: (r) => oneDecimal(r.failuresPer100h) },
+    // #409: students' thumbs down after a return. Shown next to the failures, but only incidents decide the level.
+    {
+      header: 'Complaints per 100 h',
+      render: (r) => (r.complaints === 0 ? '–' : `${oneDecimal(r.complaintsPer100h)} (${r.complaints})`),
+    },
     { header: 'Vs. model', render: (r) => oneDecimal(r.vsModel, '×') },
     {
       header: 'Why',
@@ -198,7 +203,8 @@ export default function AdminReliabilityPage() {
           (#467 item 14). Same numbers as ReliabilityCalculator. */}
       <Text size="sm" c="dimmed" mb="sm">
         <b>Inspect</b> = send the unit for inspection (3 or more failures, or 2 or more and failing at least 2x as
-        often as its model). <b>Watch</b> = keep an eye on it (at least 1 failure).
+        often as its model). <b>Watch</b> = keep an eye on it (at least 1 failure). <b>Complaints</b> = students who
+        answered &quot;No&quot; to &quot;Was it working?&quot; after a return; shown, but they don't change the level.
       </Text>
       {/* On an error the table is hidden, so "Every unit is healthy" is never shown for a report that failed. */}
       {!error && (

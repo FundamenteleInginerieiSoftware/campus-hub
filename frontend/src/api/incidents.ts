@@ -191,3 +191,27 @@ export function severityColor(severity: IncidentSeverity): string {
       return 'red'
   }
 }
+
+// "Was it working?" after a return (#409). One answer per RETURNED booking; ok = false is a complaint that the
+// Equipment health page counts per unit. Errors: 404 RESERVATION_NOT_FOUND (also someone else's booking),
+// 409 FEEDBACK_NOT_ALLOWED (not returned yet), 409 FEEDBACK_ALREADY_GIVEN.
+export type ReturnFeedback = {
+  id: number
+  reservationId: number
+  assetId: number
+  ok: boolean
+  note: string | null
+  createdAt: string
+}
+
+export function giveReturnFeedback(reservationId: number, ok: boolean, note: string | null) {
+  return apiFetch<ReturnFeedback>('/api/v1/incidents/return-feedback', {
+    method: 'POST',
+    body: { reservationId, ok, note },
+  })
+}
+
+/** Ids of my bookings that already have an answer, so the prompt is not shown for them again. */
+export function fetchAnsweredReturnFeedback() {
+  return apiFetch<number[]>('/api/v1/incidents/return-feedback/me')
+}

@@ -119,7 +119,9 @@ class AdminReliabilityControllerTest {
                 null,
                 null,
                 ReliabilityLevel.WATCH,
-                "1 incident in the last 180 days");
+                "1 incident in the last 180 days",
+                0,
+                new BigDecimal("0.0"));
         when(reliabilityService.report(180)).thenReturn(report(List.of(noData)));
 
         mockMvc.perform(get(URL))
@@ -150,6 +152,8 @@ class AdminReliabilityControllerTest {
                 null,
                 new BigDecimal("6.0"),
                 ReliabilityLevel.INSPECT,
-                "2 incidents in the last 180 days; fails 6.0× more often than other DS1054Z units");
+                "2 incidents in the last 180 days; fails 6.0× more often than other DS1054Z units",
+                1,
+                new BigDecimal("2.5"));
     }
 }
