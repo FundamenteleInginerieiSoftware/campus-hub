@@ -39,7 +39,7 @@ import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * The prototype demo (AGENTS.md §7) as one test, through the real HTTP API only: register, admin
+ * The prototype demo (docs/status.md, "Prototype demo") as one test, through the real HTTP API only: register, admin
  * creates two assets of the same model, book, double-book (409), report an incident, the asset goes
  * UNDER_MAINTENANCE, and the booking moves to the second asset. Then the M2 desk steps: incident
  * photo, pickup pass, check-out and return.
