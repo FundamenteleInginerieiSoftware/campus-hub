@@ -114,17 +114,15 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
         return REGISTER.matches(request) ? "register" : null;
     }
 
-    // Who is calling. On AWS every request reaches Spring through CloudFront, so getRemoteAddr() is
-    // a CloudFront server shared by many students. CloudFront adds the real client IP as the LAST
-    // entry of X-Forwarded-For; the entries before it are whatever the client sent and can be
-    // faked, so only the last one counts.
+    // Who is calling: the remote address; behind our CloudFront (proved by the secret X-Origin-Verify
+    // header), the last X-Forwarded-For entry, the one CloudFront adds (earlier ones can be faked).
+    // IPv6 addresses are grouped per /64.
     // Not server.forward-headers-strategy: Tomcat trusts that header only from private IPs, and
     // CloudFront's are public, so it would change nothing.
     String clientOf(HttpServletRequest request) {
         String ip = request.getRemoteAddr();
-        // Bug fixed: getHeader() returns only the FIRST X-Forwarded-For line, so a client that sent
-        // its own extra line could pick any IP and dodge the limit. Fix: take the last line, the one
-        // closest to us, and in it the last comma entry.
+        // Bug fixed: getHeader() returns only the FIRST X-Forwarded-For line, so a client could add its
+        // own line and dodge the limit. Fix: the last line, and in it the last comma entry.
         List<String> forwardedFor = Collections.list(request.getHeaders("X-Forwarded-For"));
         if (properties.isTrustForwardedFor() && fromOurCloudFront(request) && !forwardedFor.isEmpty()) {
             String lastLine = forwardedFor.getLast();
@@ -133,18 +131,13 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
         return networkOf(ip);
     }
 
-    // Bug fixed (#388 follow-up): infra/security_groups.tf opens port 8080 to CloudFront's global
-    // origin-facing prefix list, i.e. to EVERY CloudFront distribution, not only ours. Someone could
-    // put their own distribution in front of our server, write any "last" X-Forwarded-For entry
-    // they like and so get a fresh limit on every try, or use up a real student's. Fix: our
-    // distribution adds a secret X-Origin-Verify header (infra/cdn.tf) that no other one knows;
-    // CloudFront overwrites a header of that name sent by the browser, so it can't be smuggled in.
-    // Without it, the client is getRemoteAddr(), the CloudFront server, like any direct caller.
-    // Not a 403: a missing env var, a secret rotation or CloudFront still rolling out would then
-    // lock everyone out of login; counting by the CloudFront server IP is enough.
-    // MessageDigest.isEqual takes the same time however many characters match (for values of the
-    // same length; ours is always 64), so the secret can't be guessed one character at a time by
-    // timing the answers. The value is never logged.
+    // Bug fixed (#388): port 8080 is open to EVERY CloudFront distribution (infra/security_groups.tf),
+    // so someone else's could write any X-Forwarded-For and get a fresh limit on every try. Fix: ours
+    // adds a secret X-Origin-Verify header (infra/cdn.tf); CloudFront overwrites one sent by a browser.
+    // Without it the client is getRemoteAddr(). Not a 403: a missing env var or a secret rotation would
+    // then lock everyone out of login.
+    // MessageDigest.isEqual takes the same time however many characters match, so the secret can't be
+    // guessed by timing the answers. The value is never logged.
     private boolean fromOurCloudFront(HttpServletRequest request) {
         String secret = properties.getOriginVerifySecret();
         if (secret == null || secret.isBlank()) {
@@ -161,9 +154,8 @@ class AuthRateLimitFilter extends OncePerRequestFilter {
         return false;
     }
 
-    // IPv6 (CloudFront has it on): one home or phone network gets a whole /64 block, billions of
-    // addresses, so a client could use a new one for every attempt. The /64 (first 8 bytes) counts
-    // as one client. ofLiteral only parses, it never does a DNS lookup on a header value.
+    // IPv6: one home or phone network gets a whole /64 block, so a client could use a new address for
+    // every attempt. The /64 (first 8 bytes) counts as one client. ofLiteral never does a DNS lookup.
     static String networkOf(String ip) {
         if (ip == null) {
             return "invalid";

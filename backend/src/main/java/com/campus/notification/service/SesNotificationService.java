@@ -53,13 +53,9 @@ public class SesNotificationService implements NotificationService {
         this.from = from;
     }
 
-    // Bug fixed (#171): SES used to be called on the caller's thread. With SES slow, each e-mail could
-    // wait up to the 20 s timeout in AwsConfig, so an asset with 10 bookings held Calin's reassignment
-    // for minutes.
-    // Bug fixed: SES also used to share the 2-thread campus-async- pool with LiveStreams.send and
-    // Calin's reassignment listeners, so two slow SES calls blocked queued live toasts and moves.
-    // Fix: run SES on its own mailTaskExecutor (campus-ses- in AsyncConfig), leaving campus-async-
-    // free for live SSE pushes and reassignments.
+    // Bug fixed (#171): SES ran on the caller's thread, so a slow SES held Calin's reassignment for minutes.
+    // Bug fixed: SES then shared the campus-async- pool, so slow e-mails blocked live toasts and moves.
+    // Fix: SES runs on its own mailTaskExecutor (campus-ses- in AsyncConfig).
     @Async(AsyncConfig.MAIL_EXECUTOR)
     @Override
     public void notifyUser(Long userId, String subject, String body) {
@@ -73,10 +69,9 @@ public class SesNotificationService implements NotificationService {
             log.warn("Inbox row not saved: userId={}, subject={}: {}", userId, subject, e.getMessage());
         }
         try {
-            // The live push goes first, so an open tab shows the change at once: a slow SES (up to the
-            // 20 s timeout) or a failed lookup below can no longer delay or drop it. LiveStreams.send is
-            // @Async on campus-async- and does nothing when the user has no open tab. Whole seconds match
-            // LoggingNotificationService and the API contract timestamp format.
+            // The live push goes before SES, so a slow SES or a failed lookup can't delay or drop it.
+            // LiveStreams.send is @Async and does nothing when the user has no open tab. Whole seconds
+            // match LoggingNotificationService and the API contract timestamp format.
             LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
             liveStreams.send(userId, LiveEvent.notification(subject, body, now));
             // #408: a user who switched e-mails off still got the live push above, but no mail. A deleted
@@ -85,27 +80,30 @@ public class SesNotificationService implements NotificationService {
                 log.debug("E-mail skipped, user opted out or is gone: userId={}, subject={}", userId, subject);
                 return;
             }
-            // Bug fixed (#148): this lookup used to be outside the try, so an unknown user (e.g. deleted
-            // meanwhile) threw out of notifyUser. Now it is one more failed e-mail, logged below.
+            // Bug fixed (#148): a user deleted meanwhile threw out of notifyUser. Fix: the lookup is inside
+            // the try, so it is one more failed e-mail, logged below.
             // UserApi.getById opens its own read-only transaction, so it also works on the background thread.
             String to = userApi.getById(userId).email();
-            // A "simple" e-mail: SES builds the message from a subject and a plain-text body.
-            Message message = Message.builder()
-                    .subject(text(subject))
-                    .body(Body.builder().text(text(body)).build())
-                    .build();
-            SendEmailRequest request = SendEmailRequest.builder()
-                    .fromEmailAddress(from)
-                    .destination(Destination.builder().toAddresses(to).build())
-                    .content(EmailContent.builder().simple(message).build())
-                    .build();
-            ses.sendEmail(request);
+            ses.sendEmail(buildRequest(to, subject, body));
             log.info("E-mail sent: userId={}, subject={}", userId, subject);
         } catch (RuntimeException e) {
             // A lost e-mail must not undo or stop the work it reports on (a moved or cancelled booking).
             // The reservation itself shows the change, so the user still sees it in "My reservations".
             log.warn("E-mail not sent: userId={}, subject={}: {}", userId, subject, e.getMessage());
         }
+    }
+
+    // A "simple" e-mail: SES builds the message from a subject and a plain-text body.
+    private SendEmailRequest buildRequest(String to, String subject, String body) {
+        Message message = Message.builder()
+                .subject(text(subject))
+                .body(Body.builder().text(text(body)).build())
+                .build();
+        return SendEmailRequest.builder()
+                .fromEmailAddress(from)
+                .destination(Destination.builder().toAddresses(to).build())
+                .content(EmailContent.builder().simple(message).build())
+                .build();
     }
 
     // UTF-8 so Romanian letters (ă, ș, ț) arrive intact.

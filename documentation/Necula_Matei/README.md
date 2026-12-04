@@ -120,6 +120,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 92 | [92-status-readable.md](92-status-readable.md) | Status page you can read: notes folder renamed to `docs/status-notes/` (it looked like an empty `docs/status`), `docs/status.md` starts with "Landed since 4 Dec", one bullet per PR, stale lines refreshed, first fold run; Python cache removed from the repo |
 | 93 | [93-ses-inbox-save.md](93-ses-inbox-save.md) | Prod `SesNotificationService` now saves the bell inbox row (Liviu's `NotificationInboxService`) before the live push and the mail, in its own try/catch; opted-out users and failed mails keep the row (#411, #471 item 4) |
 | 94 | [94-demoflow-service-names.md](94-demoflow-service-names.md) | `DemoFlowIT` failure messages name `ReservationQueryService` / `ReservationDeskService` after Calin's #477 split (4 lines, test only) |
+| 95 | [95-code-quality-cleanup.md](95-code-quality-cleanup.md) | Readability cleanup of my area from the 3 Dec audit (#471): long "Bug fixed" comments shortened, the 72-byte password rule in one `PasswordRules` class, `userNotFound` reused, explicit `problemdetails` setting, PIT note; no behaviour change |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
