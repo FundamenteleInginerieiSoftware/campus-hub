@@ -97,6 +97,9 @@ Each document is structured in two parts:
 | 78 | [`78-calendar-accessibility-and-mobile-reflow.md`](./78-calendar-accessibility-and-mobile-reflow.md) | Calendar Keyboard Accessibility & Mobile Reflow (#457) | Native `<UnstyledButton>` day/slot controls, mobile scroll container, `useReducedMotion()`, ARIA/Tooltip/heading fixes, duplicate header guard |
 | 79 | [`79-reservation-api-find-by-id.md`](./79-reservation-api-find-by-id.md) | `ReservationApi.findById` for Return Feedback (`#469`, `#409`) | Added `ReservationApi.findById(Long)` read-only summary lookup and unit tests to unblock Stefania's `#409` return-feedback ownership/status validation |
 | 80 | [`80-reservation-reassignment-code-quality.md`](./80-reservation-reassignment-code-quality.md) | Reservation & Reassignment Code-Quality Cleanup (#469, #446/#448 nits) | Deduplicated quota/room/transfer/clock helpers, native `sumUsedMinutesByUserId` aggregation, reminder moved-asset fallback, dead check & `findSubstitute` removal, comment/docs sync |
+| 81 | [`81-return-feedback-prompt-mount.md`](./81-return-feedback-prompt-mount.md) | Return Feedback Prompt on My Reservations (#409, #469 P2-6) | Mounted `<ReturnFeedbackPrompt />` on `RETURNED` rows with `fetchAnsweredReturnFeedback()` pre-filtering and in-session thank-you preservation |
+| 82 | [`82-frontend-booking-rules-vitest.md`](./82-frontend-booking-rules-vitest.md) | Vitest Unit Tests for Reservation Rules & Calendar Helpers (#397, #469 P2-7) | 14 Vitest unit tests covering `bookingRules.ts`, `calendarScheduleUtils.ts`, and `reservationFormatters.ts` |
+| 83 | [`83-shared-page-requests-validation.md`](./83-shared-page-requests-validation.md) | Shared `PageRequests` Pagination Validation (#467 Audit) | Replaced duplicated pagination bounds checks in `ReassignmentService` and `ReservationServiceSupport` with `PageRequests.validatePageBounds` |
 
 
 

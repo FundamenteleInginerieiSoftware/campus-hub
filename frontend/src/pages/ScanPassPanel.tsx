@@ -74,9 +74,11 @@ export function ScanPassPanel({ userId, paused, onScan, onUnavailable }: Props) 
         />
       </div>
       {/* role="alert": a screen reader announces "not a pickup pass" as soon as it appears,
-          the desk admin doesn't have to look back at the screen after each scan. */}
+          the desk admin doesn't have to look back at the screen after each scan.
+          Bug fixed: c="red" (Mantine red-6 on white) was below the WCAG AA 4.5:1 text contrast.
+          Fix: the theme's error colour (theme.ts), darker in light mode and lighter in dark mode. */}
       {hint && (
-        <Text size="sm" c="red" ta="center" role="alert">
+        <Text size="sm" c="var(--mantine-color-error)" ta="center" role="alert">
           {hint}
         </Text>
       )}

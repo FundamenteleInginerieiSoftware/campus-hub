@@ -3,7 +3,7 @@ package com.campus.reassignment.service;
 import com.campus.catalog.api.AssetRetiredEvent;
 import com.campus.catalog.api.AssetSummary;
 import com.campus.catalog.api.CatalogApi;
-import com.campus.common.error.InvalidParameterException;
+import com.campus.common.paging.PageRequests;
 import com.campus.common.paging.PageResponse;
 import com.campus.incident.api.AssetDamagedEvent;
 import com.campus.notification.api.NotificationService;
@@ -192,16 +192,7 @@ public class ReassignmentService {
      */
     @Transactional(readOnly = true)
     public PageResponse<ReassignmentLogResponse> getLogs(int page, int size) {
-        if (page < 0) {
-            throw new InvalidParameterException("Page index must not be negative");
-        }
-        if (size < 1 || size > 100) {
-            throw new InvalidParameterException("Page size must be between 1 and 100");
-        }
-        // Bug fixed (#150): reject large offsets before Hibernate casts pageable.getOffset() to int and overflows.
-        if ((long) page * size > Integer.MAX_VALUE) {
-            throw new InvalidParameterException("Page offset exceeds maximum supported value");
-        }
+        PageRequests.validatePageBounds(page, size, PageRequests.DEFAULT_MAX_PAGE_SIZE);
         Pageable pageable = PageRequest.of(page, size);
         Page<ReassignmentLog> logPage = reassignmentLogRepository.findAllByOrderByCreatedAtDescIdDesc(pageable);
         return PageResponse.from(logPage, ReassignmentLogResponse::from);

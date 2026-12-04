@@ -3,8 +3,8 @@ package com.campus.reservation.service;
 import com.campus.catalog.api.AssetSummary;
 import com.campus.common.error.ConflictException;
 import com.campus.common.error.ForbiddenException;
-import com.campus.common.error.InvalidParameterException;
 import com.campus.common.error.NotFoundException;
+import com.campus.common.paging.PageRequests;
 import com.campus.common.security.CurrentUser;
 import com.campus.notification.api.NotificationService;
 import com.campus.reservation.api.ReservationStatus;
@@ -130,17 +130,10 @@ final class ReservationServiceSupport {
         }
     }
 
-    // Bug fixed (#150): reject huge page offsets before Hibernate casts pageable.getOffset() to int and overflows.
+    // Delegates to Liviu's shared PageRequests helper (rejects negative page, size outside 1..100, and 32-bit offset
+    // overflows).
     static void validatePagination(int page, int size) {
-        if (page < 0) {
-            throw new InvalidParameterException("Page index must not be negative");
-        }
-        if (size < 1 || size > 100) {
-            throw new InvalidParameterException("Page size must be between 1 and 100");
-        }
-        if ((long) page * size > Integer.MAX_VALUE) {
-            throw new InvalidParameterException("Page offset exceeds maximum supported value");
-        }
+        PageRequests.validatePageBounds(page, size, PageRequests.DEFAULT_MAX_PAGE_SIZE);
     }
 
     // Bug fixed (#229): a request authenticated before an admin disables the user could wait on lockUserQuota
