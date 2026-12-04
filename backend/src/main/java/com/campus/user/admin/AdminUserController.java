@@ -37,8 +37,9 @@ public class AdminUserController {
         @ApiResponse(responseCode = "200", description = "Page of users, newest first (ties by id)"),
         @ApiResponse(
                 responseCode = "400",
-                description = "INVALID_PARAMETER: q over 100 characters, page < 0, size outside 1-100, "
-                        + "page * size too big, or an unknown role / enabled value")
+                description =
+                        "INVALID_PARAMETER: q over 100 characters (after trimming), page < 0, size outside 1-100, "
+                                + "page * size too big, or an unknown role / enabled value")
     })
     public PageResponse<AdminUserResponse> search(
             @Parameter(description = "Part of the email or full name, max 100 characters")
