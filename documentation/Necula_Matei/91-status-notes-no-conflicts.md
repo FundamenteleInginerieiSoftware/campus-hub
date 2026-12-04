@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-04
-**Branch / PR:** `docs/status-notes` (#PR)
+**Branch / PR:** `docs/status-notes` (#480)
 **See also:** `50-docs-check.md` (the check this changes), `docs/decisions.md` §1 (row of 2026-12-04), `docs/status/README.md`
 
 ---
