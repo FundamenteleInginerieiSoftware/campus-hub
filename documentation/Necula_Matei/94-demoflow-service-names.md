@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-04
-**Branch / PR:** `fix/test-demoflow-service-names` (#PR)
+**Branch / PR:** `fix/test-demoflow-service-names` (#485)
 **See also:** Calin's #477 (split of `ReservationService`), `docs/testing/defense-playbook.md`, checklist #471
 
 ---
