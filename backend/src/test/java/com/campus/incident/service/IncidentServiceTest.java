@@ -63,6 +63,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @ExtendWith(MockitoExtension.class)
@@ -1053,6 +1054,15 @@ class IncidentServiceTest {
 
         private final InputStream content = new ByteArrayInputStream(new byte[] {1, 2, 3});
 
+        // The real upload path (#467 P2-6): IncidentPhotoService checks, stores outside the transaction, then
+        // calls IncidentService.attachStoredPhoto. Both are plain objects here, so the same rules are tested.
+        private IncidentPhotoService photoService;
+
+        @BeforeEach
+        void setUpPhotoService() {
+            photoService = new IncidentPhotoService(incidentService, storageService);
+        }
+
         private IncidentReport withPhoto(Long id, IncidentStatus status, String key) {
             IncidentReport report = incident(id, status);
             ReflectionTestUtils.setField(report, "photoKey", key);
@@ -1071,7 +1081,7 @@ class IncidentServiceTest {
             givenStoreReturns(NEW_KEY);
             givenSaveReturnsItsArgument();
 
-            IncidentResponse response = incidentService.attachPhoto(1L, content, 3, "image/png", reporterId, false);
+            IncidentResponse response = photoService.attachPhoto(1L, content, 3, "image/png", reporterId, false);
 
             // #269 point 5: the response only says a photo exists; the key stays on the entity.
             assertThat(response.hasPhoto()).isTrue();
@@ -1091,7 +1101,7 @@ class IncidentServiceTest {
             givenStoreReturns(NEW_KEY);
             givenSaveReturnsItsArgument();
 
-            IncidentResponse response = incidentService.attachPhoto(1L, content, 3, "image/png", adminId, true);
+            IncidentResponse response = photoService.attachPhoto(1L, content, 3, "image/png", adminId, true);
 
             assertThat(response.hasPhoto()).isTrue();
             assertThat(report.getPhotoKey()).isEqualTo(NEW_KEY);
@@ -1115,7 +1125,7 @@ class IncidentServiceTest {
 
             TransactionSynchronizationManager.initSynchronization();
             try {
-                incidentService.attachPhoto(1L, content, 3, "image/png", reporterId, false);
+                photoService.attachPhoto(1L, content, 3, "image/png", reporterId, false);
                 verify(storageService, never()).delete(any());
                 TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCompletion(status));
             } finally {
@@ -1135,6 +1145,29 @@ class IncidentServiceTest {
             }
         }
 
+        // #467 P2-6: the file is stored before the transaction, so a check that fails inside it (the incident was
+        // closed or is someone else's) must still remove the new file once the transaction has rolled back.
+        @Test
+        void aFailedCheckInsideTheTransaction_deletesTheNewFileAfterTheRollback() {
+            givenIncident(incident(1L, IncidentStatus.RESOLVED));
+
+            TransactionSynchronizationManager.initSynchronization();
+            try {
+                assertThatThrownBy(() -> incidentService.attachStoredPhoto(1L, NEW_KEY, reporterId, false))
+                        .as(
+                                "a closed incident is refused inside the transaction; see IncidentService.attachStoredPhoto")
+                        .isInstanceOf(InvalidStateTransitionException.class);
+                verify(storageService, never()).delete(any());
+                TransactionSynchronizationManager.getSynchronizations()
+                        .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+            } finally {
+                TransactionSynchronizationManager.clearSynchronization();
+            }
+
+            verify(storageService).delete(NEW_KEY);
+            verify(incidentReportRepository, never()).save(any());
+        }
+
         @Test
         void aFailedDeleteOfTheOldFile_doesNotFailTheUpload() {
             IncidentReport report = withPhoto(1L, IncidentStatus.OPEN, OLD_KEY);
@@ -1145,7 +1178,7 @@ class IncidentServiceTest {
                     .when(storageService)
                     .delete(OLD_KEY);
 
-            assertThat(incidentService
+            assertThat(photoService
                             .attachPhoto(1L, content, 3, "image/png", reporterId, false)
                             .hasPhoto())
                     .isTrue();
@@ -1157,7 +1190,7 @@ class IncidentServiceTest {
         void isRefused_onAClosedIncident_beforeAnyFileIsStored(IncidentStatus closed) {
             givenIncident(incident(1L, closed));
 
-            assertThatThrownBy(() -> incidentService.attachPhoto(1L, content, 3, "image/png", reporterId, false))
+            assertThatThrownBy(() -> photoService.attachPhoto(1L, content, 3, "image/png", reporterId, false))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .extracting("code")
                     .isEqualTo("INVALID_INCIDENT_STATUS_TRANSITION");
@@ -1169,7 +1202,7 @@ class IncidentServiceTest {
         void isA404_forAnotherStudent_andNothingIsStored() {
             givenIncident(incident(1L, IncidentStatus.OPEN));
 
-            assertThatThrownBy(() -> incidentService.attachPhoto(1L, content, 3, "image/png", 7L, false))
+            assertThatThrownBy(() -> photoService.attachPhoto(1L, content, 3, "image/png", 7L, false))
                     .isInstanceOf(NotFoundException.class)
                     .extracting("code")
                     .isEqualTo("INCIDENT_NOT_FOUND");
@@ -1183,7 +1216,7 @@ class IncidentServiceTest {
             when(storageService.store(any(InputStream.class), anyLong(), any(), isNull()))
                     .thenThrow(new BadRequestException("INVALID_PHOTO_TYPE", "Only JPEG, PNG or WebP"));
 
-            assertThatThrownBy(() -> incidentService.attachPhoto(1L, content, 3, "text/html", reporterId, false))
+            assertThatThrownBy(() -> photoService.attachPhoto(1L, content, 3, "text/html", reporterId, false))
                     .isInstanceOf(BadRequestException.class)
                     .extracting("code")
                     .isEqualTo("INVALID_PHOTO_TYPE");
@@ -1199,8 +1232,7 @@ class IncidentServiceTest {
             when(storageService.store(any(InputStream.class), anyLong(), any(), isNull()))
                     .thenThrow(new PayloadTooLargeException("PHOTO_TOO_LARGE", "Max 5 MB"));
 
-            assertThatThrownBy(
-                            () -> incidentService.attachPhoto(1L, content, 6_000_000, "image/jpeg", reporterId, false))
+            assertThatThrownBy(() -> photoService.attachPhoto(1L, content, 6_000_000, "image/jpeg", reporterId, false))
                     .isInstanceOf(PayloadTooLargeException.class)
                     .extracting("code")
                     .isEqualTo("PHOTO_TOO_LARGE");

@@ -279,11 +279,11 @@ class IncidentFlowIT {
                 .as("the storage key must not leave the server (#269 point 5); see IncidentResponse")
                 .doesNotContain("photoKey");
         assertThat(hasPhoto(getAs(studentA, "/api/v1/incidents/" + incidentId)))
-                .as("hasPhoto: true after upload; see IncidentService.attachPhoto / toResponse")
+                .as("hasPhoto: true after upload; see IncidentPhotoService.attachPhoto / IncidentService.toResponse")
                 .isTrue();
         assertThat(storedPhotoKey(incidentId))
                 .as(
-                        "the key is stored in incident_reports.photo_key with the file type; see IncidentService.attachPhoto")
+                        "the key is stored in incident_reports.photo_key with the file type; see IncidentService.attachStoredPhoto")
                 .endsWith(".png");
 
         MvcResult mine = getAs(studentA, "/api/v1/incidents/" + incidentId + "/photo");
@@ -313,11 +313,11 @@ class IncidentFlowIT {
 
         assertThat(replaced.getResponse().getStatus()).as(body(replaced)).isEqualTo(200);
         assertThat(hasPhoto(replaced))
-                .as("hasPhoto stays true after a replace; see IncidentService.attachPhoto")
+                .as("hasPhoto stays true after a replace; see IncidentPhotoService.attachPhoto")
                 .isTrue();
         assertThat(storedPhotoKey(incidentId))
                 .as(
-                        "a replace stores a new key (the old file is cleaned up after commit); see IncidentService.attachPhoto")
+                        "a replace stores a new key (the old file is cleaned up after commit); see IncidentService.attachStoredPhoto")
                 .isNotEqualTo(firstKey)
                 .endsWith(".jpg");
         MvcResult served = getAs(studentA, "/api/v1/incidents/" + incidentId + "/photo");

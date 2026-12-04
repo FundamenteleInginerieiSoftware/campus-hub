@@ -18,7 +18,6 @@ import com.campus.notification.api.NotificationService;
 import com.campus.reservation.api.ReservationApi;
 import com.campus.reservation.api.ReservationSummary;
 import com.campus.storage.api.StorageService;
-import java.io.InputStream;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -245,30 +244,40 @@ public class IncidentService {
     }
 
     /**
-     * Adds or replaces the photo of an OPEN or IN_REPAIR incident, for its reporter or an admin (anyone else:
-     * 404, like a missing id). StorageService checks the file: 400 INVALID_PHOTO_TYPE (not JPEG/PNG/WebP,
-     * empty, or the first bytes are not really that image type), 413 PHOTO_TOO_LARGE (over 5 MB).
+     * First half of a photo upload, called by {@link IncidentPhotoService} before the file is stored: the same
+     * checks as {@link #attachStoredPhoto}, in a short read-only transaction, so a 404 or a closed incident
+     * never costs an upload to S3. The incident can still change before the second half; that half checks again.
+     */
+    @Transactional(readOnly = true)
+    public void checkPhotoCanBeAttached(Long incidentId, Long requesterId, boolean requesterIsAdmin) {
+        findVisibleOrThrow(incidentId, requesterId, requesterIsAdmin).checkPhotoCanChange();
+    }
+
+    /**
+     * Second half of a photo upload (#364 §2, #467 P2-6): the file is already stored by {@link IncidentPhotoService}
+     * outside any transaction; this short transaction only checks the incident again and saves the key. For its
+     * reporter or an admin (anyone else: 404, like a missing id); only while OPEN or IN_REPAIR.
      *
-     * <p>The client's file name is ignored on purpose: the type comes from the Content-Type and the
-     * file's first bytes ("magic bytes"), never from the name, so a renamed .html can't pass as a .png.
+     * <p>The cleanup is registered first, so every way this transaction can end is covered: after a commit the
+     * replaced photo is deleted, after a rollback (a failed check here included) the new file is deleted, and an
+     * unknown outcome keeps both (see {@link #cleanUpFilesAfterTransaction}).
      */
     @Transactional
-    public IncidentResponse attachPhoto(
-            Long incidentId,
-            InputStream content,
-            long size,
-            String contentType,
-            Long requesterId,
-            boolean requesterIsAdmin) {
-        IncidentReport report = findVisibleOrThrow(incidentId, requesterId, requesterIsAdmin);
+    public IncidentResponse attachStoredPhoto(
+            Long incidentId, String newKey, Long requesterId, boolean requesterIsAdmin) {
+        IncidentReport report = incidentReportRepository
+                .findById(incidentId)
+                .filter(r -> requesterIsAdmin || r.getReportedById().equals(requesterId))
+                .orElse(null);
+        String oldKey = report == null ? null : report.getPhotoKey();
+        cleanUpFilesAfterTransaction(oldKey, newKey);
+        if (report == null) {
+            throw notFound(incidentId);
+        }
         report.checkPhotoCanChange();
 
-        String oldKey = report.getPhotoKey();
-        String newKey = storageService.store(content, size, contentType, null);
         report.attachPhoto(newKey);
         IncidentReport saved = incidentReportRepository.save(report);
-
-        cleanUpFilesAfterTransaction(oldKey, newKey);
         audit(requesterId, oldKey == null ? "INCIDENT_PHOTO_ADDED" : "INCIDENT_PHOTO_REPLACED", saved, null);
         return toResponse(saved);
     }
