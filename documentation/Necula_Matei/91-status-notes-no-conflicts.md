@@ -42,7 +42,8 @@ A second gain: the status list of what has been built moved out of `AGENTS.md` i
 |---|---|
 | Fold on a scratch copy: 3 notes (2 Liviu, 1 Matei), 1 note in a wrong folder | Lines appended in PR order under the right headings; wrong folder skipped; notes deleted; second run: "No status notes to fold" |
 | `--dry-run` | Prints the same lines, writes and deletes nothing |
-| `docs-check` script, 7 simulated PRs in a scratch git repo | Note → pass. No note → fail. Old way → pass (until 11 Dec). Note without `Done:` → fail + warning. Edited an existing note instead of adding one → fail. Note but no personal doc → fail. No app code → pass |
+| `docs-check` script, 11 simulated PRs in a scratch git repo (run with `bash -eo pipefail`, like GitHub Actions) | Note → pass. No note → fail. Old way → pass (until 11 Dec). Note without `Done:` or with `Done: -` → fail + warning. Edited an existing note instead of adding one → fail. Note but no personal doc → fail. No app code → pass. Typo folder (`Necula_Matie`) or a note at the `docs/status/` root → fail. Space in the file name → pass |
+| Fold: Stefania's note, a note without any PR number | Stefania's lines land in `## 7.`, not `## 7a.`; the note without `#N` is skipped and kept for its author; no `.tmp` file left |
 | `AGENTS.md` §7 → `docs/status.md` | Every line of the old section is in the new file (script check) |
 
 **Problems hit:**
@@ -50,3 +51,6 @@ A second gain: the status list of what has been built moved out of `AGENTS.md` i
 | Problem | Fix |
 |---|---|
 | The fold looked for the exact heading "## Landed since 4 Dec 2026", but the heading goes on with "(folded from ...)" | Match the start of the line |
+| Review (sonnet reviewer): `for n in $notes` split file names with spaces; `Done: -` counted; a typo folder passed CI and was then skipped by the fold | Null-separated loop (`git diff -z`); `Done:` must have text; the folder must be one of the four `documentation/` names |
+| GitHub Actions runs bash with `pipefail`: `git show ... \| grep -q` can fail when grep stops reading early | Read the note into a variable, then grep it |
+| If the fold failed between writing `status.md` and `whats-left.md`, a rerun would add the same lines twice | Write both to `.tmp` files, swap them in with `os.replace`, and only then delete the notes; notes without a PR number are skipped |

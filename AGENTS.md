@@ -48,7 +48,7 @@ If the repo (`README.md`, `CONTRIBUTING.md`, `CODEOWNERS`, this file, `docs/deci
 
    Then save the marker: `git rev-parse origin/main > "$seen"`. If nothing changed, say so in one line.
    **Writing for teammates:** when a doc change needs a specific person, name them in the text ("Liviu: same for the audit table") so this brief picks it up.
-5. Look up the week (section 8), what they own, and whether they must **WAIT** for someone (section 9). Then propose the next concrete step.
+5. Look up the week (section 8), what they own, what is left for them (`docs/whats-left.md` **plus** the notes not folded yet in `docs/status/<Surname_Name>/`), and whether they must **WAIT** for someone (section 9). Then propose the next concrete step.
 
 | # | Name | GitHub | Owns |
 |---|---|---|---|
@@ -148,7 +148,7 @@ void lockForBooking(Long assetId);
 
 **End of every task (the agent does this, in the same PR, before asking for review):** the docs travel with the code, so `main` always says what is really done and nobody has to write the status for you.
 1. **Personal doc:** add `documentation/<Surname_Name>/NN-<topic>.md` (Part 1 + Part 2, section 6), or update this PR's doc if it already has one.
-2. **Your status note: one new file per PR**, `docs/status/<Surname_Name>/<branch-name>.md` (slashes in the branch name become `-`), with these lines (one or more of each; `-` when there is nothing):
+2. **Your status note: one new file per PR**, `docs/status/<Surname_Name>/<branch-name>.md` (same folder name as in `documentation/`; slashes in the branch name become `-`; the PR must **add** it, editing an older note doesn't count), with these lines (one or more of each; `-` when there is nothing):
    ```
    Done: <what this PR finishes, in a few words> (#PR)
    Left: <what it leaves open in your area>

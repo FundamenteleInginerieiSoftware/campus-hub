@@ -15,6 +15,7 @@ always conflict in git; two PRs that each add their own new file never do.
 """
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -53,6 +54,10 @@ def read_notes(status_dir):
         if not done and not left:
             problems.append(f"{path}: no 'Done:', 'Left:' or 'Waits on:' line")
             continue
+        if not re.search(r"#\d+", " ".join(done + left)):
+            # Without a PR number nobody could tell later where a line came from: leave the note for its author.
+            problems.append(f"{path}: no PR number (#N); add it, then fold again")
+            continue
         notes.append((folder, path, done, left))
     # The first PR number in the note decides the order, so the folded lines read in merge order.
     def pr_number(note):
@@ -87,7 +92,7 @@ def fold_status(lines, heading, items):
     while end - 1 > start and lines[end - 1].strip() == "":
         end -= 1
     block = [f"- {t}" for t in items]
-    if end == start + 1:  # first lines under this heading: keep a blank line after it
+    if end == start + 1:  # first lines under this heading: a blank line between heading and list
         block = [""] + block
     lines[end:end] = block
 
@@ -137,14 +142,17 @@ def main():
             fold_whats_left(left, first_name, todo)
             for t in todo:
                 print(f"  whats-left.md + {t}")
-        if not prs:
-            print("  WARNING: no PR number (#N) in this note")
 
     if args.dry_run:
         print("\nDry run: nothing written.")
         return 0
-    status_path.write_text("\n".join(status), encoding="utf-8")
-    left_path.write_text("\n".join(left), encoding="utf-8")
+    # Write both files next to the real ones first, then swap them in, and only then delete the
+    # notes: a failure half-way can't leave one file folded and the other not (a rerun would
+    # then add the same lines twice).
+    for path, lines in ((status_path, status), (left_path, left)):
+        path.with_suffix(".md.tmp").write_text("\n".join(lines), encoding="utf-8")
+    for path in (status_path, left_path):
+        os.replace(path.with_suffix(".md.tmp"), path)
     for _, path, _, _ in notes:
         path.unlink()
     print(f"\nFolded {len(notes)} notes and deleted them. Now: strike the whats-left rows the 'Done' lines")
