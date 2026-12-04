@@ -52,6 +52,7 @@ export default function InventoryLabRoomsTab({ labRooms, onChanged }: InventoryL
           code: roomFormCode.trim(),
           name: roomFormName.trim(),
           building: roomFormBuilding.trim() || undefined,
+          version: editingRoom.version,
         })
       } else {
         await createLabRoom({

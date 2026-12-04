@@ -13,6 +13,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +55,13 @@ public class CategoryService {
     @Transactional
     public CategoryResponse update(Long id, CategoryRequest request) {
         Category category = findOrThrow(id);
+        // Two admins editing the same category: the second save must not silently overwrite the first (#468).
+        if (request.version() != null
+                && category.getVersion() != null
+                && !request.version().equals(category.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(Category.class, id);
+        }
+
         String trimmedName = request.name().trim();
         if (categoryRepository.existsByNameIgnoreCaseAndIdNot(trimmedName, id)) {
             throw nameTaken(trimmedName);

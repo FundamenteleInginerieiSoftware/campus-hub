@@ -77,32 +77,32 @@ export default function InventoryAssetsTab({
   useEffect(() => {
     let active = true
 
-    void Promise.resolve().then(() => {
-      if (active) setAssetsLoading(true)
-    })
-    searchAssets({
-      search: debouncedAssetSearch.trim() || undefined,
-      page: assetCurrentPage,
-      size: 15,
-      sort: 'name,asc',
-    })
-      .then((data) => {
+    async function loadAssets() {
+      setAssetsLoading(true)
+      try {
+        const data = await searchAssets({
+          search: debouncedAssetSearch.trim() || undefined,
+          page: assetCurrentPage,
+          size: 15,
+          sort: 'name,asc',
+        })
         if (active) {
           setAssetsPage(data)
           onTotalChange(data.totalElements)
           onError(null)
         }
-      })
-      .catch((err) => {
+      } catch (err) {
         if (active) {
           onError(err)
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) {
           setAssetsLoading(false)
         }
-      })
+      }
+    }
+
+    void loadAssets()
 
     return () => {
       active = false

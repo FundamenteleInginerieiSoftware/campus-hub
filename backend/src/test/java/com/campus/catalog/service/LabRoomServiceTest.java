@@ -29,6 +29,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class LabRoomServiceTest {
@@ -211,6 +213,20 @@ class LabRoomServiceTest {
         assertThrows(
                 DataIntegrityViolationException.class,
                 () -> labRoomService.update(2L, new LabRoomRequest(exact20Code, "Lab", "EC")));
+    }
+
+    @Test
+    void updateRejectsStaleVersion() {
+        LabRoom existing = new LabRoom("OLD1", "Old Lab", "Building A");
+        ReflectionTestUtils.setField(existing, "version", 2L);
+        when(labRoomRepository.findById(2L)).thenReturn(Optional.of(existing));
+
+        assertThrows(
+                ObjectOptimisticLockingFailureException.class,
+                () -> labRoomService.update(2L, new LabRoomRequest("EC105", "Electronics Lab", "EC", 1L)));
+
+        verify(labRoomRepository, never()).saveAndFlush(any());
+        verify(auditService, never()).record(any(), any(), any(), any(), any());
     }
 
     @Test

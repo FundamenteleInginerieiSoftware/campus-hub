@@ -48,6 +48,7 @@ export default function InventoryCategoriesTab({ categories, onChanged }: Invent
         await updateCategory(editingCategory.id, {
           name: categoryFormName.trim(),
           description: categoryFormDescription.trim() || undefined,
+          version: editingCategory.version,
         })
       } else {
         await createCategory({
