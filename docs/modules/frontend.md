@@ -15,7 +15,9 @@ cd frontend && npm ci && npm run dev   # app on http://localhost:5173
 
 In dev, Vite forwards every `/api/...` call to `localhost:8080`, so there is no CORS setup (ADR-002). On the login page, the dev account buttons fill in `student1`, `student2` or `admin` with password `password`.
 
-Before every push: `npm run lint && npm run build` (CI runs the same two commands).
+Before every push: `npm run lint && npm test && npm run build` (CI runs the same three commands).
+
+**Tests (#397):** Vitest, for pure helpers only (no browser, no React rendering). Put `<file>.test.ts` next to the file it tests (`src/api/incidents.test.ts` tests `src/api/incidents.ts`), import `describe`/`it`/`expect` from `vitest`, and give every `expect` a message with the rule and the function, like the backend tests (`expect(value, 'over 30 MB is refused; see photoProblem').toBe(...)`). `npm test` runs them once; `npx vitest` keeps watching.
 
 ## Folders
 
@@ -52,7 +54,7 @@ Shared files are changed in their own small PR, so everyone notices.
 3. **Route:** in `src/App.tsx`, add your page as a lazy route (see how the other pages are declared). Admin pages go inside the `admin` route (it already checks the role).
 4. **Menu:** only if it's a new menu entry, add a line in `src/layout/navigation.ts`.
 5. **Error codes:** add your module's codes to `src/api/errorMessages.ts`.
-6. **PR:** screenshots in light and dark mode, `npm run lint && npm run build` green.
+6. **PR:** screenshots in light and dark mode, `npm run lint && npm test && npm run build` green.
 
 ## Routes
 
