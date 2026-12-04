@@ -122,6 +122,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 94 | [94-demoflow-service-names.md](94-demoflow-service-names.md) | `DemoFlowIT` failure messages name `ReservationQueryService` / `ReservationDeskService` after Calin's #477 split (4 lines, test only) |
 | 95 | [95-code-quality-cleanup.md](95-code-quality-cleanup.md) | Readability cleanup of my area from the 3 Dec audit (#471): long "Bug fixed" comments shortened, the 72-byte password rule in one `PasswordRules` class, `userNotFound` reused, explicit `problemdetails` setting, PIT note; no behaviour change |
 | 96 | [96-decision-drop-meeting-row.md](96-decision-drop-meeting-row.md) | Decision of 4 Dec: the open weekly meeting day/time row is dropped from `docs/decisions.md`; no open decisions left |
+| 97 | [97-forged-header-and-contrast-checks.md](97-forged-header-and-contrast-checks.md) | AWS checks of 4 Dec: forged `X-Forwarded-For` without the secret header is counted as one sender (429 on try 11, PASS); desk status badges pass contrast in light/dark, desktop/phone (#471 item 6) |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
