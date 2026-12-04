@@ -81,7 +81,8 @@ export default function AssetQrLabelModal({ asset, opened, onClose }: AssetQrLab
               />
             </div>
 
-            <Title order={4} ta="center" style={{ color: '#111', lineHeight: 1.25 }}>
+            {/* Mantine Modal title is h2, so order={3} size="h4" avoids an h2 -> h4 heading skip (#482 review). */}
+            <Title order={3} size="h4" ta="center" style={{ color: '#111', lineHeight: 1.25 }}>
               {asset.name}
             </Title>
 

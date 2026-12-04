@@ -278,7 +278,10 @@ export default function AssetDetailsPage() {
       {/* Booking / Operational Status Section — flattened out of outer Card so phones don't lose ~48 px to 3 nested borders (#468). */}
       {asset.status === 'AVAILABLE' ? (
         <Stack gap="xs">
-          <Title order={3}>Reserve this Equipment</Title>
+          {/* Bug fixed (#482 review): h1 -> h3 skipped h2 and failed axe heading-order; order={2} size="h3" keeps the same look. */}
+          <Title order={2} size="h3">
+            Reserve this Equipment
+          </Title>
           <Text size="sm" c="dimmed">
             Select a convenient weekday time slot (08:00 – 20:00, max 4 hours duration) to reserve this equipment.
           </Text>
