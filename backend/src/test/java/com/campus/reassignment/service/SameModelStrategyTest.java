@@ -16,7 +16,6 @@ import com.campus.reservation.api.ReservationStatus;
 import com.campus.reservation.api.ReservationSummary;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -64,11 +63,12 @@ class SameModelStrategyTest {
         when(catalogApi.findAvailableByModel("DS1054Z", 10L))
                 .thenReturn(List.of(differentRoomCandidate, sameRoomCandidate));
         when(reservationApi.isAssetFree(eq(30L), eq(start), eq(end), eq(1L))).thenReturn(true);
+        when(reservationApi.isAssetFree(eq(20L), eq(start), eq(end), eq(1L))).thenReturn(true);
 
-        Optional<AssetSummary> result = strategy.findSubstitute(reservation, damaged);
+        List<AssetSummary> result = strategy.findCandidates(reservation, damaged);
 
-        assertThat(result).isPresent();
-        assertThat(result.get().id()).isEqualTo(30L);
+        assertThat(result).isNotEmpty();
+        assertThat(result.getFirst().id()).isEqualTo(30L);
     }
 
     @Test
@@ -84,10 +84,10 @@ class SameModelStrategyTest {
         when(reservationApi.isAssetFree(eq(30L), eq(start), eq(end), eq(1L))).thenReturn(false);
         when(reservationApi.isAssetFree(eq(20L), eq(start), eq(end), eq(1L))).thenReturn(true);
 
-        Optional<AssetSummary> result = strategy.findSubstitute(reservation, damaged);
+        List<AssetSummary> result = strategy.findCandidates(reservation, damaged);
 
-        assertThat(result).isPresent();
-        assertThat(result.get().id()).isEqualTo(20L);
+        assertThat(result).isNotEmpty();
+        assertThat(result.getFirst().id()).isEqualTo(20L);
     }
 
     @Test
@@ -98,7 +98,7 @@ class SameModelStrategyTest {
         when(catalogApi.findAvailableByModel("DS1054Z", 10L)).thenReturn(List.of(candidate));
         when(reservationApi.isAssetFree(eq(20L), eq(start), eq(end), eq(1L))).thenReturn(false);
 
-        Optional<AssetSummary> result = strategy.findSubstitute(reservation, damaged);
+        List<AssetSummary> result = strategy.findCandidates(reservation, damaged);
 
         assertThat(result).isEmpty();
     }
@@ -108,7 +108,7 @@ class SameModelStrategyTest {
     void returnsEmptyWhenCatalogReturnsNoCandidates() {
         when(catalogApi.findAvailableByModel("DS1054Z", 10L)).thenReturn(List.of());
 
-        Optional<AssetSummary> result = strategy.findSubstitute(reservation, damaged);
+        List<AssetSummary> result = strategy.findCandidates(reservation, damaged);
 
         assertThat(result).isEmpty();
     }
@@ -124,10 +124,10 @@ class SameModelStrategyTest {
                 .thenReturn(List.of(sameRoomRetired, differentRoomAvailable));
         when(reservationApi.isAssetFree(eq(30L), eq(start), eq(end), eq(1L))).thenReturn(true);
 
-        Optional<AssetSummary> result = strategy.findSubstitute(reservation, damaged);
+        List<AssetSummary> result = strategy.findCandidates(reservation, damaged);
 
-        assertThat(result).isPresent();
-        assertThat(result.get().id()).isEqualTo(30L);
+        assertThat(result).isNotEmpty();
+        assertThat(result.getFirst().id()).isEqualTo(30L);
         verify(reservationApi, never()).isAssetFree(eq(20L), any(), any(), anyLong());
     }
 
@@ -143,10 +143,10 @@ class SameModelStrategyTest {
                 .thenReturn(List.of(sameRoomMaintenance, differentRoomAvailable));
         when(reservationApi.isAssetFree(eq(30L), eq(start), eq(end), eq(1L))).thenReturn(true);
 
-        Optional<AssetSummary> result = strategy.findSubstitute(reservation, damaged);
+        List<AssetSummary> result = strategy.findCandidates(reservation, damaged);
 
-        assertThat(result).isPresent();
-        assertThat(result.get().id()).isEqualTo(30L);
+        assertThat(result).isNotEmpty();
+        assertThat(result.getFirst().id()).isEqualTo(30L);
         verify(reservationApi, never()).isAssetFree(eq(20L), any(), any(), anyLong());
     }
 
@@ -158,10 +158,11 @@ class SameModelStrategyTest {
 
         when(catalogApi.findAvailableByModel("DS1054Z", 10L)).thenReturn(List.of(higherId, lowerId));
         when(reservationApi.isAssetFree(eq(20L), eq(start), eq(end), eq(1L))).thenReturn(true);
+        when(reservationApi.isAssetFree(eq(50L), eq(start), eq(end), eq(1L))).thenReturn(true);
 
-        Optional<AssetSummary> result = strategy.findSubstitute(reservation, damaged);
+        List<AssetSummary> result = strategy.findCandidates(reservation, damaged);
 
-        assertThat(result).isPresent();
-        assertThat(result.get().id()).isEqualTo(20L);
+        assertThat(result).isNotEmpty();
+        assertThat(result.getFirst().id()).isEqualTo(20L);
     }
 }

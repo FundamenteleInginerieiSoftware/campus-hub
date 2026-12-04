@@ -9,7 +9,6 @@ import com.campus.common.error.NotFoundException;
 import com.campus.common.paging.PageResponse;
 import com.campus.common.security.CurrentUser;
 import com.campus.notification.api.NotificationService;
-import com.campus.reservation.api.ReservationStatus;
 import com.campus.reservation.domain.Reservation;
 import com.campus.reservation.domain.WaitlistEntry;
 import com.campus.reservation.domain.WaitlistStatus;
@@ -88,9 +87,8 @@ public class WaitlistService {
     /**
      * Adds the current user to the FIFO waitlist for an occupied slot.
      *
-     * <p>Follows the global lock DAG ({@code Quota -> Reservation -> Asset -> Transfer -> Waitlist -> Hold},
-     * #349, #370): acquires {@code lockUserQuota(userId)} FIRST, verifies active account/role, then locks
-     * the asset row before checking overlaps and inserting the {@code WAITING} entry.
+     * <p>Follows the global lock DAG (see {@link ReservationServiceSupport}): locks caller quota
+     * first, verifies active account/role, then locks the asset row before checking overlaps.
      */
     @Transactional
     public WaitlistEntryResponse joinWaitlist(JoinWaitlistRequest req) {
@@ -99,23 +97,23 @@ public class WaitlistService {
         LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
         ReservationSlotValidator.validateSlotRules(req.startTime(), req.endTime(), now);
 
-        // 1. Lock caller quota FIRST (Quota -> Asset, matching #370 global lock DAG) so parallel requests
-        // from the same student serialize cleanly and never AB-BA deadlock with createReservation/createHold.
+        // Lock caller quota FIRST (Quota -> Asset, #370 global DAG) so parallel requests serialize and never deadlock
+        // with bookings.
         reservationRepository.lockUserQuota(userId);
         Role activeRole = ReservationServiceSupport.requireActiveUserAfterLock(userApi, userId);
 
-        // 2. Lock asset row SECOND so a concurrent cancellation + promotion cannot race with SLOT_ALREADY_FREE.
+        // Lock asset row SECOND so a concurrent cancel + promotion cannot race with SLOT_ALREADY_FREE.
         catalogApi.lockForBooking(assetId);
         AssetSummary asset = catalogApi.getAsset(assetId);
         if (asset.status() == AssetStatus.RETIRED && activeRole != Role.ADMIN) {
-            // Hide retired assets from students with the exact AssetService detail message (#278, #349, #362).
+            // Hide retired assets from students with 404 matching AssetService (#278, #349, #362).
             throw new NotFoundException("ASSET_NOT_FOUND", "Asset " + assetId + " was not found");
         }
         if (asset.status() != AssetStatus.AVAILABLE) {
             throw new ConflictException("ASSET_NOT_BOOKABLE", "Cannot join waitlist for a non-bookable asset");
         }
 
-        // Checked under both Quota and Asset locks to close concurrent acceptTransfer-vs-joinWaitlist races (#349).
+        // Checked under both Quota and Asset locks to close concurrent transfer-accept vs waitlist-join races (#349).
         if (reservationRepository.existsUserOverlapOnAsset(assetId, userId, req.startTime(), req.endTime())) {
             throw new ConflictException(
                     "OWN_RESERVATION_CONFLICT", "You already have an active reservation covering this slot");
@@ -185,7 +183,7 @@ public class WaitlistService {
     }
 
     /**
-     * Cancels all active WAITING entries belonging to a disabled user (#349, #370).
+     * Cancels all active WAITING entries belonging to a disabled user.
      *
      * <p>Follows the global lock DAG ({@code Quota -> Waitlist}): locks {@code lockUserQuota(userId)} first
      * to serialize with any in-flight {@code joinWaitlist} or promotion for this user and re-checks
@@ -218,14 +216,13 @@ public class WaitlistService {
     }
 
     /**
-     * Scans WAITING entries for {@code assetId} in strict FIFO order, executing at most one
-     * user-quota-locked promotion, skip, or disable-expiry step per {@code REQUIRES_NEW} transaction.
+     * Scans WAITING entries for {@code assetId} in strict FIFO order, promoting or skipping one eligible
+     * entry per {@code REQUIRES_NEW} transaction.
      *
-     * <p>Uses a lock-free read-only peek to identify the next FIFO candidate's {@code userId}, then
-     * acquires locks in strict global DAG order ({@code Quota -> Asset -> Waitlist -> Hold}, #349, #370)
-     * so concurrent promotions never AB-BA deadlock with {@code createReservation}/{@code createHold}/
-     * {@code joinWaitlist} or account disables. Never caches skipped occupied entries across iterations:
-     * if an earlier slot frees mid-promotion, it is re-evaluated first in strict FIFO order.
+     * <p>Why peek lock-free first: we must learn the next eligible waiter's {@code userId} so we can lock
+     * {@code Quota(userId)} BEFORE {@code Asset(assetId)} per the global DAG (see {@link ReservationServiceSupport}).
+     * Locking {@code Asset} first would invert {@code Quota -> Asset} and risk AB-BA deadlocks; if an earlier
+     * FIFO slot frees between peek and lock, {@code RETRY_FOR_EARLIER_HEAD} releases locks and re-peeks.
      */
     public int processPromotionsForAsset(Long assetId) {
         int promotedCount = 0;
@@ -360,13 +357,14 @@ public class WaitlistService {
     private PromotionStepOutcome processNextPromotionStep(Long assetId, Long expectedUserId) {
         LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
 
-        // Global lock DAG (#349, #370): Quota FIRST, Asset SECOND, Waitlist THIRD, Hold LAST.
+        // Global lock DAG (#349, #370; see ReservationServiceSupport): Quota FIRST, Asset SECOND, Waitlist THIRD, Hold
+        // LAST.
         reservationRepository.lockUserQuota(expectedUserId);
         catalogApi.lockForBooking(assetId);
         AssetSummary asset = catalogApi.getAsset(assetId);
         if (asset.status() == AssetStatus.RETIRED) {
-            // Retirement is permanent: expire any remaining WAITING rows once so future sweeps never
-            // re-lock this retired asset (#350).
+            // Retirement is permanent: expire remaining WAITING rows once so future sweeps never re-lock this asset
+            // (#350).
             List<WaitlistEntry> waitingOnRetired =
                     waitlistEntryRepository.findByAssetIdAndStatusForUpdate(assetId, WaitlistStatus.WAITING);
             for (WaitlistEntry entry : waitingOnRetired) {
@@ -382,9 +380,8 @@ public class WaitlistService {
                 waitlistEntryRepository.findByAssetIdAndStatusForUpdate(assetId, WaitlistStatus.WAITING);
 
         for (WaitlistEntry entry : waiting) {
-            // Bug fixed (#349): previously tracked visitedEntryIds across iterations before checking slot overlap,
-            // which caused an earlier entry whose slot freed mid-promotion to be skipped out of FIFO order.
-            // Fix: check live status == WAITING instead of caching skipped IDs across transactions.
+            // Bug fixed (#349): caching skipped IDs across iterations skipped earlier FIFO entries whose slot
+            // freed mid-promotion. Fix: inspect live WAITING status instead of caching skipped IDs.
             if (entry.getStatus() != WaitlistStatus.WAITING) {
                 continue;
             }
@@ -411,9 +408,8 @@ public class WaitlistService {
                 return PromotionStepOutcome.CONTINUE;
             }
             if (activeRole.get() == Role.STUDENT
-                    && reservationRepository.countBookingSessionsByUserIdAndStatusIn(
-                                    entry.getUserId(), ReservationStatus.ACTIVE_STATUSES)
-                            >= ReservationServiceSupport.MAX_ACTIVE_RESERVATIONS) {
+                    && ReservationServiceSupport.hasReachedActiveReservationLimit(
+                            reservationRepository, entry.getUserId())) {
                 entry.markSkippedQuotaFull(now);
                 auditService.record(
                         null,

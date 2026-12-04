@@ -165,12 +165,9 @@ public class SecurityConfig {
         return new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
     }
 
-    // Bug fixed (#116): login and register answered 401 when the browser still sent an old token.
-    // The token filter runs before the permitAll() rules and rejects any invalid token it finds, and
-    // Stefania's API client sends the saved token on every call, so an expired one blocked the login
-    // that would replace it. Fix: on /api/v1/auth/** and /api/v1/calendar/** (Calin's secret-token
-    // calendar feed, which a browser with a stale session may also open directly) don't read the
-    // header at all; everywhere else read it as before.
+    // Bug fixed (#116): an expired token still sent by the browser made login answer 401, because the
+    // token filter runs before the permitAll() rules. Fix: ignore the header on /api/v1/auth/** and on
+    // Calin's secret-link calendar feed /api/v1/calendar/**; everywhere else read it as before.
     private static BearerTokenResolver ignoreTokenOnAuthPaths() {
         RequestMatcher authPaths = PathPatternRequestMatcher.withDefaults().matcher("/api/v1/auth/**");
         RequestMatcher calendarPaths = PathPatternRequestMatcher.withDefaults().matcher("/api/v1/calendar/**");
@@ -178,16 +175,10 @@ public class SecurityConfig {
         return request -> authPaths.matches(request) || calendarPaths.matches(request) ? null : header.resolve(request);
     }
 
-    // Turns a valid token into the logged-in user. Runs after the signature and expiry checks.
-    // Bug fixed (#117): the role used to come from the token's "roles" claim and nobody checked the
-    // account, so a disabled, deleted or demoted user kept their old access until the token expired
-    // (up to 8 h). Fix: look the user up on every request; gone or disabled = 401, and the role comes
-    // from the database (ROLE_ prefix for hasRole("ADMIN")). The "roles" claim stays in the token
-    // (docs/api-contract.md section 3), but no longer decides anything.
-    // The same lookup also rejects a token whose "ver" is not the user's current token version, i.e.
-    // one issued before the last password change: before, a stolen token kept working for up to 8 h
-    // after the victim changed the password. Same 401 UNAUTHORIZED as any other bad token, so the
-    // frontend simply sends the user to login.
+    // Turns a valid token into the logged-in user, after the signature and expiry checks.
+    // Bug fixed (#117): the role came from the token, so a disabled or demoted user kept access for up
+    // to 8 h. Fix: one database lookup per request gives the role (ROLE_ prefix for hasRole) and
+    // rejects a gone or disabled user, or a token from before the last password change ("ver").
     // ObjectProvider: UserApi is fetched only when a real token arrives. Liviu's @WebMvcTest slices
     // import this class without a UserApi bean, and they log in with jwt(), which skips this step.
     private static Converter<Jwt, AbstractAuthenticationToken> activeUserFromToken(ObjectProvider<UserApi> users) {
@@ -201,11 +192,9 @@ public class SecurityConfig {
         };
     }
 
-    // The "ver" claim AuthService.createToken writes. Missing = 0: tokens issued before the claim
-    // existed keep working until the user's first password change raises the version to 1.
-    // Bug fixed: ((Number) ver).intValue() cut a long to its low 32 bits, so "ver": 4294967296 (2^32)
-    // matched version 0. Fix: only a whole number that fits an int counts; anything else gets the
-    // usual 401, not a 500 (same idea as userId below). JSON numbers arrive as Long.
+    // The "ver" claim AuthService.createToken writes. Missing = 0 (tokens from before the claim).
+    // Bug fixed: an int cast turned "ver": 2^32 into 0. Fix: only a number that fits an int counts
+    // (JSON numbers arrive as Long); anything else gets the usual 401, not a 500.
     private static int tokenVersion(Jwt jwt) {
         return switch (jwt.getClaims().get("ver")) {
             case null -> 0;
@@ -215,11 +204,9 @@ public class SecurityConfig {
         };
     }
 
-    // Bug fixed (#158): Long.valueOf(jwt.getSubject()) threw NumberFormatException when "sub" was
-    // missing or not a number. That exception is not an authentication error, so Spring Security
-    // didn't catch it and the client got a 500. Our login always puts the user id there, but an old
-    // token format or a bug of ours could still send one. Fix: treat such a token like any other bad
-    // token, with InvalidBearerTokenException, which Spring turns into our usual 401 JSON.
+    // Bug fixed (#158): a missing or non-numeric "sub" threw NumberFormatException, which Spring
+    // Security doesn't treat as an auth error, so the client got a 500. Fix: InvalidBearerTokenException,
+    // which Spring turns into our usual 401 JSON.
     private static Long userId(Jwt jwt) {
         try {
             return Long.valueOf(jwt.getSubject());

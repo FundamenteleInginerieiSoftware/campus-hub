@@ -10,7 +10,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -53,7 +52,7 @@ public class CalendarFeedService {
                 .findActiveUserId(token)
                 .orElseThrow(() -> new NotFoundException("CALENDAR_FEED_NOT_FOUND", "Calendar link not found"));
 
-        LocalDateTime campusNow = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime campusNow = ReservationServiceSupport.truncatedNow(clock);
         LocalDateTime from = campusNow.minusDays(PAST_DAYS);
         LocalDateTime to = campusNow.plusDays(FUTURE_DAYS);
 

@@ -20,6 +20,7 @@ import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -27,6 +28,7 @@ import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
 import org.springframework.validation.method.ParameterValidationResult;
+import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
@@ -261,6 +263,38 @@ class GlobalExceptionHandlerTest {
     void ignoresClientDisconnectExceptionsWithout500ProblemDetail() {
         assertNull(handler.handleUnexpected(new AsyncRequestNotUsableException("ServletOutputStream failed to write")));
         assertNull(handler.handleUnexpected(new IOException("Broken pipe")));
+    }
+
+    @Test
+    void fallsBackToPathToStringWhenPropertyPathIteratorThrows() {
+        @SuppressWarnings("unchecked")
+        ConstraintViolation<Object> violation = mock(ConstraintViolation.class);
+        Path path = mock(Path.class);
+        when(path.iterator()).thenThrow(new UnsupportedOperationException("iterator not supported"));
+        when(path.toString()).thenReturn("search.page");
+        when(violation.getPropertyPath()).thenReturn(path);
+        when(violation.getMessage()).thenReturn("must be >= 0");
+
+        ConstraintViolationException ex = new ConstraintViolationException("Validation failed", Set.of(violation));
+
+        ProblemDetail problem = handler.handleConstraintViolation(ex);
+
+        assertEquals(400, problem.getStatus());
+        assertEquals("VALIDATION_FAILED", problem.getProperties().get("code"));
+        assertEquals(
+                List.of(new FieldErrorItem("search.page", "must be >= 0")),
+                problem.getProperties().get("errors"));
+    }
+
+    @Test
+    void fallsBackTo500WhenErrorResponseHasNonStandardHttpStatus() {
+        ErrorResponseException ex = new ErrorResponseException(HttpStatusCode.valueOf(599));
+
+        ProblemDetail problem = handler.handleUnexpected(ex);
+
+        assertEquals(500, problem.getStatus());
+        assertEquals("INTERNAL_ERROR", problem.getProperties().get("code"));
+        assertEquals("An unexpected error occurred", problem.getDetail());
     }
 
     @Test

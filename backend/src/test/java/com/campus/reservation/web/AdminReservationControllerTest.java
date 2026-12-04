@@ -17,6 +17,8 @@ import com.campus.common.error.NotFoundException;
 import com.campus.common.paging.PageResponse;
 import com.campus.config.SecurityConfig;
 import com.campus.reservation.api.ReservationStatus;
+import com.campus.reservation.service.ReservationDeskService;
+import com.campus.reservation.service.ReservationQueryService;
 import com.campus.reservation.service.ReservationService;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -38,6 +40,12 @@ class AdminReservationControllerTest {
 
     @MockitoBean
     private ReservationService reservationService;
+
+    @MockitoBean
+    private ReservationQueryService reservationQueryService;
+
+    @MockitoBean
+    private ReservationDeskService reservationDeskService;
 
     private final ReservationResponse checkedOutResponse = new ReservationResponse(
             1L,
@@ -75,7 +83,7 @@ class AdminReservationControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
-        verifyNoInteractions(reservationService);
+        verifyNoInteractions(reservationService, reservationQueryService, reservationDeskService);
     }
 
     @Test
@@ -86,7 +94,7 @@ class AdminReservationControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
-        verifyNoInteractions(reservationService);
+        verifyNoInteractions(reservationService, reservationQueryService, reservationDeskService);
     }
 
     @Test
@@ -97,7 +105,7 @@ class AdminReservationControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
-        verifyNoInteractions(reservationService);
+        verifyNoInteractions(reservationService, reservationQueryService, reservationDeskService);
     }
 
     @Test
@@ -105,7 +113,7 @@ class AdminReservationControllerTest {
     @DisplayName("GET /api/v1/admin/reservations returns 200 with PageResponse for ADMIN")
     void searchReturns200() throws Exception {
         PageResponse<ReservationResponse> page = new PageResponse<>(List.of(checkedOutResponse), 0, 20, 1L, 1);
-        when(reservationService.getAdminReservations(any(), any(), any(), any(), anyInt(), anyInt(), any()))
+        when(reservationQueryService.getAdminReservations(any(), any(), any(), any(), anyInt(), anyInt(), any()))
                 .thenReturn(page);
 
         mockMvc.perform(get("/api/v1/admin/reservations")
@@ -154,7 +162,7 @@ class AdminReservationControllerTest {
     @WithMockUser(roles = "ADMIN")
     @DisplayName("POST /api/v1/admin/reservations/{id}/check-out returns 200 when successful")
     void checkOutReturns200() throws Exception {
-        when(reservationService.checkOutReservation(1L)).thenReturn(checkedOutResponse);
+        when(reservationDeskService.checkOutReservation(1L)).thenReturn(checkedOutResponse);
 
         mockMvc.perform(post("/api/v1/admin/reservations/1/check-out"))
                 .andExpect(status().isOk())
@@ -167,7 +175,7 @@ class AdminReservationControllerTest {
     @WithMockUser(roles = "ADMIN")
     @DisplayName("POST /api/v1/admin/reservations/{id}/check-out returns 409 when window is closed")
     void checkOutReturns409WhenWindowClosed() throws Exception {
-        when(reservationService.checkOutReservation(1L))
+        when(reservationDeskService.checkOutReservation(1L))
                 .thenThrow(
                         new BusinessRuleException(
                                 "CHECKOUT_WINDOW_CLOSED",
@@ -182,7 +190,7 @@ class AdminReservationControllerTest {
     @WithMockUser(roles = "ADMIN")
     @DisplayName("POST /api/v1/admin/reservations/{id}/check-out returns 404 when reservation not found")
     void checkOutReturns404WhenNotFound() throws Exception {
-        when(reservationService.checkOutReservation(999L))
+        when(reservationDeskService.checkOutReservation(999L))
                 .thenThrow(new NotFoundException("RESERVATION_NOT_FOUND", "Reservation not found: 999"));
 
         mockMvc.perform(post("/api/v1/admin/reservations/999/check-out"))
@@ -194,7 +202,7 @@ class AdminReservationControllerTest {
     @WithMockUser(roles = "ADMIN")
     @DisplayName("POST /api/v1/admin/reservations/{id}/return returns 200 when successful")
     void returnItemReturns200() throws Exception {
-        when(reservationService.returnReservation(1L)).thenReturn(returnedResponse);
+        when(reservationDeskService.returnReservation(1L)).thenReturn(returnedResponse);
 
         mockMvc.perform(post("/api/v1/admin/reservations/1/return"))
                 .andExpect(status().isOk())
@@ -207,7 +215,7 @@ class AdminReservationControllerTest {
     @WithMockUser(roles = "ADMIN")
     @DisplayName("POST /api/v1/admin/reservations/{id}/return returns 404 when reservation not found")
     void returnItemReturns404WhenNotFound() throws Exception {
-        when(reservationService.returnReservation(999L))
+        when(reservationDeskService.returnReservation(999L))
                 .thenThrow(new NotFoundException("RESERVATION_NOT_FOUND", "Reservation not found: 999"));
 
         mockMvc.perform(post("/api/v1/admin/reservations/999/return"))
@@ -219,7 +227,7 @@ class AdminReservationControllerTest {
     @WithMockUser(roles = "ADMIN")
     @DisplayName("POST /api/v1/admin/reservations/{id}/return returns 409 when invalid transition")
     void returnItemReturns409WhenInvalidTransition() throws Exception {
-        when(reservationService.returnReservation(1L))
+        when(reservationDeskService.returnReservation(1L))
                 .thenThrow(new InvalidStateTransitionException(
                         "INVALID_RESERVATION_STATUS_TRANSITION",
                         "Cannot return reservation in status CANCELLED; expected CHECKED_OUT or OVERDUE"));
@@ -250,7 +258,7 @@ class AdminReservationControllerTest {
         mockMvc.perform(post("/api/v1/admin/reservations/users/42/cancel-upcoming"))
                 .andExpect(status().isForbidden());
 
-        verifyNoInteractions(reservationService);
+        verifyNoInteractions(reservationService, reservationQueryService, reservationDeskService);
     }
 
     @Test
@@ -259,7 +267,7 @@ class AdminReservationControllerTest {
         mockMvc.perform(post("/api/v1/admin/reservations/users/42/cancel-upcoming"))
                 .andExpect(status().isUnauthorized());
 
-        verifyNoInteractions(reservationService);
+        verifyNoInteractions(reservationService, reservationQueryService, reservationDeskService);
     }
 
     @Test
@@ -274,7 +282,7 @@ class AdminReservationControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 
-        verifyNoInteractions(reservationService);
+        verifyNoInteractions(reservationService, reservationQueryService, reservationDeskService);
     }
 
     @Test

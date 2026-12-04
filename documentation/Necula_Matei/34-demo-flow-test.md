@@ -3,7 +3,7 @@
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-11-06
 **Branch / PR:** `test/demo-flow`
-**See also:** `25-security-pass-tests.md` (same style of test), AGENTS.md §7 "Prototype demo" (the flow this test follows)
+**See also:** `25-security-pass-tests.md` (same style of test), `docs/status.md` "Prototype demo" (the flow this test follows; it was AGENTS.md §7 until 4 Dec)
 
 ---
 

@@ -5,6 +5,7 @@ import com.campus.common.security.CurrentUser;
 import com.campus.reservation.api.ReservationStatus;
 import com.campus.reservation.service.IdempotencyService;
 import com.campus.reservation.service.NextFreeSlotsService;
+import com.campus.reservation.service.ReservationQueryService;
 import com.campus.reservation.service.ReservationService;
 import com.campus.reservation.service.TransferService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -44,6 +45,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ReservationController {
 
     private final ReservationService reservationService;
+    private final ReservationQueryService reservationQueryService;
     private final TransferService transferService;
     private final CurrentUser currentUser;
     private final IdempotencyService idempotencyService;
@@ -89,7 +91,7 @@ public class ReservationController {
             @RequestParam(required = false) List<ReservationStatus> status,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return ResponseEntity.ok(reservationService.getMyReservations(status, page, size));
+        return ResponseEntity.ok(reservationQueryService.getMyReservations(status, page, size));
     }
 
     @Operation(
@@ -101,7 +103,7 @@ public class ReservationController {
     })
     @GetMapping("/me/summary")
     public ResponseEntity<ReservationSummaryResponse> getMySummary() {
-        return ResponseEntity.ok(reservationService.getMySummary());
+        return ResponseEntity.ok(reservationQueryService.getMySummary());
     }
 
     @Operation(
@@ -137,7 +139,7 @@ public class ReservationController {
                     @RequestParam
                     @DateTimeFormat(pattern = "yyyy-MM-dd'T'HH:mm[:ss]")
                     LocalDateTime endTime) {
-        return ResponseEntity.ok(reservationService.checkAvailability(assetId, categoryId, startTime, endTime));
+        return ResponseEntity.ok(reservationQueryService.checkAvailability(assetId, categoryId, startTime, endTime));
     }
 
     @Operation(
@@ -180,7 +182,7 @@ public class ReservationController {
     })
     @GetMapping("/{id}")
     public ResponseEntity<ReservationResponse> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(reservationService.getById(id));
+        return ResponseEntity.ok(reservationQueryService.getById(id));
     }
 
     @Operation(
@@ -234,7 +236,7 @@ public class ReservationController {
     })
     @GetMapping("/bundle/{bundleId}")
     public ResponseEntity<MultiAssetReservationResponse> getBundle(@PathVariable UUID bundleId) {
-        return ResponseEntity.ok(reservationService.getBundle(bundleId));
+        return ResponseEntity.ok(reservationQueryService.getBundle(bundleId));
     }
 
     @Operation(

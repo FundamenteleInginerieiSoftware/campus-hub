@@ -5,10 +5,7 @@ import com.campus.catalog.api.AssetSummary;
 import com.campus.catalog.api.CatalogApi;
 import com.campus.reservation.api.ReservationApi;
 import com.campus.reservation.api.ReservationSummary;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -32,19 +29,12 @@ class SameCategoryStrategy implements SubstituteStrategy {
     }
 
     @Override
-    public Optional<AssetSummary> findSubstitute(ReservationSummary reservation, AssetSummary damaged) {
-        return findCandidates(reservation, damaged).stream().findFirst();
-    }
-
-    @Override
     public List<AssetSummary> findCandidates(ReservationSummary reservation, AssetSummary damaged) {
         List<AssetSummary> candidates = catalogApi.findAvailableByCategory(damaged.categoryId(), damaged.id());
 
         return candidates.stream()
                 .filter(candidate -> candidate.status() == AssetStatus.AVAILABLE)
-                .sorted(Comparator.comparing((AssetSummary a) -> Objects.equals(a.labRoomId(), damaged.labRoomId()))
-                        .reversed()
-                        .thenComparing(AssetSummary::id))
+                .sorted(ReassignmentService.sameRoomFirst(damaged.labRoomId()))
                 .filter(candidate -> reservationApi.isAssetFree(
                         candidate.id(), reservation.start(), reservation.end(), reservation.id()))
                 .toList();

@@ -205,7 +205,7 @@ public interface NotificationService {
 
 ### Live Browser Stream (SSE)
 
-- `LiveStreams` (`com.campus.notification.service`) keeps an in-memory registry of open `SseEmitter` streams per user (max 5 per user → `409 LIVE_STREAM_LIMIT`, 10 min lifetime, 20 s `:hb` heartbeat, `@Async send(...)`).
+- `LiveStreams` (`com.campus.notification.service`) keeps an in-memory registry of open `SseEmitter` streams per user (max 8 per user — dead closed-tab emitters are probed and evicted before returning `409 LIVE_STREAM_LIMIT`, 10 min lifetime, 20 s `:hb` heartbeat, `@Async send(...)`).
 - `LiveStreamController` (`com.campus.notification.web`) exposes `GET /api/v1/live/stream` (`text/event-stream`, `Cache-Control: no-store`), authenticated through the normal JWT filter.
 
 ---

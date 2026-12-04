@@ -22,6 +22,8 @@ final class ReservationSlotValidator {
     static final int MIN_DURATION_MINUTES = 30;
     static final int MAX_DURATION_MINUTES = 240;
     static final int SLOT_STEP_MINUTES = 30;
+    static final int CHECKOUT_EARLY_WINDOW_MINUTES = 15;
+    static final int CHECKOUT_GRACE_MINUTES = 30;
 
     private ReservationSlotValidator() {}
 

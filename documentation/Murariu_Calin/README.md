@@ -95,6 +95,8 @@ Each document is structured in two parts:
 | 76 | [`76-reservation-and-waitlist-defense-walkthrough.md`](./76-reservation-and-waitlist-defense-walkthrough.md) | Defense Walkthrough: `ReservationService` & `WaitlistService` (#401) | One-page walkthrough of booking/extension/cancel/waitlist flows, global lock DAG, `RETRY_FOR_EARLIER_HEAD`, and why preventive cascade bypasses `reassignment_log` |
 | 77 | [`77-reassignment-full-flow-sse-and-test-plan-sync.md`](./77-reassignment-full-flow-sse-and-test-plan-sync.md) | `ReassignmentFullFlowIT` SSE/Summary Expansion & W9 Test-Plan Sync | Live SSE notification (`#449`), `/me` & `/me/summary` (`#448`) assertions in `ReassignmentFullFlowIT`, plus 3 Dec PITest (`98.3%`) & JaCoCo (`1,674` tests) sync |
 | 78 | [`78-calendar-accessibility-and-mobile-reflow.md`](./78-calendar-accessibility-and-mobile-reflow.md) | Calendar Keyboard Accessibility & Mobile Reflow (#457) | Native `<UnstyledButton>` day/slot controls, mobile scroll container, `useReducedMotion()`, ARIA/Tooltip/heading fixes, duplicate header guard |
+| 79 | [`79-reservation-api-find-by-id.md`](./79-reservation-api-find-by-id.md) | `ReservationApi.findById` for Return Feedback (`#469`, `#409`) | Added `ReservationApi.findById(Long)` read-only summary lookup and unit tests to unblock Stefania's `#409` return-feedback ownership/status validation |
+| 80 | [`80-reservation-reassignment-code-quality.md`](./80-reservation-reassignment-code-quality.md) | Reservation & Reassignment Code-Quality Cleanup (#469, #446/#448 nits) | Deduplicated quota/room/transfer/clock helpers, native `sumUsedMinutesByUserId` aggregation, reminder moved-asset fallback, dead check & `findSubstitute` removal, comment/docs sync |
 
 
 
@@ -107,7 +109,7 @@ Each document is structured in two parts:
   - Flyway migration `V2026_10_25_1800__reservation_create_table.sql`
   - Entity `Reservation`, repository with overlap formula `start < :end AND end > :start`
   - Business rules: 08:00–20:00 opening hours, :00 or :30 slot alignment, 30m–4h duration, max 2 active bookings, max 14 days ahead
-  - `ReservationService` implementing public `ReservationApi`
+  - `ReservationService` implementing public `ReservationApi` (with extracted `ReservationQueryService`, `ReservationDeskService`, and `ReservationLifecycleTransitionService`)
   - REST endpoints under `/api/v1/reservations/**`
   - Sample dev seeder `ReservationSeeder`
 - **`com.campus.reassignment`**:

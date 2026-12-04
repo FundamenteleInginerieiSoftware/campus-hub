@@ -19,7 +19,6 @@ import com.campus.user.web.UpdateProfileRequest;
 import com.campus.user.web.UpdateUserSettingsRequest;
 import com.campus.user.web.UserResponse;
 import com.campus.user.web.UserSettingsResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -53,10 +52,7 @@ public class UserService implements UserApi {
     @Override
     @Transactional(readOnly = true)
     public UserSummary getById(Long id) {
-        return userRepository
-                .findById(id)
-                .map(UserService::toSummary)
-                .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User " + id + " not found"));
+        return userRepository.findById(id).map(UserService::toSummary).orElseThrow(() -> userNotFound(id));
     }
 
     @Override
@@ -102,10 +98,7 @@ public class UserService implements UserApi {
     @Transactional(readOnly = true)
     public UserResponse me() {
         Long id = currentUser.id();
-        return userRepository
-                .findById(id)
-                .map(UserResponse::from)
-                .orElseThrow(() -> new NotFoundException("USER_NOT_FOUND", "User " + id + " not found"));
+        return userRepository.findById(id).map(UserResponse::from).orElseThrow(() -> userNotFound(id));
     }
 
     // GET /api/v1/users/me/settings. Id from the token only, like me().
@@ -115,17 +108,7 @@ public class UserService implements UserApi {
     }
 
     // PATCH /api/v1/users/me/settings. Audited only when the value really changes, so a client that
-    // re-sends the same toggle does not fill the audit log.
-    //
-    // Bug fixed: this read the row with a plain findById. Hibernate's UPDATE writes every column, not
-    // only the changed one, so a password change (changePassword below) or Stefania's admin disable or
-    // role change that committed while this request was running was undone by the stale values: the
-    // old password hash and token version (old tokens worked again), enabled = true, the old role.
-    // Fix: the same row lock as changePassword (findByIdForUpdate, held until commit). Those writers
-    // lock the row too, so whoever comes second waits, then reads what the first one committed.
-    // A lock rather than @DynamicUpdate (UPDATE only the changed columns): that would also stop this
-    // overwrite, but the audit decision would still use a stale read, and the lock keeps one rule for
-    // every write to users. We hold only this one row lock, so no deadlock with Stefania's admin locks.
+    // re-sends the same toggle does not fill the audit log. Row lock: see findCurrentUser.
     // No enabled / token-version re-check after the lock (unlike changePassword): a request that got in
     // just before a disable can only flip its own e-mail flag, nothing an attacker gains from.
     @Transactional
@@ -141,10 +124,9 @@ public class UserService implements UserApi {
         return new UserSettingsResponse(wanted);
     }
 
-    // PATCH /api/v1/users/me. Id from the token only. Same row lock as updateMySettings, for the same
-    // reason (the UPDATE writes every column, so a plain findById could undo a password change or an
-    // admin disable that committed meanwhile). Audited only when the name really changes; the old and
-    // the new name go in the details because admins read the audit log to see who renamed themselves.
+    // PATCH /api/v1/users/me. Id from the token only. Row lock: see findCurrentUser. Audited only when
+    // the name really changes; the old and the new name go in the details because admins read the
+    // audit log to see who renamed themselves.
     @Transactional
     public UserResponse updateMyProfile(UpdateProfileRequest request) {
         Long id = currentUser.id();
@@ -162,7 +144,13 @@ public class UserService implements UserApi {
         return UserResponse.from(user);
     }
 
-    // For reads only: a method that changes the User must load it with findByIdForUpdate (see updateMySettings).
+    // For reads only. Bug fixed: the methods that change the User used to read it with this plain
+    // findById, and Hibernate's UPDATE writes every column, so a password change or Stefania's admin
+    // disable or role change that committed meanwhile was undone by the stale values.
+    // Fix: every write to users loads the row with findByIdForUpdate (a row lock held until commit),
+    // so whoever comes second waits and then reads what the first one committed. A lock rather than
+    // @DynamicUpdate, because the audit decisions would still use a stale read. We hold only this one
+    // row lock, so no deadlock with Stefania's admin locks.
     private User findCurrentUser() {
         Long id = currentUser.id();
         return userRepository.findById(id).orElseThrow(() -> userNotFound(id));
@@ -174,11 +162,8 @@ public class UserService implements UserApi {
     // Raising the token version ends every token issued before (a thief's included), so the answer
     // carries a fresh token, the same body as login: the tab that changed the password stays logged in.
     //
-    // Bug fixed: this read the row with a plain findById. Hibernate's UPDATE writes every column, so
-    // an admin disable (Stefania's AdminUserService) that committed during the slow BCrypt checks was
-    // undone by the stale enabled = true, and the caller even got a fresh token. Two changes at once
-    // both answered 200 (lost update).
-    // Fix, in two steps:
+    // Bug fixed: an admin disable that committed during the slow BCrypt checks was undone (lost update,
+    // see findCurrentUser), and the caller even got a fresh token. Fix, in two steps:
     // 1. The slow part (two BCrypt runs, ~0.2 s) happens first, with no transaction, no lock and no
     //    database connection held: only the hash is read, in its own short query. Holding the lock
     //    (and a pool connection) during BCrypt let one user flooding this endpoint slow everyone down.
@@ -192,9 +177,8 @@ public class UserService implements UserApi {
         Long id = currentUser.id();
         String checkedHash = userRepository.findPasswordHashById(id).orElseThrow(() -> userNotFound(id));
 
-        // Same 72-byte BCrypt guard as AuthService.login: BCrypt ignores everything past 72 UTF-8
-        // bytes, so a longer input can never be the real password and must fail without calling it.
-        if (!fitsBcrypt(request.currentPassword())
+        // Same BCrypt guard as AuthService.login: a longer input can never be the real password.
+        if (!PasswordRules.fitsBcrypt(request.currentPassword())
                 || !passwordEncoder.matches(request.currentPassword(), checkedHash)) {
             // Bug fixed: this answered 401, and the frontend's apiFetch treats any 401 on a request with a
             // token as an expired session, so a typo logged the user out. Fix: 400, which the form can show.
@@ -217,10 +201,8 @@ public class UserService implements UserApi {
                 throw invalidCurrentPassword();
             }
             user.changePassword(newHash);
-            // Bug fixed (#430 review): a forgot-password link e-mailed before this change stayed usable for
-            // the rest of its 30 minutes, so whoever could read that e-mail could still set a password after
-            // the owner had chosen a new one. Fix: a password change ends every unused reset link of the
-            // user, in this transaction and under the same row lock, the lock a reset takes first too.
+            // Bug fixed (#430): a reset link e-mailed before this change stayed usable for 30 minutes.
+            // Fix: end every unused reset link here, under the same row lock a reset takes first too.
             resetTokenRepository.markUnusedAsUsed(id, LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS));
             // Never record passwords or hashes in details: admins can read the audit log.
             auditService.record(id, "USER_PASSWORD_CHANGED", "USER", id, "Password changed");
@@ -236,11 +218,6 @@ public class UserService implements UserApi {
 
     private static NotFoundException userNotFound(Long id) {
         return new NotFoundException("USER_NOT_FOUND", "User " + id + " not found");
-    }
-
-    // Same UTF-8 byte limit as RegisterRequest and AuthService.login: "ș" counts as 2 bytes.
-    private static boolean fitsBcrypt(String password) {
-        return password != null && password.getBytes(StandardCharsets.UTF_8).length <= 72;
     }
 
     // Copies only what other modules may see: no password hash, no enabled flag.

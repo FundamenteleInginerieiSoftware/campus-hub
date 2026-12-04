@@ -1,11 +1,11 @@
 package com.campus.user.web;
 
+import com.campus.user.service.PasswordRules;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Body of PUT /api/v1/users/me/password. Neither password is trimmed because spaces can be part of
@@ -16,8 +16,8 @@ import java.nio.charset.StandardCharsets;
  */
 public record ChangePasswordRequest(
         @Schema(example = "oldpass123") @NotBlank String currentPassword,
-        // 72 is BCrypt's limit in UTF-8 bytes; multi-byte letters like "ș" are checked below.
-        @Schema(example = "newpass123") @NotBlank @Size(min = 8, max = 72)
+        // BCrypt's limit is in bytes, not characters (see PasswordRules): the bytes are checked below.
+        @Schema(example = "newpass123") @NotBlank @Size(min = 8, max = PasswordRules.MAX_BCRYPT_BYTES)
         String newPassword) {
 
     // @Size counts Java characters, so 40 x "ș" (80 UTF-8 bytes) passes @Size and would fail inside
@@ -26,6 +26,6 @@ public record ChangePasswordRequest(
     @JsonIgnore
     @AssertTrue(message = "must be at most 72 bytes (letters like ș count twice)")
     public boolean isNewPasswordWithinBcryptLimit() {
-        return newPassword == null || newPassword.getBytes(StandardCharsets.UTF_8).length <= 72;
+        return newPassword == null || PasswordRules.fitsBcrypt(newPassword);
     }
 }

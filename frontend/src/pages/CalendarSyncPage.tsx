@@ -166,7 +166,10 @@ export default function CalendarSyncPage() {
         <Card withBorder radius="md" p="lg" bg="var(--app-surface)">
           <Stack gap="md">
             <Group justify="space-between" align="center">
-              <Title order={3}>Your calendar link is ready</Title>
+              {/* order={2} so /calendar-sync follows PageHeader's h1 without skipping heading levels (#469 item 7) */}
+              <Title order={2} size="h4">
+                Your calendar link is ready
+              </Title>
               <Badge color="teal" variant="light">
                 Active
               </Badge>
@@ -232,7 +235,9 @@ export default function CalendarSyncPage() {
         <Card withBorder radius="md" p="lg" bg="var(--app-surface)">
           <Stack gap="md">
             <Group justify="space-between" align="center">
-              <Title order={3}>A calendar link is active</Title>
+              <Title order={2} size="h4">
+                A calendar link is active
+              </Title>
               <Badge color="teal" variant="light">
                 Active
               </Badge>
@@ -267,7 +272,9 @@ export default function CalendarSyncPage() {
       ) : (
         <Card withBorder radius="md" p="lg" bg="var(--app-surface)">
           <Stack gap="md" align="flex-start">
-            <Title order={3}>No calendar link yet</Title>
+            <Title order={2} size="h4">
+              No calendar link yet
+            </Title>
             <Text size="sm" c="dimmed" maw="65ch">
               Create a personal iCalendar (.ics) link to see your confirmed, checked-out, overdue, and
               returned bookings alongside your classes. Cancelled bookings disappear automatically, and
@@ -287,7 +294,9 @@ export default function CalendarSyncPage() {
 
       <Card withBorder radius="md" p="lg" bg="var(--app-surface)">
         <Stack gap="sm">
-          <Title order={3}>How to subscribe</Title>
+          <Title order={2} size="h4">
+            How to subscribe
+          </Title>
           <List spacing="xs" size="sm">
             <List.Item>
               <Text span fw={600}>
@@ -327,6 +336,9 @@ export default function CalendarSyncPage() {
       <Modal
         opened={confirmAction === 'replace'}
         onClose={() => !submitting && setConfirmAction(null)}
+        closeOnClickOutside={!submitting}
+        closeOnEscape={!submitting}
+        withCloseButton={!submitting}
         title={<Text fw={600}>Make a new calendar link?</Text>}
         centered
       >
@@ -349,6 +361,9 @@ export default function CalendarSyncPage() {
       <Modal
         opened={confirmAction === 'revoke'}
         onClose={() => !submitting && setConfirmAction(null)}
+        closeOnClickOutside={!submitting}
+        closeOnEscape={!submitting}
+        withCloseButton={!submitting}
         title={<Text fw={600}>Turn off calendar link?</Text>}
         centered
       >

@@ -25,6 +25,7 @@ import {
   IconDoor,
   IconFolder,
   IconHash,
+  IconQrcode,
   IconTrash,
 } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
@@ -33,6 +34,7 @@ import { useAuth } from '../auth/useAuth.ts'
 import { getAsset, retireAsset, type Asset, type AssetStatus } from '../api/catalog.ts'
 import CalendarBookingView from '../components/CalendarBookingView.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
+import AssetQrLabelModal from './catalog/AssetQrLabelModal.tsx'
 import { statusBadgeColor } from './catalog/assetStatus.ts'
 
 function statusLabel(status: AssetStatus): string {
@@ -62,6 +64,7 @@ export default function AssetDetailsPage() {
 
   // Modals
   const [retireOpened, { open: openRetire, close: closeRetire }] = useDisclosure(false)
+  const [qrLabelOpened, { open: openQrLabel, close: closeQrLabel }] = useDisclosure(false)
   const [retireLoading, setRetireLoading] = useState(false)
   const [retireError, setRetireError] = useState<unknown | null>(null)
 
@@ -169,6 +172,12 @@ export default function AssetDetailsPage() {
               Report a problem
             </Button>
           )}
+
+          {isAdmin && asset.status !== 'RETIRED' ? (
+            <Button variant="default" leftSection={<IconQrcode size={16} />} onClick={openQrLabel}>
+              Print label
+            </Button>
+          ) : null}
 
           {isAdmin && asset.status !== 'RETIRED' ? (
             <Button
@@ -350,6 +359,8 @@ export default function AssetDetailsPage() {
           </Group>
         </Stack>
       </Modal>
+
+      <AssetQrLabelModal asset={asset} opened={qrLabelOpened} onClose={closeQrLabel} />
     </Stack>
   )
 }

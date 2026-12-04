@@ -4,16 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import com.campus.catalog.api.CatalogApi;
-import com.campus.common.audit.AuditService;
 import com.campus.common.paging.PageResponse;
 import com.campus.common.security.CurrentUser;
-import com.campus.notification.api.NotificationService;
 import com.campus.reservation.api.ReservationStatus;
 import com.campus.reservation.domain.Reservation;
 import com.campus.reservation.repository.ReservationHoldRepository;
 import com.campus.reservation.repository.ReservationRepository;
 import com.campus.reservation.web.ReservationResponse;
-import com.campus.user.api.UserApi;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -23,7 +20,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -41,7 +37,7 @@ class ReservationAdminSearchTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    private ReservationService reservationService;
+    private ReservationQueryService reservationQueryService;
     private Reservation onAsset1Student1;
     private Reservation onAsset2Student2;
     private Reservation cancelledNextWeek;
@@ -72,22 +68,17 @@ class ReservationAdminSearchTest {
         reservationRepository.saveAndFlush(cancelledNextWeek);
 
         Clock clock = Clock.fixed(Instant.parse("2026-11-02T08:00:00Z"), ZoneId.of("Europe/Bucharest"));
-        reservationService = new ReservationService(
+        reservationQueryService = new ReservationQueryService(
                 reservationRepository,
+                mock(ReservationHoldRepository.class),
                 mock(CatalogApi.class),
                 mock(CurrentUser.class),
-                mock(AuditService.class),
-                mock(NotificationService.class),
-                clock,
-                mock(TransferService.class),
-                mock(UserApi.class),
-                mock(ReservationHoldRepository.class),
-                mock(ApplicationEventPublisher.class));
+                clock);
     }
 
     private PageResponse<ReservationResponse> search(
             ReservationStatus status, Long userId, Long assetId, LocalDate date) {
-        return reservationService.getAdminReservations(status, userId, assetId, date, 0, 20);
+        return reservationQueryService.getAdminReservations(status, userId, assetId, date, 0, 20);
     }
 
     @Test

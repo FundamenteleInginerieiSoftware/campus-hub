@@ -12,8 +12,6 @@ import com.campus.reservation.api.ReservationSummary;
 import com.campus.reservation.api.SubstituteNoLongerFreeException;
 import java.sql.SQLException;
 import java.time.Clock;
-import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -31,23 +29,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Executes automated disaster-recovery reassignment or force-cancellation for a single
  * reservation inside isolated {@code REQUIRES_NEW} transactions.
  *
- * <p>Bug fixed (#112): previously, the entire reassignment loop in {@link ReassignmentService} executed
- * within a single transaction. When one reservation encountered an optimistic locking conflict (e.g.
- * cancelled concurrently in another transaction), the engine's L1 Hibernate session held a stale
- * cached entity whose status still appeared CONFIRMED; when flushing, Hibernate detected the @Version
- * mismatch and threw an ObjectOptimisticLockingFailureException that rolled back the entire batch,
- * even though student notification emails had already been dispatched.
- *
- * <p>Bug fixed (#149): previously, {@code processSingleBooking} started the {@code REQUIRES_NEW}
- * transaction before calling {@code strategy.findSubstitute}, which loaded candidate {@code Asset}
- * entities into the L1 persistence context without a row lock before {@code moveToAsset} called
- * {@code lockForBooking}. In addition, if the first candidate threw {@link SubstituteNoLongerFreeException},
- * the processor immediately abandoned the current strategy instead of trying remaining free candidates
- * of the same strategy.
- *
- * <p>Fix: candidate discovery runs outside the write transaction, and each candidate move attempt (or
- * final force-cancellation) runs in its own fresh {@code REQUIRES_NEW} persistence context so
- * {@code lockForBooking} is always the first touch of {@code Asset}.
+ * <p>Bug fixed (#112, #149): sharing one transaction across the whole reassignment batch rolled back moved bookings
+ * and notification logs when a later booking hit an optimistic lock conflict. Fix: run candidate search
+ * outside write transactions via {@link SubstituteStrategy#findCandidates}, and execute each candidate
+ * move or force-cancel inside its own {@code REQUIRES_NEW} transaction so {@code lockForBooking} is
+ * always first-touch on the substitute row and failed candidates continue cleanly.
  */
 @Slf4j
 @Service
@@ -128,101 +114,124 @@ class ReassignmentBookingProcessor {
             AssetSummary sourceAsset) {
         Set<Long> attemptedCandidateIds = new HashSet<>();
         for (SubstituteStrategy strategy : strategies) {
-            List<AssetSummary> candidates = strategy.findCandidates(booking, sourceAsset);
-            for (AssetSummary candidate : candidates) {
-                // Bug fixed (#149): skip candidates that were already tried and threw in an earlier strategy
+            for (AssetSummary candidate : strategy.findCandidates(booking, sourceAsset)) {
+                // Bug fixed (#149): remember tried candidate IDs across strategies so a busy unit isn't retried twice.
                 if (!attemptedCandidateIds.add(candidate.id())) {
                     continue;
                 }
-                for (int attempt = 0; ; attempt++) {
-                    try {
-                        return inRequiresNewTransaction(() -> {
-                            Optional<Long> movedOwnerId =
-                                    reservationApi.moveToAsset(booking.id(), sourceAssetId, candidate.id(), moveReason);
-
-                            if (movedOwnerId.isPresent()) {
-                                ReassignmentLog logEntry = new ReassignmentLog(
-                                        incidentId,
-                                        trigger,
-                                        booking.id(),
-                                        sourceAssetId,
-                                        candidate.id(),
-                                        ReassignmentOutcome.REASSIGNED,
-                                        strategy.name(),
-                                        LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS));
-                                reassignmentLogRepository.save(logEntry);
-
-                                return Optional.of(new ReassignmentExecutionResult(
-                                        ReassignmentOutcome.REASSIGNED,
-                                        candidate.name(),
-                                        movedOwnerId.get(),
-                                        strategy.name()));
-                            }
-                            // Reservation was no longer CONFIRMED or already moved off sourceAssetId (#319); skip
-                            // cleanly.
-                            return Optional.empty();
-                        });
-                    } catch (SubstituteNoLongerFreeException e) {
-                        log.warn(
-                                "Candidate asset {} was no longer free when moving reservation #{}, trying next candidate",
-                                candidate.id(),
-                                booking.id(),
-                                e);
-                        break;
-                    } catch (RuntimeException e) {
-                        if (isWrappedSubstituteNoLongerFree(e)) {
-                            log.warn(
-                                    "Candidate asset {} was no longer free when moving reservation #{}, trying next candidate",
-                                    candidate.id(),
-                                    booking.id(),
-                                    e);
-                            break;
-                        }
-                        // Bug fixed (#362 §2.2): previously, catching ConcurrencyFailureException fell through
-                        // to forceCancel when no other candidates existed, permanently cancelling a booking whose
-                        // substitute was actually free. Fix: retry the same candidate up to 2 times with brief
-                        // backoff, and if transient lock/deadlock errors persist, rethrow so ReassignmentService
-                        // logs and skips rather than permanently force-cancelling the student's reservation.
-                        if (isTransientConcurrencyError(e) && attempt < MAX_TRANSIENT_CONCURRENCY_RETRIES) {
-                            log.warn(
-                                    "Transient concurrency error moving reservation #{} to candidate asset {} (attempt {}/{}), retrying",
-                                    booking.id(),
-                                    candidate.id(),
-                                    attempt + 1,
-                                    MAX_TRANSIENT_CONCURRENCY_RETRIES + 1,
-                                    e);
-                            if (!backoffBeforeRetry(attempt)) {
-                                throw e;
-                            }
-                            continue;
-                        }
-                        throw e;
-                    }
+                Optional<Optional<ReassignmentExecutionResult>> terminalOutcome =
+                        tryMoveWithRetry(incidentId, trigger, sourceAssetId, moveReason, booking, candidate, strategy);
+                if (terminalOutcome.isPresent()) {
+                    return terminalOutcome.get();
                 }
             }
         }
 
-        // If no strategy found a free substitute, force-cancel the reservation in a fresh REQUIRES_NEW transaction
+        return forceCancel(incidentId, trigger, sourceAssetId, cancelReason, booking);
+    }
+
+    // Returns Optional.empty() when candidate became busy (try next candidate); returns Optional.of(result)
+    // when moveToAsset reached a terminal outcome (moved OR reservation already handled elsewhere).
+    private Optional<Optional<ReassignmentExecutionResult>> tryMoveWithRetry(
+            Long incidentId,
+            ReassignmentTrigger trigger,
+            Long sourceAssetId,
+            String moveReason,
+            ReservationSummary booking,
+            AssetSummary candidate,
+            SubstituteStrategy strategy) {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return Optional.of(
+                        tryMove(incidentId, trigger, sourceAssetId, moveReason, booking, candidate, strategy));
+            } catch (RuntimeException e) {
+                if (e instanceof SubstituteNoLongerFreeException || isWrappedSubstituteNoLongerFree(e)) {
+                    log.warn(
+                            "Candidate asset {} was no longer free when moving reservation #{}, trying next candidate",
+                            candidate.id(),
+                            booking.id(),
+                            e);
+                    return Optional.empty();
+                }
+                // Bug fixed (#362): catching transient lock/deadlock errors fell through to permanent forceCancel
+                // when no other candidates existed. Fix: retry briefly, then rethrow so the batch skips it.
+                if (isTransientConcurrencyError(e) && attempt < MAX_TRANSIENT_CONCURRENCY_RETRIES) {
+                    log.warn(
+                            "Transient concurrency error moving reservation #{} to candidate asset {} (attempt {}/{}), retrying",
+                            booking.id(),
+                            candidate.id(),
+                            attempt + 1,
+                            MAX_TRANSIENT_CONCURRENCY_RETRIES + 1,
+                            e);
+                    if (!backoffBeforeRetry(attempt)) {
+                        throw e;
+                    }
+                    continue;
+                }
+                throw e;
+            }
+        }
+    }
+
+    private Optional<ReassignmentExecutionResult> tryMove(
+            Long incidentId,
+            ReassignmentTrigger trigger,
+            Long sourceAssetId,
+            String moveReason,
+            ReservationSummary booking,
+            AssetSummary candidate,
+            SubstituteStrategy strategy) {
+        return inRequiresNewTransaction(() -> {
+            Optional<Long> movedOwnerId =
+                    reservationApi.moveToAsset(booking.id(), sourceAssetId, candidate.id(), moveReason);
+
+            if (movedOwnerId.isEmpty()) {
+                // Reservation was no longer CONFIRMED or already moved off sourceAssetId (#319); skip cleanly.
+                return Optional.empty();
+            }
+
+            ReassignmentLog logEntry = new ReassignmentLog(
+                    incidentId,
+                    trigger,
+                    booking.id(),
+                    sourceAssetId,
+                    candidate.id(),
+                    ReassignmentOutcome.REASSIGNED,
+                    strategy.name(),
+                    ReassignmentService.truncatedNow(clock));
+            reassignmentLogRepository.save(logEntry);
+
+            return Optional.of(new ReassignmentExecutionResult(
+                    ReassignmentOutcome.REASSIGNED, candidate.name(), movedOwnerId.get(), strategy.name()));
+        });
+    }
+
+    private Optional<ReassignmentExecutionResult> forceCancel(
+            Long incidentId,
+            ReassignmentTrigger trigger,
+            Long sourceAssetId,
+            String cancelReason,
+            ReservationSummary booking) {
         return inRequiresNewTransaction(() -> {
             Optional<Long> cancelledOwnerId = reservationApi.forceCancel(booking.id(), sourceAssetId, cancelReason);
 
-            if (cancelledOwnerId.isPresent()) {
-                ReassignmentLog logEntry = new ReassignmentLog(
-                        incidentId,
-                        trigger,
-                        booking.id(),
-                        sourceAssetId,
-                        null,
-                        ReassignmentOutcome.FORCE_CANCELLED,
-                        null,
-                        LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS));
-                reassignmentLogRepository.save(logEntry);
-
-                return Optional.of(new ReassignmentExecutionResult(
-                        ReassignmentOutcome.FORCE_CANCELLED, null, cancelledOwnerId.get(), null));
+            if (cancelledOwnerId.isEmpty()) {
+                return Optional.empty();
             }
 
-            return Optional.empty();
+            ReassignmentLog logEntry = new ReassignmentLog(
+                    incidentId,
+                    trigger,
+                    booking.id(),
+                    sourceAssetId,
+                    null,
+                    ReassignmentOutcome.FORCE_CANCELLED,
+                    null,
+                    ReassignmentService.truncatedNow(clock));
+            reassignmentLogRepository.save(logEntry);
+
+            return Optional.of(new ReassignmentExecutionResult(
+                    ReassignmentOutcome.FORCE_CANCELLED, null, cancelledOwnerId.get(), null));
         });
     }
 
@@ -259,6 +268,8 @@ class ReassignmentBookingProcessor {
             }
             if (current instanceof SQLException sqlEx) {
                 String sqlState = sqlEx.getSQLState();
+                // PostgreSQL transient concurrency SQLStates: 40P01 deadlock, 55P03 lock_not_available, 40001
+                // serialization_failure.
                 if ("40P01".equals(sqlState) || "55P03".equals(sqlState) || "40001".equals(sqlState)) {
                     return true;
                 }

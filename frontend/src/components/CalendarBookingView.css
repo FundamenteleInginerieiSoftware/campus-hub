@@ -1,0 +1,10 @@
+/* High-contrast :focus-visible outline for keyboard navigation across calendar day headers and grid cells (#469 item 9). */
+.calendar-grid-btn:focus-visible {
+  outline: 2px solid var(--mantine-color-campus-filled);
+  outline-offset: -2px;
+}
+
+.calendar-grid-btn--selected:focus-visible {
+  outline: 2px solid var(--mantine-color-white);
+  outline-offset: -2px;
+}

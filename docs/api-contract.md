@@ -194,6 +194,7 @@ The frontend shows a message per `code` (fall back to `detail`). Never put stack
 | `USER_NOT_FOUND` | 404 | Stefania |
 | `CANNOT_MODIFY_SELF` | 409 | Stefania |
 | `LAST_ADMIN_REQUIRED` | 409 | Stefania |
+| `NOTIFICATION_NOT_FOUND` | 404 | Liviu (missing or another user's saved notification, #411) |
 
 ### Catalog (Liviu)
 
@@ -201,7 +202,7 @@ The frontend shows a message per `code` (fall back to `detail`). Never put stack
 
 ### Reservations (Calin)
 
-`USER_DISABLED` 403 · `RESERVATION_NOT_FOUND` 404 · `HOLD_NOT_FOUND` 404 · `TRANSFER_NOT_FOUND` 404 · `BUNDLE_NOT_FOUND` 404 · `WAITLIST_ENTRY_NOT_FOUND` 404 · `RESERVATION_CONFLICT` 409 · `SLOT_HELD` 409 · `HOLD_EXPIRED` 409 · `ACTIVE_HOLD_LIMIT_REACHED` 409 · `HOLD_COOLDOWN_ACTIVE` 409 · `INVALID_HOLD_STATUS_TRANSITION` 409 · `ASSET_NOT_BOOKABLE` 409 · `RESERVATION_LIMIT_REACHED` 409 · `BOOKING_TOO_FAR_AHEAD` 409 · `BOOKING_IN_PAST` 409 · `INVALID_TIME_RANGE` 409 · `INVALID_DURATION` 409 · `OUTSIDE_OPENING_HOURS` 409 · `SLOT_NOT_ALIGNED` 409 · `CANCELLATION_NOT_ALLOWED` 409 · `CHECKOUT_WINDOW_CLOSED` 409 · `INVALID_RESERVATION_STATUS_TRANSITION` 409 · `CANNOT_TRANSFER_TO_SELF` 409 · `TRANSFER_ALREADY_PENDING` 409 · `TRANSFER_NOT_ALLOWED` 409 · `TRANSFER_LIMIT_REACHED` 409 · `INVALID_TRANSFER_STATUS_TRANSITION` 409 · `BUNDLE_TRANSFER_NOT_ALLOWED` 409 · `BUNDLE_EXTEND_NOT_ALLOWED` 409 · `DUPLICATE_ASSET_IN_BUNDLE` 409 · `SLOT_ALREADY_FREE` 409 · `WAITLIST_ALREADY_JOINED` 409 · `WAITLIST_LIMIT_REACHED` 409 · `OWN_RESERVATION_CONFLICT` 409 · `INVALID_WAITLIST_STATUS_TRANSITION` 409 · `MISSING_PARAMETER` 409 · `CONFLICTING_PARAMETERS` 409
+`INVALID_IDEMPOTENCY_KEY` 400 · `IDEMPOTENCY_KEY_PAYLOAD_MISMATCH` 400 · `USER_DISABLED` 403 · `RESERVATION_NOT_FOUND` 404 · `HOLD_NOT_FOUND` 404 · `TRANSFER_NOT_FOUND` 404 · `BUNDLE_NOT_FOUND` 404 · `WAITLIST_ENTRY_NOT_FOUND` 404 · `CALENDAR_FEED_NOT_FOUND` 404 · `RESERVATION_CONFLICT` 409 · `EXTENSION_CONFLICT` 409 · `RESERVATION_ALREADY_EXPIRED` 409 · `SLOT_HELD` 409 · `HOLD_EXPIRED` 409 · `ACTIVE_HOLD_LIMIT_REACHED` 409 · `HOLD_COOLDOWN_ACTIVE` 409 · `INVALID_HOLD_STATUS_TRANSITION` 409 · `ASSET_NOT_BOOKABLE` 409 · `RESERVATION_LIMIT_REACHED` 409 · `BOOKING_TOO_FAR_AHEAD` 409 · `BOOKING_IN_PAST` 409 · `INVALID_TIME_RANGE` 409 · `INVALID_DURATION` 409 · `OUTSIDE_OPENING_HOURS` 409 · `SLOT_NOT_ALIGNED` 409 · `CANCELLATION_NOT_ALLOWED` 409 · `CHECKOUT_WINDOW_CLOSED` 409 · `INVALID_RESERVATION_STATUS_TRANSITION` 409 · `CANNOT_TRANSFER_TO_SELF` 409 · `TRANSFER_ALREADY_PENDING` 409 · `TRANSFER_NOT_ALLOWED` 409 · `TRANSFER_LIMIT_REACHED` 409 · `INVALID_TRANSFER_STATUS_TRANSITION` 409 · `BUNDLE_TRANSFER_NOT_ALLOWED` 409 · `BUNDLE_EXTEND_NOT_ALLOWED` 409 · `INVALID_BUNDLE_SIZE` 409 · `DUPLICATE_ASSET_IN_BUNDLE` 409 · `SLOT_ALREADY_FREE` 409 · `WAITLIST_ALREADY_JOINED` 409 · `WAITLIST_LIMIT_REACHED` 409 · `OWN_RESERVATION_CONFLICT` 409 · `INVALID_WAITLIST_STATUS_TRANSITION` 409 · `CONCURRENT_IDEMPOTENT_REQUEST` 409 · `MISSING_PARAMETER` 409 · `CONFLICTING_PARAMETERS` 409
 
 ### Incidents (Stefania)
 
@@ -227,7 +228,7 @@ Each owner adds their endpoints here (method + path, access, request/response JS
 |---|---|---|
 | Auth / users | Matei (auth), Stefania (admin) | `/api/v1/auth/**`, `/api/v1/users/me`, `/api/v1/admin/users/**` |
 | Catalog / Shared | Liviu | `/api/v1/assets`, `/api/v1/categories`, `/api/v1/lab-rooms`, `/api/v1/admin/assets`, `/api/v1/admin/categories`, `/api/v1/admin/lab-rooms`, `/api/v1/admin/audit-logs` |
-| Reservations | Calin | `/api/v1/reservations/**`, `/api/v1/admin/reservations/**`, `/api/v1/admin/reassignments` |
+| Reservations | Calin | `/api/v1/reservations/**`, `/api/v1/calendar/**`, `/api/v1/admin/reservations/**`, `/api/v1/admin/reassignments/**` |
 | Incidents | Stefania | `/api/v1/incidents/**`, `/api/v1/admin/incidents/**` |
 | Projects | Matei | `/api/v1/projects/**` |
 
@@ -356,10 +357,13 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
   "endTime": "2026-11-03T16:00:00",
   "totalAssets": 3,
   "reservations": [ /* list of ReservationResponse */ ]
+}
 
 // ExtendReservationRequest
 {
   "newEndTime": "2026-11-03T14:00:00"
+}
+
 // InitiateTransferRequest
 {
   "recipientUserId": 2
@@ -374,8 +378,6 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
   "status": "PENDING",
   "requestedAt": "2026-11-09T10:00:00",
   "respondedAt": null
-
-
 }
 
 // ReservationResponse (returned by booking, check-out, return, cancel)
@@ -391,7 +393,8 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
   "checkedOutAt": null,
   "returnedAt": null,
   "cancelledAt": null,
-  "cancelReason": null
+  "cancelReason": null,
+  "bundleId": null
 }
 
 // LifecycleSweepSummary (returned by POST /api/v1/admin/reservations/jobs/run-lifecycle)
@@ -768,3 +771,14 @@ Direct admin-to-student messaging (#432). Scoped to a `userId` (not a booking or
 | Method & Path | Access | Request | Response | Errors |
 |---|---|---|---|---|
 | `POST /api/v1/admin/notifications/users/{userId}` | admin | `{"subject": "Late return", "body": "Please return Oscilloscope #1."}` (`subject` 1–150 chars, `body` 1–2000 chars, trimmed) | `204 No Content`. Records an `ADMIN_MESSAGE_SENT` audit entry (`entityType = USER`, `entityId = userId`, `details = "Subject: <subject>"`) and dispatches `NotificationService.notifyUser(...)` after commit (live SSE toast + e-mail in prod unless opted out) | `400 VALIDATION_FAILED`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 USER_NOT_FOUND` |
+
+### Saved notification inbox (Liviu)
+
+Persistent in-app notification history (`notifications` table, #411). Every endpoint reads the user ID from the JWT (`CurrentUser`).
+
+| Method & Path | Access | Response | Errors |
+|---|---|---|---|
+| `GET /api/v1/notifications/me?page=0&size=20` | any logged-in user | `200` + `PageResponse<NotificationResponse>` (`id`, `subject`, `body`, `createdAt`, `readAt`), newest first (`createdAt DESC, id DESC`) | `400 INVALID_PARAMETER`, `401 UNAUTHORIZED` |
+| `GET /api/v1/notifications/me/unread-count` | any logged-in user | `200 {"unreadCount": 3}` | `401 UNAUTHORIZED` |
+| `POST /api/v1/notifications/me/read-all` | any logged-in user | `204 No Content`. Marks every unread notification of the logged-in user as read | `401 UNAUTHORIZED` |
+| `POST /api/v1/notifications/me/{id}/read` | any logged-in user | `204 No Content`. Marks one notification owned by the logged-in user as read (idempotent) | `401 UNAUTHORIZED`, `404 NOTIFICATION_NOT_FOUND` (missing or owned by another user) |

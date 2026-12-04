@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -48,6 +49,9 @@ class SesNotificationServiceTest {
     @Mock
     private LiveStreams liveStreams;
 
+    @Mock
+    private NotificationInboxService inbox;
+
     // Fixed campus clock: the live event's time must come from the shared Clock, not the machine's.
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-20T10:00:00Z"), ZoneId.of("Europe/Bucharest"));
     private final LocalDateTime now = LocalDateTime.now(clock);
@@ -56,7 +60,7 @@ class SesNotificationServiceTest {
 
     @BeforeEach
     void setUp() {
-        notifications = new SesNotificationService(ses, userApi, liveStreams, clock, "noreply@campus.test");
+        notifications = new SesNotificationService(ses, userApi, liveStreams, inbox, clock, "noreply@campus.test");
         when(userApi.wantsEmailNotifications(1L)).thenReturn(true);
         when(userApi.getById(1L)).thenReturn(new UserSummary(1L, "student1@campus.test", "Student One", Role.STUDENT));
     }
@@ -115,7 +119,7 @@ class SesNotificationServiceTest {
     void livePushTimestampIsTruncatedToWholeSeconds() {
         Clock nanoClock = Clock.fixed(Instant.parse("2026-11-20T10:00:05.987654321Z"), ZoneId.of("Europe/Bucharest"));
         SesNotificationService nanoService =
-                new SesNotificationService(ses, userApi, liveStreams, nanoClock, "noreply@campus.test");
+                new SesNotificationService(ses, userApi, liveStreams, inbox, nanoClock, "noreply@campus.test");
 
         nanoService.notifyUser(1L, "Subject", "Body");
 
@@ -178,5 +182,51 @@ class SesNotificationServiceTest {
         notifications.notifyUser(99L, "Subject", "Body");
 
         verifyNoInteractions(ses);
+    }
+
+    // #411: the bell inbox row is saved before the live push, so an open bell popover that reloads
+    // on the toast already lists it.
+    @Test
+    void savesTheInboxRowBeforeTheLivePushAndTheMail() {
+        notifications.notifyUser(1L, "Reservation moved", "Your booking moved to Camera B.");
+
+        InOrder order = inOrder(inbox, liveStreams, ses);
+        order.verify(inbox).save(1L, "Reservation moved", "Your booking moved to Camera B.");
+        order.verify(liveStreams).send(eq(1L), any(LiveEvent.class));
+        order.verify(ses).sendEmail(any(SendEmailRequest.class));
+    }
+
+    // #411 + #408: e-mails off stops the mail only; the inbox row is still saved.
+    @Test
+    void anOptedOutUserStillGetsTheInboxRow() {
+        when(userApi.wantsEmailNotifications(1L)).thenReturn(false);
+
+        notifications.notifyUser(1L, "Subject", "Body");
+
+        verify(inbox).save(1L, "Subject", "Body");
+        verifyNoInteractions(ses);
+    }
+
+    // #411: a failed e-mail must not cost the user the inbox row.
+    @Test
+    void aFailedMailStillSavesTheInboxRow() {
+        when(ses.sendEmail(any(SendEmailRequest.class)))
+                .thenThrow(SesV2Exception.builder().message("throttled").build());
+
+        notifications.notifyUser(1L, "Subject", "Body");
+
+        verify(inbox).save(1L, "Subject", "Body");
+    }
+
+    // #411: a failed inbox save (DB down, deleted user) must not stop the live push or the mail.
+    @Test
+    void aFailedInboxSaveStillPushesLiveAndSendsTheMail() {
+        doThrow(new IllegalStateException("db down")).when(inbox).save(1L, "Subject", "Body");
+
+        assertThatCode(() -> notifications.notifyUser(1L, "Subject", "Body"))
+                .as("inbox save failure must stay inside SesNotificationService.notifyUser")
+                .doesNotThrowAnyException();
+        verify(liveStreams).send(eq(1L), eq(LiveEvent.notification("Subject", "Body", now)));
+        verify(ses).sendEmail(any(SendEmailRequest.class));
     }
 }

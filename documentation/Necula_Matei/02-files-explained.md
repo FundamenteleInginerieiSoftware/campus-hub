@@ -1,6 +1,6 @@
 # What each file does (Necula Matei)
 
-Every file in the repository after #12, plus the backend from PR #13, the users table (`03-user-entity.md`), the login foundations (`04-password-jwt-roles.md`, `05-security-error-json.md`, `06-async-scheduling.md`, `07-user-api.md`, `08-auth-request-records.md`), the prototype mockup (`10-prototype-mockup.md`) the user lookup (`11-user-service.md`) the error-code fix (`12-error-codes-fix.md`) register/login (`13-auth-register-login.md`) the dev accounts (`14-user-seeder.md`), the security test probe paths (`16-security-probe-paths.md`), "who am I?" (`17-users-me.md`) the first admin on AWS (`18-prod-admin-bootstrap.md`) the Docker image (`19-dockerfile.md`), the login fix for old tokens (`20-auth-ignores-old-token.md`), the firewall error format (`21-firewall-error-json.md`), the account check on every request (`22-token-account-check.md`), the S3/SES adapters (`23-s3-ses-adapters.md`), the whole-second `createdAt` fix (`24-user-created-at-seconds.md`), the security pass tests (`25-security-pass-tests.md`), the admin Reservations desk page (`26-reservations-desk-page.md`), mutation testing (`33-mutation-testing.md`), the tests for the gaps mutation testing found (`35-mutation-gaps-tests.md`), the Swagger check (`30-swagger-check.md`), the security chapter of the final report (`31-security-chapter.md`) the UML component and deployment diagrams (`32-component-deployment-diagrams.md`) the Projects feature design (`38-project-assistant-design.md`), the Projects engine (`39-project-engine.md`), the ten project guides (`40-project-content.md`), the Projects pages (`41-projects-pages.md`) and the Projects "Reserve all" endpoint and button (`42-project-reserve-all.md`), its confirmation banner (`43-project-bundle-banner.md`) Terraform part 1: state bucket, network and firewall (`44-terraform-network.md`), Terraform part 2: database, photo bucket, image registry, server role and secrets (`45-terraform-data.md`) the OS security updates in the Docker image (`46-docker-os-patches.md`) the end-of-task docs check (`50-docs-check.md`) the pickup pass backend (`51-pickup-pass-backend.md`), the pickup pass pages (`52-pickup-pass-pages.md`) the calendar feed security rule (`53-calendar-feed-security-rule.md`) and Terraform part 3: server, CloudFront, e-mail sender (`54-terraform-deploy.md`) and the Swagger server URL and `HEAD` fix (`55-swagger-server-head-fix.md`) and the RDS auto-start alert (`56-rds-auto-start-alert.md`), the fresh read in `findActiveRole` (`57-active-role-fresh-read.md`), the pickup pass QR and camera scan (`58-pickup-pass-qr.md`), the automatic deploy with GitHub OIDC (`59-deploy-workflow.md`), the live push in `SesNotificationService` (`60-ses-live-push.md`), the progress page with contribution sketches (`63-progress-page.md`), the README navigation bar with automatic GitHub Wiki sync (`64-wiki-sync-and-readme-nav.md`), the engineering statistics and categorized LOC sketches (`65-progress-engineering-stats.md`), the "Why This Isn't a Simple CRUD App" motivation, lock-ordering sketch, and live demos (`66-beyond-crud-motivation.md`), the semantic color alignment for those two sketches (`67-sketch-color-semantics.md`), and the login/register rate limit (`72-auth-rate-limiting.md`), and the CloudWatch operational alarms and graceful container stop (`69-cloudwatch-alarms-graceful-stop.md`), the self-service change-password endpoint (`70-change-password-endpoint.md`), and the Reservations desk kiosk pass scan, student filter, and cached student names (`71-desk-scan-any-pass.md`), the graceful-shutdown timeout fix (`75-graceful-shutdown-timeout.md`), the reusable template blueprint, AWS & CI/CD report chapter, operational runbook, and refreshed security chapter and UML diagrams (`74-template-blueprint-report-runbook.md`), and the 13-step demo flow, expired-token and incident IDOR tests and the 70% coverage gate (`73-demo-flow-security-jacoco.md`), and the AWS demo-data script (`76-demo-data-script.md`) and the e-mail notification setting (`79-email-notification-settings.md`), the secret CloudFront origin header checked before trusting `X-Forwarded-For` (`80-origin-verify-header.md`), and the end of old tokens after a password change (`78-revoke-tokens-on-password-change.md`), and the deploy role's `ecr:BatchGetImage` fix (`81-deploy-role-ecr-batchgetimage.md`), the refreshed component and AWS diagrams (`82-diagrams-refresh-w11.md`), the team decision on forgot password, the account page and admin contact (`83-decision-forgot-password-account-contact.md`, docs only, no code files), and the editable full name + member since on `/users/me` (`84-account-profile-endpoint.md`), and the W10 operational checks on AWS (`86-w10-ops-results.md`), forgot password with a single-use e-mail link (`85-forgot-password.md`), and PIT mutation & backend test hardening across Matei's modules (`89-matei-pit-and-backend-tests.md`), explained twice: first in simple terms, then technically.
+Every file in the repository after #12, and every file my later PRs added, explained twice: first in simple terms, then technically. Next to each file is the number of my doc that explains it; the list of all my docs, one row per PR, is the index in [`README.md`](README.md). (Until doc 91 this line also listed every doc. Each PR appended to it, so any two of my open PRs conflicted here.)
 For the story of how and why it was set up, see `01-project-setup-v2.md`.
 
 ```
@@ -11,8 +11,9 @@ campus-hub/
 ├── .github/
 │   ├── CODEOWNERS  pull_request_template.md  copilot-instructions.md
 │   ├── ISSUE_TEMPLATE/  bug.md  task.md  user-story.md  config.yml
-│   └── workflows/ci.yml  docs-check.yml  deploy.yml  sync-wiki.yml   (docs-check: 50, deploy: 59, sync-wiki: 64)
-├── docs/  decisions.md  api-contract.md  plan-w4-w6.md  whats-left.md
+│   └── workflows/ci.yml  docs-check.yml  deploy.yml  sync-wiki.yml   (docs-check: 50, 91; deploy: 59, sync-wiki: 64)
+├── docs/  decisions.md  api-contract.md  plan-w4-w6.md  whats-left.md  status.md   (status.md: 91)
+│   ├── status-notes/README.md + one note per PR          (91-status-notes-no-conflicts.md, 92-status-readable.md)
 │   ├── reusable-template-blueprint.md  runbook.md        (74-template-blueprint-report-runbook.md)
 │   ├── superpowers/specs/ + plans/                       (38-project-assistant-design.md)
 │   ├── adr/  001-local-first … 005-aws-account-free-plan        (AWS ADRs)
@@ -27,6 +28,7 @@ campus-hub/
 ├── frontend/src/  pages/ReservationsDesk{Page,Parts}.tsx  pages/ScanPassPanel.tsx  api/reservationDesk.ts   (26, 52, 58, 71-desk-scan-any-pass.md)
 │                 pages/Projects{Page,Parts}.tsx  pages/ProjectDetailsPage.tsx  api/projects.ts   (41-projects-pages.md)
 │                 "Reserve all" button in ProjectDetailsPage.tsx + reserveProject() in api/projects.ts   (42-project-reserve-all.md, 43-project-bundle-banner.md)
+├── scripts/fold-status.py                                (91-status-notes-no-conflicts.md)
 ├── infra/  versions.tf  backend.tf  variables.tf  network.tf  security_groups.tf  outputs.tf  .terraform.lock.hcl   (44-terraform-network.md)
 │   ├── rds.tf  storage.tf  iam.tf  ssm.tf                (45-terraform-data.md, 80-origin-verify-header.md)
 │   ├── compute.tf  user-data.sh.tftpl  cdn.tf  ses.tf  terraform.tfvars.example   (54-terraform-deploy.md, 68-audit-platform-fixes.md, 69-cloudwatch-alarms-graceful-stop.md, 75-graceful-shutdown-timeout.md, 80-origin-verify-header.md)
@@ -93,7 +95,7 @@ campus-hub/
 | `CONTRIBUTING.md` | The team rules in short: how to use Git, who owns which folder, database rules, code and test rules. |
 | `AGENTS.md` | Instructions for the AI assistants each of us uses, so they follow the same rules: who owns what, what never to do, what to wait for. |
 | `CLAUDE.md` | One line that tells Claude Code to read `AGENTS.md`. |
-| `.gitignore` | Files Git must never upload: build output, editor settings, passwords. |
+| `.gitignore` | Files Git must never upload: build output, editor settings, passwords, Python cache (`__pycache__/`, 92). |
 | `.gitattributes` | Same line endings on Windows, Mac and Linux, so files don't look "completely changed". |
 | `.editorconfig` | Same formatting basics in every editor (spaces, indentation, encoding). |
 | `Dockerfile` | The recipe for the box the app runs in on AWS: it builds the website, puts it inside the backend, and keeps only what is needed to run (`19-dockerfile.md`). |
@@ -106,7 +108,7 @@ campus-hub/
 | `pull_request_template.md` | The form every pull request starts with: what, why, how to test, a checklist. |
 | `ISSUE_TEMPLATE/` | Forms for new issues: bug, task, user story. |
 | `workflows/ci.yml` | The robot that builds and tests every pull request. It must be green before merging. |
-| `workflows/docs-check.yml` | A second, quick robot: when a pull request changes the app, it checks that the author also updated their personal notes and their lines in the project status (`50-docs-check.md`). |
+| `workflows/docs-check.yml` | A second, quick robot: when a pull request changes the app, it checks that the author also wrote their personal notes and added a status note in `docs/status-notes/` (`50-docs-check.md`; status note since `91-status-notes-no-conflicts.md`). |
 | `workflows/deploy.yml` | The robot that puts `main` on AWS after `ci` is green: builds the app's image, uploads it, tells the server to switch to it and waits until the app answers. Logs in to AWS without any stored key (`59-deploy-workflow.md`). |
 | `workflows/sync-wiki.yml` | The robot that copies `PROGRESS.md` into the GitHub Wiki's `Home` page whenever the progress page or its sketches change on `main`, fixing image and file links automatically (`64-wiki-sync-and-readme-nav.md`). |
 | `copilot-instructions.md` | Tells GitHub Copilot to read and follow `AGENTS.md`. |
@@ -271,7 +273,10 @@ campus-hub/
 | File | What it does |
 |---|---|
 | `docs/plan-w4-w6.md` | The detailed plan for weeks 4–6, up to the first milestone (M1, 15 Nov). |
-| `docs/whats-left.md` | One list per team member of what is still to do, week by week, until the defense. Each of us deletes a row when the PR that finishes it is merged. |
+| `docs/whats-left.md` | One list per team member of what is still to do, week by week, until the defense. Since 4 Dec the open items from PRs arrive through the weekly fold of the status notes (`91-status-notes-no-conflicts.md`). |
+| `docs/status.md` | What is already on `main`, by module, with the PR numbers: first what landed since 4 Dec, then everything before, one bullet per PR. Was section 7 of `AGENTS.md` until 4 Dec (moved word for word, `91-status-notes-no-conflicts.md`; made readable in `92-status-readable.md`). |
+| `docs/status-notes/README.md` | How to write a status note: one new small file per pull request (`Done`, `Left`, `Waits on`), so two pull requests never edit the same line. |
+| `scripts/fold-status.py` | My weekly tool: copies every status note into `docs/status.md` and `docs/whats-left.md`, one line per pull request, then deletes the notes. `--dry-run` shows what it would do. |
 
 ### `docs/`: AWS architecture (doc `09-aws-architecture.md`)
 | File | What it does |
@@ -640,3 +645,10 @@ Result: `./gradlew build` → BUILD SUCCESSFUL, 32 tests (6 after #13, +2 for us
 | `backend/src/test/java/com/campus/user/repository/PasswordResetTokenRepositoryTest.java` | `@DataJpaTest` against real PostgreSQL (`campus_test`): `findUsableUserIdByTokenHash` boundary (`expiresAt == now`), scoped `markUnusedAsUsed`, strict `>` cutoff on `countByUserIdAndCreatedAtAfter`, `findByTokenHashForUpdate` row lock, and `ON DELETE CASCADE` on user deletion. |
 | `backend/src/test/java/com/campus/project/ProjectFlowIT.java` | `@SpringBootTest` + `MockMvc` + `@Transactional` (reuses cached context): unauthenticated 401, RO/EN project search, live slot availability via Liviu's `CatalogApi` and Calin's `ReservationApi`, real `POST /api/v1/projects/{slug}/reserve` bundle booking, and 409 `PROJECT_COMPONENT_UNAVAILABLE` for a second student. |
 | `backend/src/test/resources/projects-valid/unsorted-filenames/{a-second,z-first}.json`, `projects-invalid/null-root/null.json` | Test fixtures for `ProjectLibraryTest`: out-of-order filenames verifying slug sorting, and a root `null` JSON file verifying startup rejection. |
+
+## Code-quality cleanup (`95-code-quality-cleanup.md`)
+
+| File | What it does |
+|---|---|
+| `backend/src/main/java/com/campus/user/service/PasswordRules.java` | The BCrypt 72-byte password limit in one place: `MAX_BCRYPT_BYTES = 72` (a compile-time constant, so `@Size(max = ...)` accepts it) and a null-safe `fitsBcrypt(String)`. Replaces 6 copies in `AuthService`, `UserService`, `AdminBootstrap`, `RegisterRequest`, `ChangePasswordRequest`, `ResetPasswordRequest`. |
+| `backend/src/test/java/com/campus/user/service/PasswordRulesTest.java` | 4 plain JUnit tests: null does not fit, 72 vs 73 ASCII bytes, 36 vs 37 x "ș" (2 bytes each). |

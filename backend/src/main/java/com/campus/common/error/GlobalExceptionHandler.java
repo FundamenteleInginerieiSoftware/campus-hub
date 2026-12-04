@@ -95,8 +95,10 @@ public class GlobalExceptionHandler {
                     leaf = it.next().getName();
                 }
             }
-        } catch (Exception ignored) {
-            // Mocks or custom Path implementations may not support iterator()
+        } catch (Exception ex) {
+            // Bug fixed (#268 / #468 P2-8): mocks or custom Path implementations may throw from
+            // iterator(); log at DEBUG instead of swallowing silently before falling back to toString().
+            log.debug("Could not iterate ConstraintViolation Path; falling back to toString(): {}", ex.getMessage());
         }
         return (leaf != null && !leaf.isBlank()) ? leaf : path.toString();
     }
@@ -150,7 +152,13 @@ public class GlobalExceptionHandler {
             return null;
         }
         if (ex instanceof ErrorResponse spring) {
-            HttpStatus status = HttpStatus.valueOf(spring.getStatusCode().value());
+            // Bug fixed (#268 / #468 P2-8): HttpStatus.valueOf throws IllegalArgumentException for
+            // non-standard HTTP status codes (e.g. 599). Resolve safely and fall back to 500.
+            HttpStatus status = HttpStatus.resolve(spring.getStatusCode().value());
+            if (status == null) {
+                log.warn("Unrecognized HTTP status {} on ErrorResponse; falling back to 500", spring.getStatusCode());
+                return buildProblem(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "An unexpected error occurred");
+            }
             return buildProblem(status, status.name(), spring.getBody().getDetail());
         }
         log.error("Unexpected error", ex);
