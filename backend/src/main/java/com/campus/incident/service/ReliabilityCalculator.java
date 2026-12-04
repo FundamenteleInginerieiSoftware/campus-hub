@@ -44,6 +44,21 @@ public final class ReliabilityCalculator {
      */
     public static List<AssetReliabilityItem> rank(
             List<UnitInput> units, List<IncidentInput> incidents, int windowDays) {
+        return rank(units, incidents, Map.of(), windowDays);
+    }
+
+    /**
+     * Same ranking, plus the complaints of #409 on every listed row. Complaints are shown next to the failures
+     * but don't change who is listed or the level: a thumbs down is a student's impression, an incident is a
+     * checked report, so only incidents decide INSPECT/WATCH.
+     *
+     * @param complaintsByAsset thumbs-down answers after a return, per asset id, in the window
+     */
+    public static List<AssetReliabilityItem> rank(
+            List<UnitInput> units,
+            List<IncidentInput> incidents,
+            Map<Long, Integer> complaintsByAsset,
+            int windowDays) {
         Map<Long, List<IncidentInput>> failuresByAsset = new HashMap<>();
         for (IncidentInput incident : incidents) {
             if (!incident.rejected()) {
@@ -65,7 +80,8 @@ public final class ReliabilityCalculator {
         for (UnitInput unit : units) {
             List<IncidentInput> failures = failuresByAsset.getOrDefault(unit.assetId(), List.of());
             if (!failures.isEmpty()) {
-                rows.add(row(unit, failures, totalsByModel.get(unit.model()), windowDays));
+                int complaints = complaintsByAsset.getOrDefault(unit.assetId(), 0);
+                rows.add(row(unit, failures, complaints, totalsByModel.get(unit.model()), windowDays));
             }
         }
 
@@ -75,7 +91,8 @@ public final class ReliabilityCalculator {
         return rows.stream().map(r -> r.item).toList();
     }
 
-    private static Row row(UnitInput unit, List<IncidentInput> failures, ModelTotals model, int windowDays) {
+    private static Row row(
+            UnitInput unit, List<IncidentInput> failures, int complaints, ModelTotals model, int windowDays) {
         int failureCount = failures.size();
         int severe = (int) failures.stream().filter(IncidentInput::severe).count();
         double hours = hours(unit);
@@ -122,7 +139,9 @@ public final class ReliabilityCalculator {
                 round(averageRepairHours(failures)),
                 round(vsModel),
                 level,
-                reason.toString());
+                reason.toString(),
+                complaints,
+                round(per100h(complaints, hours)));
         return new Row(item, rate);
     }
 

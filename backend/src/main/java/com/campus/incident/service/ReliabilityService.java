@@ -4,13 +4,16 @@ import com.campus.catalog.api.AssetSummary;
 import com.campus.catalog.api.CatalogApi;
 import com.campus.incident.domain.IncidentReport;
 import com.campus.incident.domain.IncidentReport.IncidentStatus;
+import com.campus.incident.domain.ReturnFeedback;
 import com.campus.incident.repository.IncidentReportRepository;
+import com.campus.incident.repository.ReturnFeedbackRepository;
 import com.campus.incident.web.ReliabilityReportResponse;
 import com.campus.reservation.api.ReservationApi;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,16 +31,19 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReliabilityService {
 
     private final IncidentReportRepository incidentReportRepository;
+    private final ReturnFeedbackRepository returnFeedbackRepository;
     private final ReservationApi reservationApi;
     private final CatalogApi catalogApi;
     private final Clock clock;
 
     public ReliabilityService(
             IncidentReportRepository incidentReportRepository,
+            ReturnFeedbackRepository returnFeedbackRepository,
             ReservationApi reservationApi,
             CatalogApi catalogApi,
             Clock clock) {
         this.incidentReportRepository = incidentReportRepository;
+        this.returnFeedbackRepository = returnFeedbackRepository;
         this.reservationApi = reservationApi;
         this.catalogApi = catalogApi;
         this.clock = clock;
@@ -78,7 +84,13 @@ public class ReliabilityService {
 
         List<IncidentInput> incidents =
                 reports.stream().map(ReliabilityService::toInput).toList();
-        return new ReliabilityReportResponse(days, from, to, ReliabilityCalculator.rank(units, incidents, days));
+        // #409: thumbs-down answers after a return in the same window, counted per unit.
+        Map<Long, Integer> complaints = new HashMap<>();
+        for (ReturnFeedback f : returnFeedbackRepository.findByOkFalseAndCreatedAtGreaterThanEqual(from)) {
+            complaints.merge(f.getAssetId(), 1, Integer::sum);
+        }
+        return new ReliabilityReportResponse(
+                days, from, to, ReliabilityCalculator.rank(units, incidents, complaints, days));
     }
 
     private static IncidentInput toInput(IncidentReport report) {
