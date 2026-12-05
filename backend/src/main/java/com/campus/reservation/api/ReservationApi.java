@@ -1,6 +1,7 @@
 package com.campus.reservation.api;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -127,4 +128,13 @@ public interface ReservationApi {
      * @return map from asset ID to total positive usage minutes in the window (empty if {@code to <= from})
      */
     Map<Long, Long> usedMinutesByAsset(LocalDateTime from, LocalDateTime to);
+
+    /**
+     * Batch-loads owner user IDs for the given reservation IDs in a single query.
+     * Used by the reassignment log endpoint (F40/F41) so each page includes {@code userId} without N+1 queries.
+     *
+     * @param reservationIds non-null collection of reservation IDs
+     * @return map from reservation ID to owner user ID (unknown IDs omitted)
+     */
+    Map<Long, Long> findOwnerIdsByReservationIds(Collection<Long> reservationIds);
 }

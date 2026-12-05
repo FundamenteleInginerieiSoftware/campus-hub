@@ -112,7 +112,7 @@ Open issues: **#140** (Matei, Projects: left: the app-wide RO/EN choice, Stefani
 **From status notes** (folded weekly; strike a line or move it into the table when it is done):
 
 - ~~#469 P2-7 Vitest tests for bookingRules~~ (✅ #495) · ~~mount `ReturnFeedbackPrompt` on My reservations~~ (✅ #494)
-- Open from #469: P2-2 AWS time check, manual Narrator pass
+- ~~manual Narrator pass~~ (✅) · Open from #469: P2-2 AWS time check
 
 ## 7. Stefania: incidents, user admin, frontend lead
 

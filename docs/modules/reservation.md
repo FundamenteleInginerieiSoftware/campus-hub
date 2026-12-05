@@ -27,6 +27,7 @@ public interface ReservationApi {
     UUID bookBundle(Long userId, List<Long> assetIds, LocalDateTime start, LocalDateTime end);
     int cancelUpcomingReservationsForUser(Long userId, String reason);
     Map<Long, Long> usedMinutesByAsset(LocalDateTime from, LocalDateTime to);
+    Map<Long, Long> findOwnerIdsByReservationIds(Collection<Long> reservationIds);
 }
 ```
 

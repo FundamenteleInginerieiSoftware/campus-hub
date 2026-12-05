@@ -12,7 +12,7 @@ The `reassignment` module provides automated disaster recovery and continuity fo
 2. Identifies all upcoming confirmed reservations affected by the unavailable asset (via `ReservationApi.findUpcomingActiveByAsset`, which executes the repository's `findUpcomingConfirmedByAsset` query matching `status = CONFIRMED and endTime > :from`; in-use `CHECKED_OUT` bookings are not moved).
 3. Evaluates pluggable substitution strategies to find operational, free substitute assets.
 4. Moves reservations to substitute units or force-cancels them if no substitutes exist.
-5. Writes an immutable audit trail to PostgreSQL (`reassignment_log`).
+5. Writes an immutable audit trail to PostgreSQL (`reassignment_log`), exposed via `GET /api/v1/admin/reassignments` with optional `incidentId` / `outcome` filters and batch-resolved `userId` (#469).
 6. Dispatches notification alerts to affected students.
 
 ---

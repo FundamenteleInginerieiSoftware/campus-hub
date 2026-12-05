@@ -13,13 +13,16 @@ import com.campus.reassignment.repository.ReassignmentLogRepository;
 import com.campus.reassignment.web.ReassignmentLogResponse;
 import com.campus.reservation.api.ReservationApi;
 import com.campus.reservation.api.ReservationSummary;
+import jakarta.persistence.criteria.Predicate;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiFunction;
@@ -28,6 +31,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -192,9 +197,37 @@ public class ReassignmentService {
      */
     @Transactional(readOnly = true)
     public PageResponse<ReassignmentLogResponse> getLogs(int page, int size) {
+        return getLogs(null, null, page, size);
+    }
+
+    /**
+     * Retrieves a paginated, optionally filtered history of reassignment logs (F40/F41), newest first,
+     * batch-resolving each reservation's {@code userId} in one cross-module query per page.
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<ReassignmentLogResponse> getLogs(
+            Long incidentId, ReassignmentOutcome outcome, int page, int size) {
         PageRequests.validatePageBounds(page, size, PageRequests.DEFAULT_MAX_PAGE_SIZE);
-        Pageable pageable = PageRequest.of(page, size);
-        Page<ReassignmentLog> logPage = reassignmentLogRepository.findAllByOrderByCreatedAtDescIdDesc(pageable);
-        return PageResponse.from(logPage, ReassignmentLogResponse::from);
+        Specification<ReassignmentLog> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (incidentId != null) {
+                predicates.add(cb.equal(root.get("incidentId"), incidentId));
+            }
+            if (outcome != null) {
+                predicates.add(cb.equal(root.get("outcome"), outcome));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
+        Page<ReassignmentLog> logPage = reassignmentLogRepository.findAll(spec, pageable);
+        List<Long> reservationIds = logPage.getContent().stream()
+                .map(ReassignmentLog::getReservationId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, Long> ownerIds =
+                reservationIds.isEmpty() ? Map.of() : reservationApi.findOwnerIdsByReservationIds(reservationIds);
+        return PageResponse.from(
+                logPage, entry -> ReassignmentLogResponse.from(entry, ownerIds.get(entry.getReservationId())));
     }
 }

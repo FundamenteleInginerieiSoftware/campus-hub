@@ -10,18 +10,20 @@ public record ReassignmentLogResponse(
         Long incidentId,
         ReassignmentTrigger trigger,
         Long reservationId,
+        Long userId,
         Long fromAssetId,
         Long toAssetId,
         ReassignmentOutcome outcome,
         String strategy,
         LocalDateTime createdAt) {
 
-    public static ReassignmentLogResponse from(ReassignmentLog log) {
+    public static ReassignmentLogResponse from(ReassignmentLog log, Long userId) {
         return new ReassignmentLogResponse(
                 log.getId(),
                 log.getIncidentId(),
                 log.getTrigger(),
                 log.getReservationId(),
+                userId,
                 log.getFromAssetId(),
                 log.getToAssetId(),
                 log.getOutcome(),

@@ -3,6 +3,9 @@ package com.campus.reassignment.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -49,6 +52,7 @@ class AdminReassignmentControllerTest {
             100L,
             ReassignmentTrigger.INCIDENT,
             10L,
+            42L,
             501L,
             502L,
             ReassignmentOutcome.REASSIGNED,
@@ -78,7 +82,8 @@ class AdminReassignmentControllerTest {
     void getLogsSuccessForAdmin() throws Exception {
         PageResponse<ReassignmentLogResponse> page = new PageResponse<>(List.of(sampleLog), 0, 20, 1, 1);
 
-        when(reassignmentService.getLogs(anyInt(), anyInt())).thenReturn(page);
+        when(reassignmentService.getLogs(isNull(), isNull(), anyInt(), anyInt()))
+                .thenReturn(page);
 
         mockMvc.perform(get("/api/v1/admin/reassignments").param("page", "0").param("size", "20"))
                 .andExpect(status().isOk())
@@ -90,10 +95,52 @@ class AdminReassignmentControllerTest {
                 .andExpect(jsonPath("$.content[0].incidentId").value(100))
                 .andExpect(jsonPath("$.content[0].trigger").value("INCIDENT"))
                 .andExpect(jsonPath("$.content[0].reservationId").value(10))
+                .andExpect(jsonPath("$.content[0].userId").value(42))
                 .andExpect(jsonPath("$.content[0].fromAssetId").value(501))
                 .andExpect(jsonPath("$.content[0].toAssetId").value(502))
                 .andExpect(jsonPath("$.content[0].outcome").value("REASSIGNED"))
                 .andExpect(jsonPath("$.content[0].strategy").value("SameModelStrategy"));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("GET /api/v1/admin/reassignments forwards optional incidentId and outcome filters")
+    void getLogsForwardsOptionalFilters() throws Exception {
+        PageResponse<ReassignmentLogResponse> page = new PageResponse<>(List.of(sampleLog), 0, 20, 1, 1);
+        when(reassignmentService.getLogs(100L, ReassignmentOutcome.REASSIGNED, 0, 20))
+                .thenReturn(page);
+
+        mockMvc.perform(get("/api/v1/admin/reassignments")
+                        .param("incidentId", "100")
+                        .param("outcome", "REASSIGNED")
+                        .param("page", "0")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].userId").value(42));
+
+        verify(reassignmentService).getLogs(eq(100L), eq(ReassignmentOutcome.REASSIGNED), eq(0), eq(20));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("GET /api/v1/admin/reassignments returns 400 when incidentId is less than 1")
+    void getLogsRejectsNonPositiveIncidentId() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/reassignments").param("incidentId", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        verifyNoInteractions(reassignmentService);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    @DisplayName("GET /api/v1/admin/reassignments returns 400 when outcome is invalid")
+    void getLogsRejectsInvalidOutcome() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/reassignments").param("outcome", "INVALID"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+
+        verifyNoInteractions(reassignmentService);
     }
 
     @Test
