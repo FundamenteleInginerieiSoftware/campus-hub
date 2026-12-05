@@ -1,3 +1,3 @@
-Done: PR #520 review follow-ups (DataJpaTest Specification coverage, single getLogs overload, null/empty ReservationApi guard, and reverted direct whats-left edit) (#522)
-Left: #469 P2-2 AWS live deployment and UTC vs Europe/Bucharest time verification (plus weekly fold of #520 manual Narrator pass)
+Done: PR #520 review follow-ups (DataJpaTest Specification coverage, single getLogs overload, null/empty + non-empty ReservationApi tests, restored docs/api-contract.md, reverted direct whats-left edit); manual Narrator pass already in #520 note (#522)
+Left: #469 P2-2 AWS live deployment and UTC vs Europe/Bucharest time verification
 Waits on: Matei AWS deployment (#469 P2-2) and Stefania frontend consumer for F40/F41
