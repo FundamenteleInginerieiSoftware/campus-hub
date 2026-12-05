@@ -1,4 +1,4 @@
-import { Button, Group, Modal, SegmentedControl, Text, Tooltip } from '@mantine/core'
+import { Button, Group, Modal, SegmentedControl, Stack, Text, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { IconCalendarShare, IconPlus } from '@tabler/icons-react'
 import { Link } from 'react-router'
@@ -11,8 +11,9 @@ import { MAX_ACTIVE_RESERVATIONS } from '../components/reservation/bookingRules.
 import CancelBundleModal from '../components/reservation/CancelBundleModal.tsx'
 import CancelReservationModal from '../components/reservation/CancelReservationModal.tsx'
 import ExtendReservationModal from '../components/reservation/ExtendReservationModal.tsx'
-import { formatSlotTime } from '../components/reservation/reservationFormatters.ts'
+import PhoneReservationList from '../components/reservation/PhoneReservationList.tsx'
 import { buildReservationColumns } from '../components/reservation/reservationColumns.tsx'
+import { formatSlotTime } from '../components/reservation/reservationFormatters.ts'
 import ReservationQueueBanners from '../components/reservation/ReservationQueueBanners.tsx'
 import ReservationSummaryCards from '../components/reservation/ReservationSummaryCards.tsx'
 import TransferReservationModal from '../components/reservation/TransferReservationModal.tsx'
@@ -20,11 +21,14 @@ import { useMyReservationsState } from '../components/reservation/useMyReservati
 
 export default function MyReservationsPage() {
   const { user } = useAuth()
-  const isPhone = useMediaQuery('(max-width: 36em)')
+  const isPhone = useMediaQuery('(max-width: 48em)')
   const {
     listState,
     summary,
     assetCache,
+    sameModelAlternatives,
+    reassignmentAlerts,
+    dismissReassignmentAlert,
     answeredFeedbackIds,
     markFeedbackAnswered,
     activeModal,
@@ -42,10 +46,54 @@ export default function MyReservationsPage() {
   const columns = buildReservationColumns({
     rows: listState.pageData?.content ?? [],
     assetCache,
+    sameModelAlternatives,
     answeredFeedbackIds,
     onFeedbackAnswered: markFeedbackAnswered,
     onOpenModal: setActiveModal,
   })
+
+  const emptyText = listState.error
+    ? 'Could not load reservations.'
+    : listState.filterTab === 'active'
+      ? 'No active bookings. Browse the catalog to book equipment.'
+      : listState.filterTab === 'past'
+        ? 'No past bookings found.'
+        : 'No reservations found.'
+
+  const filterBar = (
+    <Group justify="space-between" mb="sm">
+      <SegmentedControl
+        aria-label="Filter reservations"
+        value={listState.filterTab}
+        onChange={handleTabChange}
+        data={[
+          { label: 'All bookings', value: 'all' },
+          { label: `Active (${summary.activeCount})`, value: 'active' },
+          { label: 'Past', value: 'past' },
+        ]}
+      />
+    </Group>
+  )
+
+  const bannerProps = {
+    user,
+    reassignmentAlerts,
+    onDismissReassignmentAlert: dismissReassignmentAlert,
+    onOpenModal: setActiveModal,
+    actionNotice: feedback.actionNotice,
+    pendingTransfers: feedback.pendingTransfers,
+    transferRespondingId: feedback.transferRespondingId,
+    transferActionError: feedback.transferActionError,
+    waitlistEntries: feedback.waitlistEntries,
+    waitlistCancellingId: feedback.waitlistCancellingId,
+    waitlistActionError: feedback.waitlistActionError,
+    assetCache,
+    sameModelAlternatives,
+    onDismissNotice: () => setActionNotice(null),
+    onAcceptTransfer: (id: number) => void handleAcceptTransfer(id),
+    onRejectTransfer: (id: number) => void handleRejectTransfer(id),
+    onCancelWaitlist: (id: number) => void handleCancelWaitlist(id),
+  }
 
   return (
     <>
@@ -74,55 +122,44 @@ export default function MyReservationsPage() {
         }
       />
 
-      <ReservationQueueBanners
-        user={user}
-        actionNotice={feedback.actionNotice}
-        pendingTransfers={feedback.pendingTransfers}
-        transferRespondingId={feedback.transferRespondingId}
-        transferActionError={feedback.transferActionError}
-        waitlistEntries={feedback.waitlistEntries}
-        waitlistCancellingId={feedback.waitlistCancellingId}
-        waitlistActionError={feedback.waitlistActionError}
-        assetCache={assetCache}
-        onDismissNotice={() => setActionNotice(null)}
-        onAcceptTransfer={(id) => void handleAcceptTransfer(id)}
-        onRejectTransfer={(id) => void handleRejectTransfer(id)}
-        onCancelWaitlist={(id) => void handleCancelWaitlist(id)}
-      />
-
-      <ErrorAlert error={listState.error} />
-
-      <ReservationSummaryCards summary={summary} />
-
-      <Group justify="space-between" mb="sm">
-        <SegmentedControl
-          aria-label="Filter reservations"
-          value={listState.filterTab}
-          onChange={handleTabChange}
-          data={[
-            { label: 'All bookings', value: 'all' },
-            { label: `Active (${summary.activeCount})`, value: 'active' },
-            { label: 'Past', value: 'past' },
-          ]}
-        />
-      </Group>
-
-      <PagedTable
-        page={listState.pageData}
-        columns={columns}
-        rowKey={(r) => r.id}
-        onPageChange={handlePageChange}
-        loading={listState.loading}
-        emptyText={
-          listState.error
-            ? 'Could not load reservations.'
-            : listState.filterTab === 'active'
-              ? 'No active bookings. Browse the catalog to book equipment.'
-              : listState.filterTab === 'past'
-                ? 'No past bookings found.'
-                : 'No reservations found.'
-        }
-      />
+      {isPhone ? (
+        <>
+          <ReservationQueueBanners {...bannerProps} section="top" />
+          <ErrorAlert error={listState.error} />
+          {/* F2: on phones show bookings first as cards, with account/waitlist and stats below. */}
+          {filterBar}
+          <PhoneReservationList
+            page={listState.pageData}
+            assetCache={assetCache}
+            sameModelAlternatives={sameModelAlternatives}
+            answeredFeedbackIds={answeredFeedbackIds}
+            onFeedbackAnswered={markFeedbackAnswered}
+            onOpenModal={setActiveModal}
+            onPageChange={handlePageChange}
+            loading={listState.loading}
+            emptyText={emptyText}
+          />
+          <Stack gap={0} mt="lg">
+            <ReservationQueueBanners {...bannerProps} section="bottom" />
+            <ReservationSummaryCards summary={summary} compactUsage />
+          </Stack>
+        </>
+      ) : (
+        <>
+          <ReservationQueueBanners {...bannerProps} section="all" />
+          <ErrorAlert error={listState.error} />
+          <ReservationSummaryCards summary={summary} />
+          {filterBar}
+          <PagedTable
+            page={listState.pageData}
+            columns={columns}
+            rowKey={(r) => r.id}
+            onPageChange={handlePageChange}
+            loading={listState.loading}
+            emptyText={emptyText}
+          />
+        </>
+      )}
 
       {activeModal?.kind === 'cancel' && (
         <CancelReservationModal
@@ -172,7 +209,7 @@ export default function MyReservationsPage() {
           onClose={() => setActiveModal(null)}
           onTransferred={(resId, toId) => {
             setActiveModal(null)
-            setActionNotice(`Transfer offer for Reservation #${resId} sent to Student #${toId}.`)
+            setActionNotice(`Transfer offer for Reservation #${resId} sent to Account #${toId}.`)
             reloadReservations()
           }}
         />

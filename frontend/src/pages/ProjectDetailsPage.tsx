@@ -215,6 +215,24 @@ export default function ProjectDetailsPage() {
   const [reserving, setReserving] = useState(false)
   // Shown inside the "Book the kit" card, next to the button that caused it.
   const [reserveError, setReserveError] = useState<unknown>(null)
+  // Shown when a 30-min rollover moves an expired slot forward so the click isn't silently ignored.
+  const [slotNotice, setSlotNotice] = useState<string | null>(null)
+
+  // Bug fixed: after a 30-min rollover, the previously selected day or startTime dropped out of
+  // days/startTimes, leaving Mantine's "From" Select visually blank while selectedSlot kept the
+  // expired time. Fix: advance state during render whenever the selected option is no longer valid.
+  const validDay = day !== null && days.includes(day) ? day : (days[0] ?? null)
+  if (validDay !== day) {
+    const nextStarts = validDay ? startTimesFor(validDay, new Date(nowMinuteMs)) : []
+    const nextStart = nextStarts[0] ?? null
+    setDay(validDay)
+    setStartTime(nextStart)
+    setEndTime(nextStart ? defaultEnd(nextStart) : null)
+  } else if (startTime !== null && !startTimes.includes(startTime)) {
+    const nextStart = startTimes[0] ?? null
+    setStartTime(nextStart)
+    setEndTime(nextStart ? defaultEnd(nextStart) : null)
+  }
 
   // Bug fixed: when the URL switched to another project while this page stayed open, the old project
   // (and its checked slot and errors) stayed on screen until the new one loaded. Fix: reset them during
@@ -228,6 +246,7 @@ export default function ProjectDetailsPage() {
     setSlotToCheck(null)
     setCheckedSlot(null)
     setReserveError(null)
+    setSlotNotice(null)
   }
 
   useEffect(() => {
@@ -266,6 +285,9 @@ export default function ProjectDetailsPage() {
   function dropSlotIfPast(slot: Slot) {
     if (new Date(slot.start) > nowInBucharest()) return false
     changeDay(bookableDays(nowInBucharest())[0] ?? null)
+    // Bug fixed: returning true silently updated the selects with no message, looking like the click
+    // was ignored. Fix: show a short notice explaining that the slot moved forward.
+    setSlotNotice('That slot has already started. Moved to the next available time — check availability again.')
     return true
   }
 
@@ -274,6 +296,7 @@ export default function ProjectDetailsPage() {
     setLoading(true)
     setError(null)
     setReserveError(null)
+    setSlotNotice(null)
     // A new object every time, so a second click on the same slot loads fresh numbers.
     setSlotToCheck({ ...selectedSlot })
   }
@@ -283,6 +306,7 @@ export default function ProjectDetailsPage() {
     const slot = selectedSlot
     setReserving(true)
     setReserveError(null)
+    setSlotNotice(null)
     try {
       const booked = await reserveProject(slug, slot)
       // The new bookings show there as one "Bundle booking" (same bundleId).
@@ -423,6 +447,11 @@ export default function ProjectDetailsPage() {
                 <Button onClick={reserveAll} loading={reserving} disabled={!kitReservable || loading}>
                   Reserve all
                 </Button>
+                {slotNotice ? (
+                  <Text size="xs" c="dimmed" role="status">
+                    {slotNotice}
+                  </Text>
+                ) : null}
                 {reserveError ? <ProjectErrorAlert error={reserveError} /> : null}
 
                 {checkedSlot !== null &&
