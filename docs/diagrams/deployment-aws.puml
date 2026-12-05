@@ -64,7 +64,7 @@ rectangle "AWS account mateinpunct" as aws {
               artifact "app.jar\n(Spring Boot 4.1 API +\nReact build in static/)" as jar
             }
           }
-          artifact "/etc/campus.env (chmod 600)\n10 vars from /campus/*" as envfile
+          artifact "/etc/campus.env (chmod 600)\n11 vars from /campus/*" as envfile
           artifact "IAM instance profile\ncampus-hub-app\n(IMDSv2 temp credentials)" as role <<IAM role>>
           node "SSM Agent\n(Session Manager + /usr/local/bin/campus-deploy)" as agent <<executionEnvironment>>
         }
@@ -72,7 +72,7 @@ rectangle "AWS account mateinpunct" as aws {
 
       rectangle "Private DB subnets (2 AZs: 10.0.11/12.0/24)\nSG campus-hub-db: :5432 only from EC2 SG;\nzero egress, no internet route" as priv {
         node "Amazon RDS (campus-hub)\nPostgreSQL 18, db.t4g.micro\n20 GB gp3 encrypted, 1-day backup" as rds <<executionEnvironment>> {
-          database "campus\n(13 tables, 21 Flyway migrations)" as db
+          database "campus\n(16 tables, 26 Flyway migrations)" as db
         }
       }
     }
@@ -115,10 +115,11 @@ priv -[hidden]down- s3
 priv -[hidden]down- ecr
 
 legend right
-  <b>Live status (30 Nov 2026)</b>:
-  Terraform parts 1-3 (#249, #250, #304), RDS alert (#309) and GitHub OIDC (#320)
-  are all applied and verified live (17 Nov + 22 Nov); EC2 & RDS are paused between
-  demos (~$0.25/day vs ~$1.20/day running; see docs/runbook.md).
+  <b>Live status (5 Dec 2026, main 64368b95)</b>:
+  Terraform parts 1-3 (#249, #250, #304), RDS alert (#309), GitHub OIDC (#320/#434),
+  5 CloudWatch alarms (#376), graceful stop (#387) and X-Origin-Verify (#417) are all
+  applied and verified live (17 Nov, 22 Nov & 30 Nov doc 86); EC2 & RDS are paused between
+  demos (~$0.60/day observed vs ~$1.20/day running; see docs/runbook.md).
 
   <b>EC2 instance role (campus-hub-app)</b>:
   s3:Put/Get/DeleteObject on bucket/*, s3:ListBucket on bucket (404 not 403),
@@ -141,10 +142,11 @@ legend right
   Restricted by immutable repo subject on refs/heads/main only;
   zero static AWS keys in GitHub; skips cleanly when EC2 is paused.
 
-  <b>Prod env vars (/campus/* in SSM)</b>:
+  <b>Prod env vars (11 vars under /campus/* in SSM)</b>:
   DB_URL (sslmode=require), DB_USERNAME, DB_PASSWORD*, JWT_SECRET*,
   AWS_REGION, PHOTO_BUCKET, MAIL_FROM, ADMIN_EMAIL, ADMIN_PASSWORD*,
-  ORIGIN_VERIFY_SECRET* (same value CloudFront sends in X-Origin-Verify).
+  ORIGIN_VERIFY_SECRET* (same value CloudFront sends in X-Origin-Verify),
+  APP_PUBLIC_URL (CloudFront HTTPS base URL for forgot-password links #438).
   (* = KMS SecureString; SQS_QUEUE_URL optional stretch goal).
 endlegend
 

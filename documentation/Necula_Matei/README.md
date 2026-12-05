@@ -20,7 +20,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 
 ## Part 2: Technical details
 
-**What I own** (AGENTS.md §1): `backend/build.gradle`, `settings.gradle`, `gradle/` (only I edit them), `application*.yml`, `config/` (`SecurityConfig`), `user/` (auth, JWT, `UserApi`), `messaging/` (SQS, stretch goal), all of AWS (`infra/`, `Dockerfile`, `deploy.yml`, `S3StorageService`, `SesNotificationService`), `.github/CODEOWNERS`, `AGENTS.md`. Frontend: the admin reservations desk page.
+**What I own** (AGENTS.md §1): `backend/build.gradle`, `settings.gradle`, `gradle/` (only I edit them), `application*.yml`, `config/` (`SecurityConfig`), `user/` (auth, JWT, password reset, pickup pass, `UserApi`), `project/` (bilingual lab kits, `#140`), `messaging/` (SQS, stretch goal), all of AWS (`infra/`, `Dockerfile`, `deploy.yml`, `S3StorageService`, `SesNotificationService`), `scripts/fold-status.py`, `.github/CODEOWNERS`, `AGENTS.md`. Frontend: Projects, Project Details, Pickup Pass, Forgot/Reset Password, and the admin Reservations Desk page.
 
 `02-files-explained.md` explains every file I added, and is updated in each PR. The PR column says which PR added the note.
 
@@ -127,6 +127,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 99 | [99-demoflow-photo-step-message.md](99-demoflow-photo-step-message.md) | `DemoFlowIT` step 11 failure message now names `IncidentPhotoService.attachPhoto (+ IncidentService.attachStoredPhoto)` after Stefania's #493 moved the photo upload out of the transaction; test text only |
 | 100 | [100-weekly-fold-4-dec.md](100-weekly-fold-4-dec.md) | Weekly fold of 4 Dec: 23 status notes (Matei 8, Liviu 6, Stefania 6, Calin 3) copied into `docs/status.md` and `docs/whats-left.md`, finished rows struck, shared lines refreshed |
 | 101 | [101-desk-helper-vitest.md](101-desk-helper-vitest.md) | Vitest tests for the admin reservations desk helpers (Bucharest "today", `timeOf`/`dayOf`, subject, tab queries, Student ID parsing, camera messages); helpers moved into `reservationsDeskHelpers.ts`, behaviour unchanged (#471 item 10) |
+| 108 | [108-post-freeze-docs-refresh.md](108-post-freeze-docs-refresh.md) | Post-freeze refresh of Matei's docs (`PROGRESS.md` + 9 SVGs, `README.md`, `CONTRIBUTING.md`, PR template, Matei's `api-contract.md` sections, security/AWS reports, runbook, blueprint, diagrams, decisions, `02-files-explained.md`) to `main` `64368b95` (5 Dec 2026) | |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals

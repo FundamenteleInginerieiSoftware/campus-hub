@@ -7,7 +7,7 @@ Short version of the team rules (handbook §7 Git, §8 database, §9 code, §13 
 
 ## 1. Git workflow
 
-`main` is protected: no direct pushes, PR required, **1 approval**, green `ci` check, no force-push.
+`main` is protected: no direct pushes, PR required, **1 approval**, green `ci` and `docs-check` checks, no force-push.
 **Never try to get around branch protection, and never ask an AI to.**
 
 | Step | Command / rule |
@@ -15,7 +15,7 @@ Short version of the team rules (handbook §7 Git, §8 database, §9 code, §13 
 | 1. Start from fresh `main` | `git checkout main && git pull` |
 | 2. One branch per issue | `git checkout -b feat/catalog-asset-search` |
 | 3. Commit often | Conventional Commits (see below) |
-| 4. Before pushing | `cd backend && ./gradlew spotlessApply build` (local PostgreSQL must be running) |
+| 4. Before pushing | Backend: `cd backend && ./gradlew spotlessApply build` (local PostgreSQL running). Frontend: `cd frontend && npm run lint && npm test && npm run build`. Code PRs also add a personal doc in `documentation/<Surname_Name>/` and a new status note in `docs/status-notes/<Surname_Name>/<branch-name>.md` (checked by `docs-check`, AGENTS.md §4). |
 | 5. Sync daily | `git fetch && git rebase origin/main`, then `git push --force-with-lease` (**only on your own branch**) |
 | 6. Open a PR | Fill in the template, link the issue (`Closes #12`). Keep it **under ~400 changed lines**. |
 | 7. Review | Any teammate reviews **within 24h** (GitHub requests everyone; the first one free picks it up). Ask questions, don't nitpick formatting (Spotless does that). |
@@ -53,7 +53,7 @@ Anyone can review and approve any PR (1 approval is enough). Ownership below is 
 
 | Path | Owner | Others may… |
 |---|---|---|
-| Build files (`build.gradle`, `settings.gradle`, `gradle/`), `application*.yml`, `config/`, `user/` (except `user/admin/`), `messaging/`, `infra/`, `.github/CODEOWNERS`, Dockerfile, deploy | Matei | request changes via an issue (`dependency` label for libraries) |
+| Build files (`build.gradle`, `settings.gradle`, `gradle/`), `application*.yml`, `config/`, `user/` (except `user/admin/`), `project/`, `messaging/`, `infra/`, `.github/CODEOWNERS`, Dockerfile, deploy | Matei | request changes via an issue (`dependency` label for libraries) |
 | `catalog/`, `common/error/`, `common/paging/`, `common/audit/`, `storage/`, `notification/` | Liviu (Matei co-owns the S3/SES classes) | read; use `catalog.api` only; use the shared pieces, ask before changing a signature |
 | `reservation/`, `reassignment/`, `common/time/`, test `architecture/` | Calin | read; use `reservation.api` only; use the `Clock` |
 | `incident/`, `user/admin/`, `common/security/`, `frontend/` (shared parts: `package.json`, `src/api/client.ts`, components), `.github/workflows/ci.yml` | Stefania | read; use `incident.api` events only; use `CurrentUser` |
@@ -150,11 +150,12 @@ com/campus/<module>/
 | Repository | `@DataJpaTest` | custom queries (e.g. overlap), against the local `campus_test` database (no embedded DB) |
 | Web | `@WebMvcTest` + `@WithMockUser(roles = "ADMIN")` | status codes and security |
 | Integration | `@SpringBootTest` | critical flows end to end |
+| Frontend helpers | Vitest (`cd frontend && npm test`) | date/time, validation, error mapping, and booking/desk helpers |
 
 - Mock Spring beans with **`@MockitoBean`** (`@MockBean` no longer exists in Boot 4).
 - Every new piece of logic: happy path **+ at least one failure case**.
 - Names: `XxxServiceTest`, `XxxControllerIT`; methods describe behavior: `rejectsOverlappingReservation()`.
-- Target: ~70% line coverage on `service/` packages. Every fixed bug gets a test first.
+- Enforced coverage gate: **70% line coverage** on every `com.campus.*.service` package (checked by `./gradlew build` via JaCoCo). Every fixed bug gets a test first.
 
 ---
 

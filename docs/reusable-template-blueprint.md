@@ -1,6 +1,6 @@
 # Reusable Template Blueprint (Post-Defense)
 
-**Author:** Matei Necula · **State of the codebase:** `main` at `545e334` (28 Nov 2026) · **Target timing:** After the `v1.0.0` FIS defense
+**Author:** Matei Necula · **State of the codebase:** `main` at `64368b95` (5 Dec 2026) · **Target timing:** After the `v1.0.0` FIS defense
 
 This document maps how **Campus Equipment & Incident Hub** can be extracted into a domain-agnostic GitHub Template Repository for any organization that lends physical items or spaces by time slot, handles breakdowns, and automatically reassigns affected bookings.
 
@@ -12,7 +12,7 @@ During the FIS semester, keeping the database schema, roles (`STUDENT` / `ADMIN`
 
 | Reason | Why we keep campus naming through `v1.0.0` |
 |---|---|
-| **Frozen schema & grading clarity** | All 12 PostgreSQL 18 tables, 18 Flyway migrations, 71 REST endpoints, and 20 React pages match the approved FIS requirements, report chapters, and `DemoFlowIT` defense script. |
+| **Frozen schema & grading clarity** | All 16 PostgreSQL 18 tables, 26 Flyway migrations, 86 REST endpoints, and 23 React pages match the approved FIS requirements, report chapters, and `DemoFlowIT` defense script. |
 | **Zero migration churn** | Renaming `lab_rooms`, `assets.model`, or `Role.STUDENT` mid-semester would force breaking Flyway migrations, frontend type updates, and test rewrites across all 4 teammates right before feature freeze. |
 | **Clean seams already exist** | Because the codebase enforces strict `api`-only module boundaries (`28` `@ArchTest` rules), isolating the domain-specific parts after `v1.0.0` is a ~3–5 day refactor rather than a rewrite. |
 
@@ -29,7 +29,7 @@ Roughly 70% of the engineering work in this repository—concurrency locking, id
 | **Shared foundations (`common/*`)** | `com.campus.common.{error,paging,audit,security,time}` | RFC 9457 `ProblemDetail` (`GlobalExceptionHandler`), `PageResponse<T>` / `PageRequests`, transactional `audit_logs` (`AuditService`), JWT `CurrentUser`, injected `Clock` (`app.time-zone`). |
 | **Security & platform (`config/*`)** | `com.campus.config.*` | Fail-closed `SecurityConfig` (HS256 JWT + live scalar `findActiveRoleById` on every request), `SecurityErrorHandler`, `OpenApiConfig`, `AsyncConfig` (3-pool isolation: `campus-async-`, `campus-ses-`, `campus-sched-`), `SpaConfig` (single-origin React serving), `AwsConfig`. |
 | **Identity, RBAC & pickup pass (`user/`)** | `com.campus.user.*` | BCrypt (with 72-byte UTF-8 check) + JWT auth, `AdminBootstrap`, `UserSeeder`, `AdminUserController` (enable/disable/role + `UserDisabledEvent`), and stateless 30-second HMAC-SHA256 rotating 6-digit/QR desk passes (`PickupCodes`, `PickupPassService`). |
-| **Storage & notifications (`storage/`, `notification/`)** | `com.campus.{storage,notification}.*` | `@Profile("!prod")` / `@Profile("prod")` adapter pairs (`LocalStorageService` / `S3StorageService` with magic-byte + path-traversal validation; `LoggingNotificationService` / `SesNotificationService`), plus `LiveStreams` SSE registry (20 s `:hb` heartbeat, 5-stream/user cap, instant disconnect on disable). |
+| **Storage & notifications (`storage/`, `notification/`)** | `com.campus.{storage,notification}.*` | `@Profile("!prod")` / `@Profile("prod")` adapter pairs (`LocalStorageService` / `S3StorageService` with magic-byte + path-traversal validation; `LoggingNotificationService` / `SesNotificationService`), plus `LiveStreams` SSE registry (20 s `:hb` heartbeat, 8-stream/user cap, instant disconnect on disable). |
 | **Concurrency, idempotency & calendar primitives** | `com.campus.reservation.service.{IdempotencyService,IcsWriter,CalendarTokenService}` | Strict PostgreSQL 18 lock-ordering DAG (`Quota -> Reservation -> Asset -> Transfer -> Hold`), `REQUIRES_NEW` `Idempotency-Key` replay/takeover protection, open-ended `OVERDUE` overlap SQL, 1-minute slot holds, and 256-bit secret-token `.ics` feeds. |
 | **Reassignment & impact-simulation framework** | `ReassignmentService`, `ReassignmentBookingProcessor`, `MaintenanceImpactSimulator` | `AFTER_COMMIT` Observer listeners, per-booking `REQUIRES_NEW` isolation with transient PostgreSQL SQLState (`40P01`/`55P03`/`40001`) retry, `expectedSourceAssetId` double-move guard, and zero-write 90-day virtual impact simulation. |
 | **Cloud IaC, container & CI/CD** | `infra/*.tf`, `Dockerfile`, `.github/workflows/*` | 3-stage CVE-patched non-root Alpine image, Terraform VPC + private RDS PG 18 + CloudFront prefix-list SG + IMDSv2 + SSM SecureString + SNS alerts, GitHub OIDC `deploy.yml` (zero static AWS keys), `ci.yml`, `docs-check.yml`, `sync-wiki.yml`. |
