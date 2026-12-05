@@ -69,12 +69,13 @@ final class ReservationSlotValidator {
             LocalDateTime now,
             Long excludeHoldId,
             Long excludeHoldUserId,
-            boolean isAdmin) {
+            boolean hideRetired) {
         // 1. Lock asset row first (pessimistic lock prevents race conditions on overlapping slots)
         catalogApi.lockForBooking(assetId);
 
-        // 2. Operational bookable check (hides RETIRED from students with 404 ASSET_NOT_FOUND)
-        ensureBookableForNewSlot(catalogApi, assetId, isAdmin, "Asset is not available for booking");
+        // 2. Operational bookable check (when hideRetired is true, hides RETIRED from students with 404
+        // ASSET_NOT_FOUND)
+        ensureBookableForNewSlot(catalogApi, assetId, hideRetired, "Asset is not available for booking");
 
         // 3. Overlap check against active reservations and active holds from other students
         ensureNoSlotConflict(
@@ -90,9 +91,9 @@ final class ReservationSlotValidator {
                 "This time slot is temporarily held by another student");
     }
 
-    static void ensureBookableForNewSlot(CatalogApi catalogApi, Long assetId, boolean isAdmin, String message) {
+    static void ensureBookableForNewSlot(CatalogApi catalogApi, Long assetId, boolean hideRetired, String message) {
         AssetSummary asset = catalogApi.getAsset(assetId);
-        if (asset.status() == AssetStatus.RETIRED && !isAdmin) {
+        if (asset.status() == AssetStatus.RETIRED && hideRetired) {
             throw new NotFoundException("ASSET_NOT_FOUND", "Asset " + assetId + " was not found");
         }
         if (asset.status() != AssetStatus.AVAILABLE) {

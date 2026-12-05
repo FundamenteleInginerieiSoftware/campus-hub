@@ -113,7 +113,10 @@ public class MaintenanceImpactSimulator {
             Map<SubstituteStrategy, List<AssetSummary>> poolsByStrategy,
             Map<Long, List<TimeSlot>> virtualAllocations) {
         for (SubstituteStrategy strategy : strategies) {
-            List<AssetSummary> candidates = poolsByStrategy.computeIfAbsent(strategy, s -> s.orderedPool(target));
+            boolean useLazyPool = strategy.supportsLazyPool();
+            List<AssetSummary> candidates = useLazyPool
+                    ? poolsByStrategy.computeIfAbsent(strategy, s -> s.orderedPool(target))
+                    : strategy.findCandidates(booking, target);
             for (AssetSummary candidate : candidates) {
                 List<TimeSlot> taken = virtualAllocations.getOrDefault(candidate.id(), List.of());
                 boolean alreadyAssigned =
@@ -121,7 +124,7 @@ public class MaintenanceImpactSimulator {
                 if (alreadyAssigned) {
                     continue;
                 }
-                if (!strategy.isCandidateFree(booking, candidate)) {
+                if (useLazyPool && !strategy.isCandidateFree(booking, candidate)) {
                     continue;
                 }
                 virtualAllocations

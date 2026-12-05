@@ -74,7 +74,7 @@ public class HoldService {
                 now,
                 null,
                 userId,
-                activeRole == Role.ADMIN);
+                activeRole != Role.ADMIN);
 
         if (activeRole != Role.ADMIN) {
             // Anti-hoarding hold cooldown guard (#240 point 4): reject hold -> release -> hold loops across overlapping
@@ -169,7 +169,7 @@ public class HoldService {
         // Re-validate slot rules at confirmation time to prevent past-start confirmations (#228 point 9).
         ReservationSlotValidator.validateSlotRules(hold.getStartTime(), hold.getEndTime(), now);
         ReservationSlotValidator.ensureBookableForNewSlot(
-                catalogApi, hold.getAssetId(), callerRole == Role.ADMIN, "Asset is not available for booking");
+                catalogApi, hold.getAssetId(), callerRole != Role.ADMIN, "Asset is not available for booking");
         ReservationSlotValidator.ensureNoSlotConflict(
                 reservationRepository,
                 reservationHoldRepository,

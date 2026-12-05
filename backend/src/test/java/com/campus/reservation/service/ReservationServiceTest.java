@@ -1019,6 +1019,22 @@ class ReservationServiceTest {
         }
 
         @Test
+        @DisplayName("bookBundle facade: student receives 409 ASSET_NOT_BOOKABLE when kit asset is RETIRED")
+        void bookBundle_studentOnRetiredAssetThrows409AssetNotBookable() {
+            LocalDateTime start = LocalDateTime.of(2026, 11, 2, 14, 0);
+            LocalDateTime end = LocalDateTime.of(2026, 11, 2, 16, 0);
+
+            when(catalogApi.getAsset(10L)).thenReturn(availableAsset(10L));
+            when(catalogApi.getAsset(20L)).thenReturn(assetWithStatus(20L, AssetStatus.RETIRED));
+
+            assertThatThrownBy(() -> reservationService.bookBundle(USER_ID, List.of(10L, 20L), start, end))
+                    .as(
+                            "projects facade contract: bookBundle must throw 409 ASSET_NOT_BOOKABLE for a retired asset even for students; see ReservationService.bookBundle")
+                    .isInstanceOf(ConflictException.class)
+                    .hasFieldOrPropertyWithValue("code", "ASSET_NOT_BOOKABLE");
+        }
+
+        @Test
         @DisplayName("Bundle: allows exact upper boundary of 5 assets in a single bundle")
         void createMultiAssetReservation_allowsExactFiveAssets() {
             LocalDateTime start = LocalDateTime.of(2026, 11, 2, 14, 0);

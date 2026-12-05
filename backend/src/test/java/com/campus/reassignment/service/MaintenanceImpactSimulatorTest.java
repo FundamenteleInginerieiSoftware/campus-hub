@@ -280,8 +280,21 @@ class MaintenanceImpactSimulatorTest {
         assertThat(response.reassignedCount())
                 .as("both non-overlapping bookings must be reassigned; see MaintenanceImpactSimulator.simulate")
                 .isEqualTo(2);
-        verify(catalogApi, org.mockito.Mockito.times(1)).findAvailableByModel("DS1054Z", 1L);
-        verify(catalogApi, never()).findAvailableByCategory(anyLong(), anyLong());
-        verify(reservationApi, never()).isAssetFree(eq(3L), any(), any(), anyLong());
+        verify(
+                        catalogApi,
+                        org.mockito.Mockito.times(1)
+                                .description(
+                                        "same-model candidate pool must be queried only once per simulate(); see MaintenanceImpactSimulator.simulate"))
+                .findAvailableByModel("DS1054Z", 1L);
+        verify(
+                        catalogApi,
+                        never().description(
+                                        "SameCategoryStrategy pool must stay unqueried when SameModelStrategy handles every booking; see MaintenanceImpactSimulator.simulateSingleBooking"))
+                .findAvailableByCategory(anyLong(), anyLong());
+        verify(
+                        reservationApi,
+                        never().description(
+                                        "simulator must short-circuit on sub #2 and skip isAssetFree for remaining candidates; see MaintenanceImpactSimulator.simulateSingleBooking"))
+                .isAssetFree(eq(3L), any(), any(), anyLong());
     }
 }

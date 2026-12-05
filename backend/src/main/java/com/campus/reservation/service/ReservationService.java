@@ -93,7 +93,7 @@ public class ReservationService implements ReservationApi {
                 now,
                 null,
                 userId,
-                activeRole == Role.ADMIN);
+                activeRole != Role.ADMIN);
 
         // Active limit check for students (admins bypass the >= MAX_ACTIVE_RESERVATIONS cap only).
         if (activeRole != Role.ADMIN) {
@@ -130,12 +130,15 @@ public class ReservationService implements ReservationApi {
         ReservationSlotValidator.validateSlotRules(req.startTime(), req.endTime(), now);
         validateBundleAssetIds(req.assetIds(), MIN_USER_BUNDLE_SIZE, MAX_BUNDLE_SIZE);
 
-        return executeBundleBooking(userId, req.assetIds(), req.startTime(), req.endTime(), now);
+        return executeBundleBooking(userId, req.assetIds(), req.startTime(), req.endTime(), now, true);
     }
 
     /**
      * In-process facade implementation for atomically booking a kit of 1 to 5 assets (all-or-nothing).
      * Used by the Project Assistant engine (#140) and other cross-module integrations.
+     *
+     * <p>Keeps {@code 409 ASSET_NOT_BOOKABLE} when an asset is retired or under maintenance because the caller
+     * already selected an operational unit from project suggestions rather than probing arbitrary IDs.
      */
     @Override
     @Transactional
@@ -144,7 +147,7 @@ public class ReservationService implements ReservationApi {
         ReservationSlotValidator.validateSlotRules(start, end, now);
         validateBundleAssetIds(assetIds, MIN_FACADE_BUNDLE_SIZE, MAX_BUNDLE_SIZE);
 
-        return executeBundleBooking(userId, assetIds, start, end, now).bundleId();
+        return executeBundleBooking(userId, assetIds, start, end, now, false).bundleId();
     }
 
     private void validateBundleAssetIds(Collection<Long> assetIds, int minSize, int maxSize) {
@@ -164,7 +167,12 @@ public class ReservationService implements ReservationApi {
     }
 
     private MultiAssetReservationResponse executeBundleBooking(
-            Long userId, Collection<Long> assetIds, LocalDateTime start, LocalDateTime end, LocalDateTime now) {
+            Long userId,
+            Collection<Long> assetIds,
+            LocalDateTime start,
+            LocalDateTime end,
+            LocalDateTime now,
+            boolean hideRetired) {
         List<Long> sortedAssetIds = assetIds.stream().sorted().toList();
 
         // Acquire per-user quota lock FIRST (Quota -> Asset -> Hold, #362 §1.1, §3) and verify the account is active
@@ -177,10 +185,12 @@ public class ReservationService implements ReservationApi {
             catalogApi.lockForBooking(assetId);
         }
 
-        // 3. Bookable check on all assets (hide RETIRED from students with 404 ASSET_NOT_FOUND)
+        // 3. Bookable check on all assets (REST bundle endpoint hides RETIRED from students with 404 ASSET_NOT_FOUND;
+        //    in-process bookBundle facade keeps 409 ASSET_NOT_BOOKABLE).
+        boolean hideRetiredForRole = hideRetired && role != Role.ADMIN;
         for (Long assetId : sortedAssetIds) {
             ReservationSlotValidator.ensureBookableForNewSlot(
-                    catalogApi, assetId, role == Role.ADMIN, "Asset " + assetId + " is not available for booking");
+                    catalogApi, assetId, hideRetiredForRole, "Asset " + assetId + " is not available for booking");
         }
 
         // 4. User quota check for students (entire multi-asset bundle counts as 1 lab session slot).

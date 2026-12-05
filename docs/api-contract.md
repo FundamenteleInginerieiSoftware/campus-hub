@@ -417,7 +417,7 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
 // BatchCancelResponse (returned by POST /api/v1/admin/reservations/users/{userId}/cancel-upcoming)
 {
   "count": 2,
-  "message": "Cancelled upcoming reservations for user 2"
+  "message": "Successfully cancelled 2 upcoming reservation(s)"
 }
 
 // AvailabilityResponse (returned by GET /api/v1/reservations/availability)

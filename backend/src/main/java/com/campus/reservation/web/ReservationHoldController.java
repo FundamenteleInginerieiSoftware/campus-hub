@@ -55,7 +55,10 @@ public class ReservationHoldController {
         @ApiResponse(responseCode = "200", description = "Reservation confirmed"),
         @ApiResponse(responseCode = "401", description = "Unauthenticated"),
         @ApiResponse(responseCode = "403", description = "Account disabled (USER_DISABLED)"),
-        @ApiResponse(responseCode = "404", description = "Hold not found or belongs to another user"),
+        @ApiResponse(
+                responseCode = "404",
+                description =
+                        "Hold or asset not found, or hold belongs to another user (HOLD_NOT_FOUND, ASSET_NOT_FOUND)"),
         @ApiResponse(
                 responseCode = "409",
                 description =
