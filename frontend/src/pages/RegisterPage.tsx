@@ -13,6 +13,8 @@ export default function RegisterPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [passwordError, setPasswordError] = useState<string | null>(null)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [emailError, setEmailError] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -23,9 +25,14 @@ export default function RegisterPage() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setError(null)
+    // Same as Login (5 Dec critique, F12): noValidate, and the empty fields are named next to them.
+    const missingName = fullName.trim() === '' ? 'Enter your full name.' : null
+    const missingEmail = email.trim() === '' ? 'Enter your university email.' : null
     const problem = passwordProblem(password)
+    setNameError(missingName)
+    setEmailError(missingEmail)
     setPasswordError(problem)
-    if (problem) {
+    if (missingName || missingEmail || problem) {
       return
     }
 
@@ -56,7 +63,7 @@ export default function RegisterPage() {
       title="Create your account"
       subtitle="Use your university email. New accounts are students; admins are added by an admin."
     >
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} noValidate>
         <Stack>
           <ErrorAlert error={error} />
           <TextInput
@@ -66,7 +73,11 @@ export default function RegisterPage() {
             required
             maxLength={100}
             value={fullName}
-            onChange={(event) => setFullName(event.currentTarget.value)}
+            error={nameError}
+            onChange={(event) => {
+              setFullName(event.currentTarget.value)
+              setNameError(null)
+            }}
           />
           <TextInput
             label="University email"
@@ -75,7 +86,11 @@ export default function RegisterPage() {
             required
             maxLength={255}
             value={email}
-            onChange={(event) => setEmail(event.currentTarget.value)}
+            error={emailError}
+            onChange={(event) => {
+              setEmail(event.currentTarget.value)
+              setEmailError(null)
+            }}
           />
           <PasswordInput
             label="Password"

@@ -1,38 +1,47 @@
 import { Alert, Anchor, Button, Code, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
 import { useState, type FormEvent } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation } from 'react-router'
 import { errorMessage } from '../api/errorMessages.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import AuthLayout from '../components/AuthLayout.tsx'
+import { canReturnTo, homeFor } from '../layout/navigation.ts'
 
 // Dev seed accounts (api-contract §3). The quick-fill buttons only exist in `npm run dev`, never in the build.
 const DEMO_ACCOUNTS = ['student1@campus.test', 'student2@campus.test', 'admin@campus.test']
 
 export default function LoginPage() {
   const { user, login } = useAuth()
-  const navigate = useNavigate()
   const location = useLocation()
   // Set by RegisterPage when the account was created but the automatic login after it failed (#364).
   const registeredEmail = (location.state as { registeredEmail?: string } | null)?.registeredEmail ?? null
   const [email, setEmail] = useState(registeredEmail ?? '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [emailError, setEmailError] = useState<string | null>(null)
+  const [passwordError, setPasswordError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  // The page the user tried to open before being sent here (set by RequireAuth, path + query string), or the start page.
-  const from = (location.state as { from?: string } | null)?.from ?? '/'
+  // The page the user tried to open before being sent here (set by RequireAuth, path + query string), or null.
+  const from = (location.state as { from?: string } | null)?.from ?? null
 
   if (user) {
-    return <Navigate to={from} replace />
+    return <Navigate to={from && canReturnTo(user.role, from) ? from : homeFor(user.role)} replace />
   }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setError(null)
+    // 5 Dec critique, F12: with `required` the browser showed its own "Please fill out this field" bubble, in another
+    // style and language. The form has noValidate now and says it next to the field, in the app's words.
+    const missingEmail = email.trim() === '' ? 'Enter your university email.' : null
+    const missingPassword = password === '' ? 'Enter your password.' : null
+    setEmailError(missingEmail)
+    setPasswordError(missingPassword)
+    if (missingEmail || missingPassword) return
     setSubmitting(true)
     try {
+      // On success the user is set and the <Navigate> above picks the page (the saved one or the role's home).
       await login(email, password)
-      navigate(from, { replace: true })
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -42,7 +51,7 @@ export default function LoginPage() {
 
   return (
     <AuthLayout title="Sign in" subtitle="Book lab equipment by the half hour and report anything broken.">
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} noValidate>
         <Stack>
           {registeredEmail && !error && (
             <Alert color="green">Your account was created. Sign in to continue.</Alert>
@@ -54,14 +63,22 @@ export default function LoginPage() {
             autoComplete="username"
             required
             value={email}
-            onChange={(event) => setEmail(event.currentTarget.value)}
+            error={emailError}
+            onChange={(event) => {
+              setEmail(event.currentTarget.value)
+              setEmailError(null)
+            }}
           />
           <PasswordInput
             label="Password"
             autoComplete="current-password"
             required
             value={password}
-            onChange={(event) => setPassword(event.currentTarget.value)}
+            error={passwordError}
+            onChange={(event) => {
+              setPassword(event.currentTarget.value)
+              setPasswordError(null)
+            }}
           />
           <Button type="submit" loading={submitting} fullWidth>
             Sign in

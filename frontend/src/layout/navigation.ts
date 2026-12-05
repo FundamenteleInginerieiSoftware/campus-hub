@@ -88,3 +88,19 @@ export function titleFor(pathname: string): string {
   }
   return 'Campus Hub'
 }
+
+// 5 Dec critique, F25: after a logout the next login went back to the last page, even for the other role (an admin
+// landed on the student's My reservations). A page is kept only when this role has it; otherwise the role's home.
+const STUDENT_ONLY = ['/reservations', '/pickup-pass', '/calendar-sync']
+
+/** Where this role starts after login: the desk for admins, the catalog for students. */
+export function homeFor(role: Role): string {
+  return role === 'ADMIN' ? '/admin/reservations' : '/catalog'
+}
+
+/** Whether a page saved before the login (path + query) belongs to this role. "My incidents" is students only. */
+export function canReturnTo(role: Role, path: string): boolean {
+  const p = path.split('?')[0]
+  if (role !== 'ADMIN') return !p.startsWith('/admin')
+  return p !== '/incidents' && !STUDENT_ONLY.some((only) => p === only || p.startsWith(`${only}/`))
+}
