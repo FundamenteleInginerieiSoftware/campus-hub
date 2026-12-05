@@ -58,8 +58,14 @@ public class ReservationDeskService {
                     "Cannot check out reservation in status " + reservation.getStatus() + "; expected CONFIRMED");
         }
 
-        // Verify booking owner is still active under the row lock so a disabled account cannot receive equipment.
-        ReservationServiceSupport.requireActiveUserAfterLock(userApi, reservation.getUserId());
+        // Verify booking owner is still active under the row lock; use 409 BOOKING_OWNER_DISABLED (not 403
+        // USER_DISABLED)
+        // because the admin caller is authorized and 403 USER_DISABLED tells callers their own account is disabled.
+        if (userApi.findActiveRole(reservation.getUserId()).isEmpty()) {
+            throw new ConflictException(
+                    "BOOKING_OWNER_DISABLED",
+                    "This student's account is disabled, so the equipment cannot be handed out");
+        }
 
         LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
         LocalDateTime windowStart =

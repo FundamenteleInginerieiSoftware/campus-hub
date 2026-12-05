@@ -28,6 +28,11 @@ class SameModelStrategy implements SubstituteStrategy {
     }
 
     @Override
+    public boolean supportsLazyPool() {
+        return true;
+    }
+
+    @Override
     public List<AssetSummary> orderedPool(AssetSummary damaged) {
         return catalogApi.findAvailableByModel(damaged.model(), damaged.id()).stream()
                 .filter(candidate -> candidate.status() == AssetStatus.AVAILABLE)

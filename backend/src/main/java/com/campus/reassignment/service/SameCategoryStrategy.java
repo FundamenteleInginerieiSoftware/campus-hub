@@ -30,6 +30,11 @@ class SameCategoryStrategy implements SubstituteStrategy {
     }
 
     @Override
+    public boolean supportsLazyPool() {
+        return true;
+    }
+
+    @Override
     public List<AssetSummary> orderedPool(AssetSummary damaged) {
         return catalogApi.findAvailableByCategory(damaged.categoryId(), damaged.id()).stream()
                 .filter(candidate -> candidate.status() == AssetStatus.AVAILABLE)

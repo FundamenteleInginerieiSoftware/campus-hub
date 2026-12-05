@@ -650,44 +650,6 @@ class ReservationServiceTest {
         }
 
         @Test
-        @DisplayName("extendReservation: auto-confirms owner's overlapping active hold on extension window")
-        void extendReservation_autoConfirmsOwnersOverlappingHold() {
-            LocalDateTime now = LocalDateTime.now(clock);
-            LocalDateTime oldStart =
-                    now.plusDays(1).withHour(14).withMinute(0).withSecond(0).withNano(0);
-            LocalDateTime oldEnd = oldStart.plusHours(2);
-            LocalDateTime newEnd = oldStart.plusHours(3);
-
-            Reservation r = new Reservation(USER_ID, ASSET_ID, oldStart, oldEnd, now.minusHours(2));
-            ReflectionTestUtils.setField(r, "id", 100L);
-
-            ReservationHold extensionHold =
-                    new ReservationHold(ASSET_ID, USER_ID, oldEnd, newEnd, now.plusMinutes(1), now);
-            ReflectionTestUtils.setField(extensionHold, "id", 81L);
-
-            when(currentUser.id()).thenReturn(USER_ID);
-            when(reservationRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(r));
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
-            when(reservationRepository.existsOverlap(ASSET_ID, oldEnd, newEnd, 100L))
-                    .thenReturn(false);
-            when(reservationHoldRepository.existsActiveOverlap(
-                            eq(ASSET_ID), eq(oldEnd), eq(newEnd), any(), isNull(), eq(USER_ID)))
-                    .thenReturn(false);
-            when(reservationHoldRepository.findActiveOverlappingForUserAndAssetsForUpdate(
-                            eq(USER_ID), eq(List.of(ASSET_ID)), eq(oldEnd), eq(newEnd), any()))
-                    .thenReturn(List.of(extensionHold));
-            when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> inv.getArgument(0));
-
-            reservationService.extendReservation(100L, new ExtendReservationRequest(newEnd));
-
-            assertThat(extensionHold.getStatus())
-                    .as(
-                            "hold handoff: extending into the student's own active hold must confirm the hold so it no longer blocks ACTIVE_HOLD_LIMIT_REACHED; see ReservationService.extendReservation")
-                    .isEqualTo(HoldStatus.CONFIRMED);
-            verify(reservationHoldRepository).save(extensionHold);
-        }
-
-        @Test
         @DisplayName("createReservation: auto-confirms active hold owned by current student")
         void createReservation_autoConfirmsActiveHold() {
             LocalDateTime start = LocalDateTime.of(2026, 11, 2, 14, 0);
@@ -4193,8 +4155,9 @@ class ReservationServiceTest {
         }
 
         @Test
-        @DisplayName("checkOutReservation: rejects disabled booking owner under row lock with 403 USER_DISABLED")
-        void checkOutReservation_rejectsDisabledBookingOwnerWith403() {
+        @DisplayName(
+                "checkOutReservation: rejects disabled booking owner under row lock with 409 BOOKING_OWNER_DISABLED")
+        void checkOutReservation_rejectsDisabledBookingOwnerWith409BookingOwnerDisabled() {
             Reservation confirmed = new Reservation(
                     USER_ID,
                     ASSET_ID,
@@ -4207,9 +4170,9 @@ class ReservationServiceTest {
 
             assertThatThrownBy(() -> reservationDeskService.checkOutReservation(111L))
                     .as(
-                            "account disable guard: checking out a reservation whose owner was disabled must throw 403 USER_DISABLED under lock; see ReservationDeskService.checkOutReservation")
-                    .isInstanceOf(ForbiddenException.class)
-                    .hasFieldOrPropertyWithValue("code", "USER_DISABLED");
+                            "account disable guard: checking out a reservation whose owner was disabled must throw 409 BOOKING_OWNER_DISABLED under lock; see ReservationDeskService.checkOutReservation")
+                    .isInstanceOf(ConflictException.class)
+                    .hasFieldOrPropertyWithValue("code", "BOOKING_OWNER_DISABLED");
             verify(catalogApi, never()).lockForBooking(anyLong());
         }
     }

@@ -65,8 +65,7 @@ public class CalendarFeedService {
 
         // Batch-load all distinct asset summaries in one query instead of calling catalogApi.getAsset per booking.
         Set<Long> assetIds = visible.stream().map(Reservation::getAssetId).collect(Collectors.toSet());
-        Map<Long, AssetSummary> rawAssets = assetIds.isEmpty() ? Map.of() : catalogApi.findAssetsByIds(assetIds);
-        Map<Long, AssetSummary> assetCache = rawAssets != null ? rawAssets : Map.of();
+        Map<Long, AssetSummary> assetCache = assetIds.isEmpty() ? Map.of() : catalogApi.findAssetsByIds(assetIds);
         ZoneId campusZone = clock.getZone();
 
         List<CalendarEvent> events = visible.stream()
