@@ -60,7 +60,8 @@ class SesNotificationServiceTest {
 
     @BeforeEach
     void setUp() {
-        notifications = new SesNotificationService(ses, userApi, liveStreams, inbox, clock, "noreply@campus.test");
+        SesEmailSender emailSender = new SesEmailSender(ses, userApi, "noreply@campus.test");
+        notifications = new SesNotificationService(emailSender, liveStreams, inbox, clock);
         when(userApi.wantsEmailNotifications(1L)).thenReturn(true);
         when(userApi.getById(1L)).thenReturn(new UserSummary(1L, "student1@campus.test", "Student One", Role.STUDENT));
     }
@@ -98,17 +99,25 @@ class SesNotificationServiceTest {
         verifyNoInteractions(ses);
     }
 
-    // #171 + pool isolation: e-mails run on the dedicated mailTaskExecutor (campus-ses-),
-    // so slow SES calls never starve LiveStreams.send or Calin's reassignment listeners.
+    // Pool isolation: inbox save and live SSE push run directly in notifyUser (never queued behind
+    // slow SES calls), while only SesEmailSender.sendIfOptedIn runs @Async on mailTaskExecutor.
     @Test
-    void notifyUserRunsOnDedicatedMailExecutor() throws Exception {
-        Async async = SesNotificationService.class
+    void onlyEmailSendRunsOnDedicatedMailExecutor() throws Exception {
+        Async onNotify = SesNotificationService.class
                 .getMethod("notifyUser", Long.class, String.class, String.class)
                 .getAnnotation(Async.class);
-        assertThat(async)
-                .as("SesNotificationService.notifyUser must run @Async; see SesNotificationService")
+        assertThat(onNotify)
+                .as("notifyUser must not be @Async(mailTaskExecutor), or 8 slow SES calls queue inbox saves "
+                        + "and live pushes behind them; see SesNotificationService.notifyUser")
+                .isNull();
+
+        Async onEmail = SesEmailSender.class
+                .getDeclaredMethod("sendIfOptedIn", Long.class, String.class, String.class)
+                .getAnnotation(Async.class);
+        assertThat(onEmail)
+                .as("SesEmailSender.sendIfOptedIn must run @Async; see SesEmailSender")
                 .isNotNull();
-        assertThat(async.value())
+        assertThat(onEmail.value())
                 .as(
                         "SES must use the dedicated mailTaskExecutor pool so slow mail cannot starve campus-async-; see AsyncConfig")
                 .isEqualTo(AsyncConfig.MAIL_EXECUTOR);
@@ -118,8 +127,8 @@ class SesNotificationServiceTest {
     @Test
     void livePushTimestampIsTruncatedToWholeSeconds() {
         Clock nanoClock = Clock.fixed(Instant.parse("2026-11-20T10:00:05.987654321Z"), ZoneId.of("Europe/Bucharest"));
-        SesNotificationService nanoService =
-                new SesNotificationService(ses, userApi, liveStreams, inbox, nanoClock, "noreply@campus.test");
+        SesNotificationService nanoService = new SesNotificationService(
+                new SesEmailSender(ses, userApi, "noreply@campus.test"), liveStreams, inbox, nanoClock);
 
         nanoService.notifyUser(1L, "Subject", "Body");
 

@@ -34,21 +34,28 @@ public class AdminIncidentController {
     }
 
     // page and size are plain numbers (not a Spring Pageable), so Swagger shows them as normal fields
-    // and the order is always newest first: the client cannot sort by a column that does not exist.
+    // and the server picks the order: the client cannot sort by a column that does not exist.
     @GetMapping
-    @Operation(summary = "List all incidents, newest first, optionally filtered by status")
+    @Operation(
+            summary = "List incidents, optionally filtered by status and reporter",
+            description = "OPEN and IN_REPAIR: most urgent first (CRITICAL, HIGH, MEDIUM, LOW, then the oldest "
+                    + "report first). Other statuses and no status: newest first.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Page of incidents"),
         @ApiResponse(
                 responseCode = "400",
-                description = "INVALID_PARAMETER: unknown status, page < 0, size outside 1-100, page * size too big")
+                description = "INVALID_PARAMETER: unknown status, reporterId < 1, page < 0, size outside 1-100, "
+                        + "page * size too big")
     })
     public PageResponse<IncidentResponse> getAllIncidents(
             @RequestParam(value = "status", required = false) IncidentStatus status,
+            @Parameter(description = "Only the reports of this user (Users page link)")
+                    @RequestParam(value = "reporterId", required = false)
+                    Long reporterId,
             @Parameter(description = "Page index, from 0") @RequestParam(value = "page", defaultValue = "0") int page,
             @Parameter(description = "Page size, 1 to 100") @RequestParam(value = "size", defaultValue = "20")
                     int size) {
-        return incidentService.getAllIncidents(status, page, size);
+        return incidentService.getAllIncidents(status, reporterId, page, size);
     }
 
     // No body: starting a repair only changes the status.

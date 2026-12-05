@@ -23,7 +23,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Register and login (docs/api-contract.md section 3). */
 @Service
@@ -32,6 +32,7 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtEncoder jwtEncoder;
+    private final TransactionTemplate transaction;
     private final Clock clock;
     private final Duration tokenLifetime;
 
@@ -39,17 +40,21 @@ public class AuthService {
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtEncoder jwtEncoder,
+            TransactionTemplate transaction,
             Clock clock,
             @Value("${app.jwt.expiration}") Duration tokenLifetime) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtEncoder = jwtEncoder;
+        this.transaction = transaction;
         this.clock = clock;
         this.tokenLifetime = tokenLifetime;
     }
 
     /** Creates a STUDENT account. Throws 409 EMAIL_TAKEN if the email is already used, whatever the letter case. */
-    @Transactional
+    // Bug fixed: @Transactional on register() held a Hikari DB connection open across ~100 ms BCrypt
+    // hashing (after existsByEmailIgnoreCase borrowed a connection), unlike login/changePassword/resetPassword.
+    // Fix: run the pre-check and BCrypt outside any transaction and wrap only saveAndFlush in TransactionTemplate.
     public UserResponse register(RegisterRequest request) {
         if (userRepository.existsByEmailIgnoreCase(request.email())) {
             throw emailTaken();
@@ -63,7 +68,7 @@ public class AuthService {
                 LocalDateTime.now(clock));
         try {
             // saveAndFlush sends the INSERT now, so a duplicate fails inside this try.
-            return UserResponse.from(userRepository.saveAndFlush(user));
+            return transaction.execute(status -> UserResponse.from(userRepository.saveAndFlush(user)));
         } catch (DataIntegrityViolationException e) {
             // Two registrations with the same email at the same moment both pass the check above;
             // the UNIQUE column stops the second one, and it gets the same 409 instead of a 500.

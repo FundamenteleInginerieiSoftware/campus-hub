@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import com.campus.common.audit.AuditService;
 import com.campus.common.error.BadRequestException;
 import com.campus.user.api.Role;
+import com.campus.user.api.UserTokensRevokedEvent;
 import com.campus.user.domain.PasswordResetToken;
 import com.campus.user.domain.User;
 import com.campus.user.repository.PasswordResetTokenRepository;
@@ -261,6 +262,7 @@ class PasswordResetServiceTest {
         verify(tokenRepository).markUnusedAsUsed(USER_ID, now);
         verify(auditService)
                 .record(USER_ID, "USER_PASSWORD_RESET", "USER", USER_ID, "Password reset with an e-mail link");
+        verify(events).publishEvent(new UserTokensRevokedEvent(USER_ID));
     }
 
     @Test
@@ -317,13 +319,18 @@ class PasswordResetServiceTest {
     void disabledAccountCantReset() {
         User user = user();
         user.disable();
+        int versionAfterDisable = user.getTokenVersion();
+        assertThat(versionAfterDisable)
+                .as(
+                        "disable() must bump tokenVersion so pre-disable JWTs stay invalid after re-enable; see User.disable")
+                .isEqualTo(1);
         givenLink(user, link(now.minusMinutes(5)));
 
         assertInvalidToken(() -> service.resetPassword(new ResetPasswordRequest(TOKEN, "newpass123")));
         assertThat(user.getTokenVersion())
                 .as("a disabled account can't reset; see PasswordResetService.resetPassword (user.isEnabled)")
-                .isZero();
-        verifyNoInteractions(auditService);
+                .isEqualTo(versionAfterDisable);
+        verifyNoInteractions(auditService, events);
     }
 
     @Test
