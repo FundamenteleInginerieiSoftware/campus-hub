@@ -9,7 +9,6 @@ import {
   Stack,
   Text,
   VisuallyHidden,
-  useComputedColorScheme,
 } from '@mantine/core'
 import { IconCalendar, IconCheck, IconClock, IconLock, IconX } from '@tabler/icons-react'
 import type {
@@ -32,9 +31,10 @@ import { formatSlotDate, formatSlotTime } from './reservationFormatters.ts'
 type Props = {
   initialAsset: AssetSummary
   asset: AssetSummary
-  selectedDay: string
-  selectedStartTime: string
+  selectedDay: string | null
+  selectedStartTime: string | null
   effectiveDuration: number
+  isPhone?: boolean
   availability: { checking: boolean; data: AvailabilityResponse | null; error: unknown }
   isSlotAvailable: boolean
   hasSlotConflict: boolean
@@ -69,6 +69,7 @@ export default function BookingConfirmationPanel({
   selectedDay,
   selectedStartTime,
   effectiveDuration,
+  isPhone = false,
   availability,
   isSlotAvailable,
   hasSlotConflict,
@@ -97,7 +98,7 @@ export default function BookingConfirmationPanel({
   onConfirmBooking,
 }: Props) {
   const anyLoading = holdLoading || bookingLoading || waitlistLoading
-  const isDark = useComputedColorScheme('light') === 'dark'
+  const hasSlotSelection = selectedDay !== null && selectedStartTime !== null
 
   return (
     <Card withBorder p="lg" radius="md" bg="var(--app-surface)" style={{ position: 'sticky', top: 80 }}>
@@ -142,7 +143,9 @@ export default function BookingConfirmationPanel({
           </Text>
           <Group gap="xs" mt={2}>
             <IconCalendar size={16} />
-            <Text fw={600}>{formatSlotDate(selectedDay)}</Text>
+            <Text fw={600} c={hasSlotSelection ? undefined : 'dimmed'}>
+              {selectedDay ? formatSlotDate(selectedDay) : isPhone ? 'Pick a day and start time' : 'Pick a start time on the grid'}
+            </Text>
           </Group>
         </div>
 
@@ -152,53 +155,64 @@ export default function BookingConfirmationPanel({
           </Text>
           <Group gap="xs" mt={2}>
             <IconClock size={16} />
-            <Text fw={600}>
-              {selectedStartTime} – {addMinutesToTimeString(selectedStartTime, effectiveDuration)} ({effectiveDuration}{' '}
-              min)
+            <Text fw={600} c={hasSlotSelection ? undefined : 'dimmed'}>
+              {selectedStartTime
+                ? `${selectedStartTime} – ${addMinutesToTimeString(selectedStartTime, effectiveDuration)} (${effectiveDuration} min)`
+                : `${effectiveDuration} min selected — pick a start time`}
             </Text>
           </Group>
         </div>
 
         {/* Live Availability Status — keep title on theme text color so light-green/red alerts pass 4.5:1 contrast. */}
-        <Alert
-          color={availability.checking ? 'gray' : isSlotAvailable ? 'green' : 'red'}
-          styles={{ label: { color: 'var(--mantine-color-text)' } }}
-          icon={
-            availability.checking ? (
-              <IconClock size={18} />
-            ) : isSlotAvailable ? (
-              <IconCheck size={18} />
-            ) : (
-              <IconX size={18} />
-            )
-          }
-          title={
-            availability.checking
-              ? 'Checking slot availability...'
-              : isSlotAvailable
-                ? 'Slot is available!'
-                : 'Slot is not available'
-          }
-        >
-          {!availability.checking && isSlotAvailable && (
-            <Text size="xs">This equipment is free and ready to be booked for the chosen interval.</Text>
-          )}
-          {!availability.checking && !isSlotAvailable && (
+        {!hasSlotSelection ? (
+          <Alert color="gray" styles={{ label: { color: 'var(--mantine-color-text)' } }} icon={<IconClock size={18} />} title="No start time picked yet">
             <Text size="xs">
-              {availability.data?.conflictReason === 'RESERVATION_CONFLICT'
-                ? 'Another student has already reserved this equipment during this time window.'
-                : availability.data?.conflictReason === 'ASSET_NOT_BOOKABLE'
-                  ? 'Equipment is currently under maintenance or retired.'
-                  : 'Cannot book this slot (outside opening hours, limit reached, or invalid interval).'}
+              {isPhone
+                ? 'Choose a day and start time above to check availability and enable booking.'
+                : 'Pick a start time on the grid to check availability and enable booking.'}
             </Text>
-          )}
-        </Alert>
+          </Alert>
+        ) : (
+          <Alert
+            color={availability.checking ? 'gray' : isSlotAvailable ? 'green' : 'red'}
+            styles={{ label: { color: 'var(--mantine-color-text)' } }}
+            icon={
+              availability.checking ? (
+                <IconClock size={18} />
+              ) : isSlotAvailable ? (
+                <IconCheck size={18} />
+              ) : (
+                <IconX size={18} />
+              )
+            }
+            title={
+              availability.checking
+                ? 'Checking slot availability...'
+                : isSlotAvailable
+                  ? 'Slot is available!'
+                  : 'Slot is not available'
+            }
+          >
+            {!availability.checking && isSlotAvailable && (
+              <Text size="xs">This equipment is free and ready to be booked for the chosen interval.</Text>
+            )}
+            {!availability.checking && !isSlotAvailable && (
+              <Text size="xs">
+                {availability.data?.conflictReason === 'RESERVATION_CONFLICT'
+                  ? 'Another student has already reserved this equipment during this time window.'
+                  : availability.data?.conflictReason === 'ASSET_NOT_BOOKABLE'
+                    ? 'Equipment is currently under maintenance or retired.'
+                    : 'Cannot book this slot (outside opening hours, limit reached, or invalid interval).'}
+              </Text>
+            )}
+          </Alert>
+        )}
 
-        {!availability.checking && !isSlotAvailable && substituteAssets.length > 0 && (
+        {hasSlotSelection && !availability.checking && !isSlotAvailable && substituteAssets.length > 0 && (
           <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-teal-light)">
             <Stack gap={6}>
               <Group justify="space-between" gap="xs">
-                <Text size="xs" fw={700} c={isDark ? 'teal.3' : 'teal.9'}>
+                <Text size="xs" fw={700} c="teal">
                   Free units of model {asset.model} for this slot:
                 </Text>
                 <Badge size="xs" color="teal" variant="light">
@@ -253,10 +267,10 @@ export default function BookingConfirmationPanel({
           </Paper>
         )}
 
-        {!availability.checking && hasSlotConflict && nextFreeSlots.length > 0 && (
+        {hasSlotSelection && !availability.checking && hasSlotConflict && nextFreeSlots.length > 0 && (
           <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-blue-light)">
             <Stack gap={6}>
-              <Text size="xs" fw={700} c={isDark ? 'blue.3' : 'blue.9'}>
+              <Text size="xs" fw={700} c="blue">
                 Next free slots on this unit:
               </Text>
               {nextFreeSlots.map((slot) => (
@@ -335,7 +349,7 @@ export default function BookingConfirmationPanel({
           </Group>
         </Stack>
 
-        <ErrorAlert error={holdError || bookingError} />
+        <ErrorAlert error={holdError} />
 
         {/* Kept mounted outside HoldCountdown so expiry stays announced even after the banner closes. */}
         <VisuallyHidden aria-live="polite" role="status">
@@ -363,20 +377,36 @@ export default function BookingConfirmationPanel({
               leftSection={<IconLock size={16} />}
               onClick={onAcquireHold}
               loading={holdLoading}
-              disabled={!isSlotAvailable || availability.checking || asset.status !== 'AVAILABLE' || bookingLoading || waitlistLoading}
+              disabled={
+                !hasSlotSelection ||
+                !isSlotAvailable ||
+                availability.checking ||
+                asset.status !== 'AVAILABLE' ||
+                bookingLoading ||
+                waitlistLoading
+              }
             >
-              Lock slot (1-min hold)
+              Hold this slot for 1 minute
             </Button>
-            <Button
-              size="md"
-              color="campus"
-              fullWidth
-              onClick={onConfirmBooking}
-              loading={bookingLoading}
-              disabled={!isSlotAvailable || availability.checking || asset.status !== 'AVAILABLE' || holdLoading || waitlistLoading}
-            >
-              Confirm booking
-            </Button>
+            {!isPhone && (
+              <Button
+                size="md"
+                color="campus"
+                fullWidth
+                onClick={onConfirmBooking}
+                loading={bookingLoading}
+                disabled={
+                  !hasSlotSelection ||
+                  !isSlotAvailable ||
+                  availability.checking ||
+                  asset.status !== 'AVAILABLE' ||
+                  holdLoading ||
+                  waitlistLoading
+                }
+              >
+                Confirm booking
+              </Button>
+            )}
           </Stack>
         )}
       </Stack>

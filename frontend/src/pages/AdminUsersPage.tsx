@@ -283,7 +283,7 @@ export default function AdminUsersPage() {
           <Stack>
             <Text size="sm">
               {pending.action === 'disable'
-                ? 'They can no longer log in, the session they have now stops working at once, and their upcoming bookings are cancelled. Equipment they already picked up stays with them until it is returned. You can enable the account again later.'
+                ? 'They can no longer log in, the session they have now stops working at once, and their upcoming bookings are cancelled. Equipment they already picked up stays with them until it is returned. You can enable the account again later, but the cancelled bookings do not come back.'
                 : pending.role === 'ADMIN'
                   ? 'They get full admin rights (inventory, incidents, users) from their next request.'
                   : 'They lose admin rights from their next request.'}

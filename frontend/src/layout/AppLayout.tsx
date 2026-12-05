@@ -3,6 +3,7 @@ import {
   AppShell,
   Avatar,
   Burger,
+  CloseButton,
   Group,
   NavLink,
   ScrollArea,
@@ -44,6 +45,25 @@ export default function AppLayout() {
   const colorScheme = useComputedColorScheme('light')
   const firstRender = useRef(true)
   const pageTitle = titleFor(location.pathname)
+  const burgerRef = useRef<HTMLButtonElement>(null)
+  const closeMenuRef = useRef<HTMLButtonElement>(null)
+
+  // Bug fixed (5 Dec critique, F1): on a phone the open menu covers the whole screen, the top bar included (layout
+  // "alt"), so its own burger could not be pressed and Escape did nothing: the only way out was to pick a page.
+  // Fix: the menu has its own close button (phone only), Escape closes it, and the focus moves into the menu when
+  // it opens and back to the burger when it closes, so keyboard and screen reader users are never stranded.
+  useEffect(() => {
+    if (!menuOpen) return
+    closeMenuRef.current?.focus()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        closeMenu()
+        burgerRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuOpen, closeMenu])
 
   // #467 item 10: a menu click does not reload the page, so the browser tab and screen readers would never learn
   // that the page changed. We set the tab title, then move the focus to the new page's <h1> (PageHeader gives it
@@ -94,6 +114,7 @@ export default function AppLayout() {
         <Group h="100%" gap="sm">
           {/* #467 item 11: screen readers hear whether the menu is open and which element it controls. */}
           <Burger
+            ref={burgerRef}
             opened={menuOpen}
             onClick={toggleMenu}
             hiddenFrom="sm"
@@ -135,6 +156,17 @@ export default function AppLayout() {
                 Lab equipment desk
               </Text>
             </div>
+            <CloseButton
+              ref={closeMenuRef}
+              hiddenFrom="sm"
+              ml="auto"
+              size="lg"
+              aria-label="Close menu"
+              onClick={() => {
+                closeMenu()
+                burgerRef.current?.focus()
+              }}
+            />
           </Group>
         </AppShell.Section>
 

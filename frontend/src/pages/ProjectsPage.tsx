@@ -82,9 +82,12 @@ export default function ProjectsPage() {
         actions={<LangSwitch value={lang} onChange={changeLang} />}
       />
 
+      {/* Bug fixed: ProjectController.search rejects q longer than 200 chars with 400 VALIDATION_FAILED.
+          Fix: cap the input at 200 chars so pasting a long brief cannot trigger a generic validation error. */}
       <TextInput
         placeholder="Describe your project… (e.g. termometru, measure a PWM signal)"
         aria-label="Search projects"
+        maxLength={200}
         leftSection={<IconSearch size={16} />}
         rightSection={loading ? <Loader size="xs" /> : null}
         value={input}

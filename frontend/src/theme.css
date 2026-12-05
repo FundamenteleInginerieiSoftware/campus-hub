@@ -1,0 +1,31 @@
+/*
+ * Colour rule 4 (5 Dec 2026, docs/modules/frontend.md): in dark mode a status badge is a tinted chip, not a
+ * saturated block. Mantine's filled badges (bright orange, green, red, near-black gray for "Low") shouted on the navy
+ * page, and gray filled was almost invisible. Every filled badge, whatever colour a page picks, becomes its own colour
+ * at 28% over the card surface (the same strength as the light variant in theme.ts), with the text a light tint of the
+ * same colour: at least 6.5:1 on a card and on a striped row for all Mantine colours (WCAG AA needs 4.5:1). Light mode keeps the filled badges.
+ * Pages don't need to change: they keep `color="orange"` and the default variant.
+ */
+/* The default variant is filled and has no data-variant attribute, so both forms are matched. */
+:root[data-mantine-color-scheme='dark'] .mantine-Badge-root:not([data-variant]),
+:root[data-mantine-color-scheme='dark'] .mantine-Badge-root[data-variant='filled'] {
+  background: color-mix(in srgb, var(--badge-bg) 28%, var(--mantine-color-dark-7));
+  color: color-mix(in srgb, var(--badge-bg) 35%, #ffffff);
+}
+
+/*
+ * Colour rule 7 (5 Dec 2026, after Material Design's dark theme guidance: saturated colours "vibrate" on dark
+ * surfaces, so accents stay light and few): in dark mode a "light" button (Start repair, Resolve, Make admin,
+ * Contact…) keeps its colour as a cue, but as a tinted outline instead of a coloured block: a faint tint of its colour
+ * (half of the light-variant strength) as background, a border of its light tint, and the light tint as text and icon
+ * (8.2:1 to 11:1). Hover shows the full light-variant tint. The one primary action per area stays a filled
+ * campus-blue button. Disabled buttons keep Mantine's disabled look.
+ */
+:root[data-mantine-color-scheme='dark'] .mantine-Button-root[data-variant='light']:not(:disabled):not([data-disabled]) {
+  background: color-mix(in srgb, var(--button-bg) 50%, var(--mantine-color-dark-7));
+  border: 1px solid color-mix(in srgb, var(--button-color) 40%, var(--mantine-color-dark-7));
+  color: var(--button-color);
+}
+:root[data-mantine-color-scheme='dark'] .mantine-Button-root[data-variant='light']:not(:disabled):not([data-disabled]):hover {
+  background: var(--button-bg);
+}
