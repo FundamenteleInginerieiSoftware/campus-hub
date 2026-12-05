@@ -1,6 +1,7 @@
 @startuml use-case
-' UML use case diagram of Campus Equipment & Incident Hub, as on main (3 Dec 2026).
-' Render from the repo root: java -jar plantuml.jar -tpng docs/diagrams/use-case.puml
+' UML use case diagram of Campus Equipment & Incident Hub, as on main (4 Dec 2026: + contact, inbox, "Was it working?").
+' Render from the repo root: java -jar plantuml.jar -Playout=smetana -tpng docs/diagrams/use-case.puml
+' (smetana = PlantUML's built-in layout, so Graphviz is not needed; that is how use-case.png was made).
 left to right direction
 skinparam packageStyle rectangle
 skinparam actorStyle awesome
@@ -44,6 +45,7 @@ rectangle "Campus Hub" {
   package "Incidents (Stefania)" {
     usecase "Report a problem\n(with photo)" as UC_Report
     usecase "Follow my incidents" as UC_MyInc
+    usecase "Say if it was working\n(after a return)" as UC_Feedback
     usecase "Triage incidents\n(start repair, resolve, reject)" as UC_Triage
     usecase "View equipment health" as UC_Health
     usecase "Manage users\n(disable, change role)" as UC_Users
@@ -56,6 +58,8 @@ rectangle "Campus Hub" {
   }
 
   usecase "Notify a user\n(live toast + e-mail)" as UC_Notify
+  usecase "Read my notifications\n(bell, saved inbox)" as UC_Inbox
+  usecase "Contact a student" as UC_Contact
 }
 
 Visitor --> UC_Register
@@ -71,6 +75,8 @@ Student --> UC_MyRes
 Student --> UC_Pass
 Student --> UC_Report
 Student --> UC_MyInc
+Student --> UC_Feedback
+Student --> UC_Inbox
 
 Admin --> UC_Inventory
 Admin --> UC_Audit
@@ -80,6 +86,7 @@ Admin --> UC_Health
 Admin --> UC_Users
 Admin --> UC_ReLog
 Admin --> UC_Sim
+Admin --> UC_Contact
 
 Scheduler --> UC_Sweep
 
@@ -94,6 +101,10 @@ UC_Reassign ..> UC_Notify : <<include>>
 UC_Triage ..> UC_Notify : <<include>>\nresolve / reject
 UC_Sweep ..> UC_Notify : <<include>>
 UC_Waitlist ..> UC_Notify : <<include>>\npromoted
+UC_Contact ..> UC_Notify : <<include>>
+UC_Notify ..> UC_Inbox : saved for
+' #409: a thumbs down after a return counts as a complaint on the equipment health report.
+UC_Feedback ..> UC_Health : complaint
 UC_Forgot ..> Mail : reset link
 UC_Notify --> Mail
 
