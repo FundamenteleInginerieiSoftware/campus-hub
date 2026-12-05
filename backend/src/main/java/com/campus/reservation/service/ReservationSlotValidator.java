@@ -1,8 +1,11 @@
 package com.campus.reservation.service;
 
+import com.campus.catalog.api.AssetStatus;
+import com.campus.catalog.api.AssetSummary;
 import com.campus.catalog.api.CatalogApi;
 import com.campus.common.error.BusinessRuleException;
 import com.campus.common.error.ConflictException;
+import com.campus.common.error.NotFoundException;
 import com.campus.reservation.repository.ReservationHoldRepository;
 import com.campus.reservation.repository.ReservationRepository;
 import java.time.DayOfWeek;
@@ -65,12 +68,14 @@ final class ReservationSlotValidator {
             LocalDateTime end,
             LocalDateTime now,
             Long excludeHoldId,
-            Long excludeHoldUserId) {
+            Long excludeHoldUserId,
+            boolean hideRetired) {
         // 1. Lock asset row first (pessimistic lock prevents race conditions on overlapping slots)
         catalogApi.lockForBooking(assetId);
 
-        // 2. Operational bookable check
-        ensureBookable(catalogApi, assetId, "Asset is not available for booking");
+        // 2. Operational bookable check (when hideRetired is true, hides RETIRED from students with 404
+        // ASSET_NOT_FOUND)
+        ensureBookableForNewSlot(catalogApi, assetId, hideRetired, "Asset is not available for booking");
 
         // 3. Overlap check against active reservations and active holds from other students
         ensureNoSlotConflict(
@@ -84,6 +89,16 @@ final class ReservationSlotValidator {
                 excludeHoldUserId,
                 "Requested slot overlaps with an existing reservation",
                 "This time slot is temporarily held by another student");
+    }
+
+    static void ensureBookableForNewSlot(CatalogApi catalogApi, Long assetId, boolean hideRetired, String message) {
+        AssetSummary asset = catalogApi.getAsset(assetId);
+        if (asset.status() == AssetStatus.RETIRED && hideRetired) {
+            throw new NotFoundException("ASSET_NOT_FOUND", "Asset " + assetId + " was not found");
+        }
+        if (asset.status() != AssetStatus.AVAILABLE) {
+            throw new ConflictException("ASSET_NOT_BOOKABLE", message);
+        }
     }
 
     static void ensureBookable(CatalogApi catalogApi, Long assetId, String message) {

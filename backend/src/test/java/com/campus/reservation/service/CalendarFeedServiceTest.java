@@ -20,7 +20,9 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -126,8 +128,9 @@ class CalendarFeedServiceTest {
 
         when(reservationRepository.findByUserIdOverlappingRange(eq(USER_ID), any(), any()))
                 .thenReturn(List.of(returned));
-        when(catalogApi.getAsset(7L))
-                .thenReturn(new AssetSummary(7L, "Oscilloscope DS1054Z #2", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE));
+        when(catalogApi.findAssetsByIds(Set.of(7L)))
+                .thenReturn(Map.of(
+                        7L, new AssetSummary(7L, "Oscilloscope DS1054Z #2", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE)));
 
         String ics = calendarFeedService.feedFor(VALID_TOKEN);
 
@@ -144,8 +147,9 @@ class CalendarFeedServiceTest {
         Reservation confirmed = reservation(123L, 7L, LocalDateTime.of(2026, 11, 16, 10, 0));
         when(reservationRepository.findByUserIdOverlappingRange(eq(USER_ID), any(), any()))
                 .thenReturn(List.of(confirmed));
-        when(catalogApi.getAsset(7L))
-                .thenReturn(new AssetSummary(7L, "Oscilloscope DS1054Z #2", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE));
+        when(catalogApi.findAssetsByIds(Set.of(7L)))
+                .thenReturn(Map.of(
+                        7L, new AssetSummary(7L, "Oscilloscope DS1054Z #2", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE)));
 
         String ics = calendarFeedService.feedFor(VALID_TOKEN);
 
@@ -167,8 +171,9 @@ class CalendarFeedServiceTest {
 
         when(reservationRepository.findByUserIdOverlappingRange(eq(USER_ID), any(), any()))
                 .thenReturn(List.of(overdue));
-        when(catalogApi.getAsset(7L))
-                .thenReturn(new AssetSummary(7L, "Oscilloscope DS1054Z #2", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE));
+        when(catalogApi.findAssetsByIds(Set.of(7L)))
+                .thenReturn(Map.of(
+                        7L, new AssetSummary(7L, "Oscilloscope DS1054Z #2", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE)));
 
         String ics = calendarFeedService.feedFor(VALID_TOKEN);
 
@@ -187,12 +192,13 @@ class CalendarFeedServiceTest {
 
         when(reservationRepository.findByUserIdOverlappingRange(eq(USER_ID), any(), any()))
                 .thenReturn(List.of(r1, r2, r3));
-        when(catalogApi.getAsset(7L))
-                .thenReturn(new AssetSummary(7L, "Oscilloscope DS1054Z #2", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE));
+        when(catalogApi.findAssetsByIds(Set.of(7L)))
+                .thenReturn(Map.of(
+                        7L, new AssetSummary(7L, "Oscilloscope DS1054Z #2", "DS1054Z", 1L, 1L, AssetStatus.AVAILABLE)));
 
         calendarFeedService.feedFor(VALID_TOKEN);
 
-        verify(catalogApi, times(1)).getAsset(7L);
+        verify(catalogApi, times(1)).findAssetsByIds(Set.of(7L));
     }
 
     @Test
@@ -202,7 +208,7 @@ class CalendarFeedServiceTest {
         Reservation confirmed = reservation(55L, 7L, LocalDateTime.of(2026, 11, 16, 10, 0));
         when(reservationRepository.findByUserIdOverlappingRange(eq(USER_ID), any(), any()))
                 .thenReturn(List.of(confirmed));
-        when(catalogApi.getAsset(7L)).thenThrow(new NotFoundException("ASSET_NOT_FOUND", "Asset 7 not found"));
+        when(catalogApi.findAssetsByIds(Set.of(7L))).thenReturn(Map.of());
 
         String ics = calendarFeedService.feedFor(VALID_TOKEN);
 
