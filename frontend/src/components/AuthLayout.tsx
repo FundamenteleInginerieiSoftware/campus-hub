@@ -14,13 +14,6 @@ import {
 import { IconFlask, IconMoon, IconSun } from '@tabler/icons-react'
 import { useEffect, type ReactNode } from 'react'
 
-// The three steps of the panel: what a student does, in the order they do it.
-const STEPS = [
-  'Book a 30-minute slot, up to 14 days ahead.',
-  'Pick it up at the lab desk with your pickup pass.',
-  'Broken? Report it with a photo. Your next bookings move to a matching unit on their own.',
-]
-
 type Props = {
   title: string
   subtitle: string
@@ -88,9 +81,6 @@ export default function AuthLayout({ title, subtitle, children }: Props) {
           theme.ts sets primaryShade), so the page never shows two different blues side by side. */}
       {/* aside: the panel is outside <main>, and text outside every landmark is skipped by screen-reader landmark
           navigation (axe "region", found by the #467 item 20 scan). */}
-      {/* 5 Dec critique F37: the panel was empty blue with two lines at the bottom. Now it explains the app in three
-          steps (facts from the product, no invented numbers), with the brand headline kept at the bottom. White on
-          campus blue is 5.82:1; the old opacity 0.9 on the text is gone (no dimming text with opacity, colour rules). */}
       <Box
         component="aside"
         aria-label="About Campus Hub"
@@ -98,45 +88,15 @@ export default function AuthLayout({ title, subtitle, children }: Props) {
         bg="var(--mantine-primary-color-filled)"
         c="white"
         p={48}
-        style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 40 }}
+        style={{ display: 'grid', alignContent: 'end' }}
       >
-        <Group gap="xs">
-          <IconFlask size={22} aria-hidden="true" />
-          <Text fw={700} c="white">
-            Campus Hub
-          </Text>
-        </Group>
-
-        <Box component="ol" aria-label="How it works" m={0} p={0} style={{ listStyle: 'none' }}>
-          {STEPS.map((step, index) => (
-            <Box component="li" key={step} mb="lg" style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-              <Box
-                aria-hidden="true"
-                w={28}
-                h={28}
-                bg="white"
-                c="var(--mantine-primary-color-filled)"
-                fw={700}
-                style={{ borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0 }}
-              >
-                {index + 1}
-              </Box>
-              <Text c="white" maw={420} pt={2}>
-                {step}
-              </Text>
-            </Box>
-          ))}
-        </Box>
-
-        <div>
-          <Title order={2} c="white" mb="sm">
-            Book the bench. Report what breaks.
-          </Title>
-          <Text maw={520} c="white">
-            Oscilloscopes, kits, headsets and cameras from three labs, in 30-minute slots up to 14 days ahead. If an
-            item is reported broken, every upcoming booking moves to a matching item on its own.
-          </Text>
-        </div>
+        <Title order={2} c="white" mb="sm">
+          Book the bench. Report what breaks.
+        </Title>
+        <Text maw={520} opacity={0.9}>
+          Oscilloscopes, kits, headsets and cameras from three labs, in 30-minute slots up to 14 days ahead. If an item
+          is reported broken, every upcoming booking moves to a matching item on its own.
+        </Text>
       </Box>
     </SimpleGrid>
   )
