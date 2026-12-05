@@ -3,7 +3,7 @@
 **Role:** Member 3 (Reservations, Auto-Reassignment Engine & Booking UI)  
 **Date:** 2026-12-05  
 **Files:** `frontend/src/pages/MyReservationsPage.tsx`, `frontend/src/pages/MaintenanceSimulatorPage.tsx`, `frontend/src/pages/maintenanceSimulatorHelpers.ts` (new), `frontend/src/pages/maintenanceSimulatorHelpers.test.ts` (new), `frontend/src/components/CalendarBookingView.tsx`, `frontend/src/components/reservation/CalendarWeekGrid.tsx`, `frontend/src/components/reservation/BookingConfirmationPanel.tsx`, `frontend/src/components/reservation/HoldCountdown.tsx`, `frontend/src/components/reservation/MyUsageCard.tsx`, `frontend/src/components/reservation/PhoneReservationList.tsx` (new), `frontend/src/components/reservation/ReservationQueueBanners.tsx`, `frontend/src/components/reservation/ReservationSummaryCards.tsx`, `frontend/src/components/reservation/TransferReservationModal.tsx`, `frontend/src/components/reservation/reassignmentAlerts.ts` (new), `frontend/src/components/reservation/reassignmentAlerts.test.ts` (new), `frontend/src/components/reservation/reservationColumns.tsx`, `frontend/src/components/reservation/useMyReservationsState.ts`  
-**PR:** #506 (Refs #469; 5 Dec Impeccable design review findings F2, F4, F9, F11, F13, F24, F31, F32, F42, F43, colour rules, plus frontend bug-hunt fixes #6, #8, #10, #11)
+**PR:** #506 (Refs #469; 5 Dec Impeccable design review findings F2, F4, F9, F11, F13, F24, F31, F32, F42, F43, colour rules, plus frontend bug-hunt items 6, 8, 10, 11)
 
 ---
 
@@ -37,7 +37,7 @@ The 5 Dec design review (`docs/design-review-2026-12-05.md`) flagged usability, 
 | **F42** | `MyUsageCard.tsx` | Replaced the uppercase warning pill with a plain `<Text size="xs" c="dimmed">` summary line |
 | **F43** | `ReservationQueueBanners.tsx` | Filtered `EXPIRED` and `CANCELLED` entries out of **My waitlist**, kept `WAITING` / `PROMOTED` / `SKIPPED_QUOTA_FULL` with sentence-case labels |
 | **colour** | `BookingConfirmationPanel.tsx`, `ReservationQueueBanners.tsx` | Removed `useComputedColorScheme` ternaries in favour of `var(--mantine-color-teal-light-color)` and `var(--mantine-color-blue-light-color)` |
-| **Bug #6, #8, #10, #11** | `useSlotHold.ts`, `CalendarBookingView.tsx`, `BookingConfirmationPanel.tsx`, `bookingRules.ts`, `ReservationQueueBanners.tsx` | Cleared `activeHold` and refreshed availability on `HOLD_EXPIRED` / `INVALID_HOLD_STATUS_TRANSITION` / `HOLD_NOT_FOUND`; removed duplicate `bookingError` alert and cleared `holdError` on confirm; added `210` min step to `EXTENSION_STEP_MINUTES`; disabled Accept/Decline across transfer rows while `transferRespondingId !== null` |
+| **Bug-hunt items 6, 8, 10, 11** | `useSlotHold.ts`, `CalendarBookingView.tsx`, `BookingConfirmationPanel.tsx`, `bookingRules.ts`, `ReservationQueueBanners.tsx` | Cleared `activeHold` and refreshed availability on `HOLD_EXPIRED` / `INVALID_HOLD_STATUS_TRANSITION` / `HOLD_NOT_FOUND`; removed duplicate `bookingError` alert and cleared `holdError` on confirm; added `210` min step to `EXTENSION_STEP_MINUTES`; disabled Accept/Decline across transfer rows while `transferRespondingId !== null` |
 
 ### Verification
 - `cd frontend && npm test` — 9 test files, **61 tests passed** (added tests in `reassignmentAlerts.test.ts`, `maintenanceSimulatorHelpers.test.ts`, `useSlotHold.test.ts`, and `bookingRules.test.ts`).
