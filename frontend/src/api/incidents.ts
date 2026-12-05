@@ -104,7 +104,6 @@ export function fetchIncidentPhoto(incidentId: number) {
 
 // ---- admin (Incident queue) ----------------------------------------------------------------
 
-/** Every incident, newest first; status is optional (GET /api/v1/admin/incidents). */
 /**
  * Admin queue (GET /api/v1/admin/incidents). OPEN and IN_REPAIR come most urgent first (CRITICAL to LOW, then the
  * oldest), the other tabs newest first. reporterId: only that user's reports (link from the Users page).

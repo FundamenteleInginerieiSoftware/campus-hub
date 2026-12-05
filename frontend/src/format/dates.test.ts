@@ -25,6 +25,11 @@ describe('formatDate / formatDateTime (format/dates.ts): one date format for the
   it('returns an empty string when there is no value', () => {
     expect(formatDateTime(null), 'resolvedAt is null while a report is open').toBe('')
     expect(formatDate(undefined), 'missing date').toBe('')
-    expect(formatDateTime('2026-11-03'), 'a plain date gets no time part').toBe('3 Nov 2026')
+  })
+
+  it('writes a plain date without a time part, even through formatDateTime', () => {
+    expect(formatDateTime('2026-11-03'), 'no ", 00:00" for a value without a time; see formatDateTime').toBe(
+      '3 Nov 2026',
+    )
   })
 })
