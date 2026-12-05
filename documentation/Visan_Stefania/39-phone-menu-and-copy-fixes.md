@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead, layout, incident and user admin pages)
 **Date:** 2026-12-05
 **Files:** `frontend/src/layout/AppLayout.tsx`, `frontend/src/layout/navigation.ts`, `frontend/src/layout/navigation.test.ts` (new), `frontend/src/pages/LoginPage.tsx`, `frontend/src/pages/RegisterPage.tsx`, `frontend/src/pages/IncidentQueuePage.tsx`, `frontend/src/pages/AdminReliabilityPage.tsx`, `frontend/src/pages/AdminUsersPage.tsx`, `docs/status-notes/Visan_Stefania/fix-frontend-phone-menu-and-copy.md`, this folder's README
-**PR:** #PR (Refs #467; 5 Dec Impeccable critique, findings F1, F12, F17, F25, F27, F28, F29, F46)
+**PR:** #505 (Refs #467; 5 Dec Impeccable critique, findings F1, F12, F17, F25, F27, F28, F29, F46)
 
 ---
 
