@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
+import { searchAssets } from '../../api/catalog.ts'
 import { fetchAnsweredReturnFeedback } from '../../api/incidents.ts'
 import { subscribeLive } from '../../api/live.ts'
 import {
+  ACTIVE_STATUSES,
   acceptTransfer,
   cancelWaitlistEntry,
   fetchAssetSummary,
@@ -10,6 +12,7 @@ import {
   fetchMyReservationSummary,
   fetchMyWaitlist,
   fetchPendingTransfers,
+  nowInBucharest,
   rejectTransfer,
   type AssetSummary,
   type Reservation,
@@ -19,6 +22,13 @@ import {
   type WaitlistEntry,
 } from '../../api/reservations.ts'
 import type { PageResponse } from '../../api/types.ts'
+import { useAuth } from '../../auth/useAuth.ts'
+import {
+  loadDismissedAlertKeys,
+  reassignmentAlertKey,
+  saveDismissedAlertKey,
+  selectReassignmentAlerts,
+} from './reassignmentAlerts.ts'
 
 export type ReservationFilterTab = 'all' | 'active' | 'past'
 
@@ -50,6 +60,7 @@ const INITIAL_SUMMARY: ReservationSummary = {
 }
 
 export function useMyReservationsState() {
+  const { user } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -70,6 +81,20 @@ export function useMyReservationsState() {
   const [summary, setSummary] = useState<ReservationSummary>(INITIAL_SUMMARY)
   const [assetCache, setAssetCache] = useState<Record<number, AssetSummary>>({})
   const assetCacheRef = useRef<Record<number, AssetSummary>>({})
+  const [sameModelAlternatives, setSameModelAlternatives] = useState<Record<number, AssetSummary | null>>({})
+  const queriedAlternativeIdsRef = useRef<Set<number>>(new Set())
+  const [reassignmentCandidates, setReassignmentCandidates] = useState<{
+    active: Reservation[]
+    forceCancelled: Reservation[]
+  }>({ active: [], forceCancelled: [] })
+  const [dismissedState, setDismissedState] = useState<{ userId: number | undefined; keys: Set<string> }>(() => ({
+    userId: user?.id,
+    keys: loadDismissedAlertKeys(user?.id),
+  }))
+  const dismissedKeys = useMemo(
+    () => (dismissedState.userId === user?.id ? dismissedState.keys : loadDismissedAlertKeys(user?.id)),
+    [dismissedState, user?.id],
+  )
   const [answeredFeedbackIds, setAnsweredFeedbackIds] = useState<Set<number> | null>(null)
   // Keep in-session answers in a ref until tab/page/reload so ReturnFeedbackPrompt stays mounted
   // long enough to announce "Thanks for the feedback." via role="status" (#409, #469 P2-6).
@@ -112,6 +137,21 @@ export function useMyReservationsState() {
       navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null })
     }
   }, [location.pathname, location.search, location.state, navigate])
+
+  async function cacheAssetsForIds(ids: (number | null | undefined)[], isCancelled: () => boolean) {
+    const missing = [...new Set(ids.filter((id): id is number => id != null && !assetCacheRef.current[id]))]
+    if (missing.length === 0) return
+    const fetched = await Promise.all(missing.map((id) => fetchAssetSummary(id).catch(() => null)))
+    if (isCancelled()) return
+    const added: Record<number, AssetSummary> = {}
+    for (const item of fetched) {
+      if (item) added[item.id] = item
+    }
+    if (Object.keys(added).length > 0) {
+      assetCacheRef.current = { ...assetCacheRef.current, ...added }
+      setAssetCache((prev) => ({ ...prev, ...added }))
+    }
+  }
 
   function setActionNotice(notice: string | null) {
     setFeedback((prev) => ({
@@ -167,20 +207,39 @@ export function useMyReservationsState() {
         if (ignore) return
         const entries = page.content
         setFeedback((prev) => ({ ...prev, waitlistEntries: entries }))
-        const missingIds = [...new Set(entries.map((e) => e.assetId).filter((id) => !assetCacheRef.current[id]))]
-        if (missingIds.length > 0) {
-          const fetched = await Promise.all(missingIds.map((id) => fetchAssetSummary(id).catch(() => null)))
-          if (!ignore) {
-            const added: Record<number, AssetSummary> = {}
-            for (const item of fetched) {
-              if (item) added[item.id] = item
-            }
-            if (Object.keys(added).length > 0) {
-              assetCacheRef.current = { ...assetCacheRef.current, ...added }
-              setAssetCache((prev) => ({ ...prev, ...added }))
-            }
-          }
+        await cacheAssetsForIds(
+          entries.map((e) => e.assetId),
+          () => ignore,
+        )
+      })
+      .catch(() => {})
+
+    // Fetch moved active bookings and recent force-cancelled bookings for the top alerts (5 Dec design review, F4).
+    // GET /reservations/me sorts startTime ASC, so if > 50 FORCE_CANCELLED exist, fetch the tail page(s) too.
+    Promise.all([
+      fetchMyReservations(0, 20, ACTIVE_STATUSES),
+      fetchMyReservations(0, 50, ['FORCE_CANCELLED']),
+    ])
+      .then(async ([activePage, cancelledPage]) => {
+        if (ignore) return
+        const active = activePage.content
+        let forceCancelled = cancelledPage.content
+        if (cancelledPage.totalPages > 1) {
+          const lastIdx = cancelledPage.totalPages - 1
+          const [lastPage, prevPage] = await Promise.all([
+            fetchMyReservations(lastIdx, 50, ['FORCE_CANCELLED']),
+            cancelledPage.totalPages === 2
+              ? Promise.resolve(cancelledPage)
+              : fetchMyReservations(lastIdx - 1, 50, ['FORCE_CANCELLED']),
+          ])
+          if (ignore) return
+          forceCancelled = [...prevPage.content, ...lastPage.content]
         }
+        setReassignmentCandidates({ active, forceCancelled })
+        await cacheAssetsForIds(
+          [...active, ...forceCancelled].flatMap((r) => [r.assetId, r.originalAssetId]),
+          () => ignore,
+        )
       })
       .catch(() => {})
 
@@ -221,27 +280,10 @@ export function useMyReservationsState() {
         }
         setListState((prev) => ({ ...prev, error: null, pageData: response, loading: false }))
 
-        const neededAssetIds = [
-          ...new Set(
-            response.content
-              .flatMap((r) => [r.assetId, r.originalAssetId])
-              .filter((id): id is number => id !== null && id !== undefined && !assetCacheRef.current[id]),
-          ),
-        ]
-
-        if (neededAssetIds.length > 0) {
-          const fetched = await Promise.all(neededAssetIds.map((id) => fetchAssetSummary(id).catch(() => null)))
-          if (!ignore) {
-            const newEntries: Record<number, AssetSummary> = {}
-            for (const item of fetched) {
-              if (item) newEntries[item.id] = item
-            }
-            if (Object.keys(newEntries).length > 0) {
-              assetCacheRef.current = { ...assetCacheRef.current, ...newEntries }
-              setAssetCache((prev) => ({ ...prev, ...newEntries }))
-            }
-          }
-        }
+        await cacheAssetsForIds(
+          response.content.flatMap((r) => [r.assetId, r.originalAssetId]),
+          () => ignore,
+        )
       })
       .catch((err) => {
         if (!ignore) setListState((prev) => ({ ...prev, error: err }))
@@ -254,6 +296,74 @@ export function useMyReservationsState() {
       ignore = true
     }
   }, [listState.pageNumber, listState.filterTab, reloadToken])
+
+  // Look up a free same-model unit once per under-repair asset so "Book again" offers a 1-click alternative (F13).
+  const isMountedRef = useRef(true)
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    const maintenanceAssets = Object.values(assetCache).filter(
+      (a) => a.status === 'UNDER_MAINTENANCE' && !queriedAlternativeIdsRef.current.has(a.id),
+    )
+    if (maintenanceAssets.length === 0) return
+
+    for (const target of maintenanceAssets) {
+      queriedAlternativeIdsRef.current.add(target.id)
+      searchAssets({ search: target.model, status: 'AVAILABLE', size: 10, sort: 'name,asc' })
+        .then((page) => {
+          if (!isMountedRef.current) return
+          const match = page.content.find(
+            (candidate) => candidate.id !== target.id && candidate.model === target.model && candidate.status === 'AVAILABLE',
+          )
+          setSameModelAlternatives((prev) => ({
+            ...prev,
+            [target.id]: match
+              ? {
+                  id: match.id,
+                  categoryId: match.categoryId,
+                  labRoomId: match.labRoomId,
+                  name: match.name,
+                  model: match.model,
+                  serialNumber: match.serialNumber,
+                  status: match.status,
+                }
+              : null,
+          }))
+        })
+        .catch(() => {
+          if (isMountedRef.current) {
+            setSameModelAlternatives((prev) => ({ ...prev, [target.id]: null }))
+          }
+        })
+    }
+  }, [assetCache])
+
+  const reassignmentAlerts = useMemo(
+    () =>
+      selectReassignmentAlerts(
+        reassignmentCandidates.active,
+        reassignmentCandidates.forceCancelled,
+        nowInBucharest(),
+        dismissedKeys,
+      ),
+    [reassignmentCandidates, dismissedKeys],
+  )
+
+  function dismissReassignmentAlert(reservation: Reservation) {
+    const key = reassignmentAlertKey(reservation)
+    saveDismissedAlertKey(user?.id, key)
+    setDismissedState((prev) => {
+      const base = prev.userId === user?.id ? prev.keys : loadDismissedAlertKeys(user?.id)
+      const next = new Set(base)
+      next.add(key)
+      return { userId: user?.id, keys: next }
+    })
+  }
 
   function flushSessionAnsweredFeedback() {
     if (sessionAnsweredFeedbackIdsRef.current.size === 0) return
@@ -328,6 +438,9 @@ export function useMyReservationsState() {
     listState,
     summary,
     assetCache,
+    sameModelAlternatives,
+    reassignmentAlerts,
+    dismissReassignmentAlert,
     answeredFeedbackIds,
     markFeedbackAnswered,
     activeModal,

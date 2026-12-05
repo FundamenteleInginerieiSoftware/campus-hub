@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * "Reserve all": picks one free unit per needed item and books the whole kit through Calin's
@@ -31,11 +30,13 @@ public class ProjectReservationService {
     private final ReservationApi reservationApi;
     private final CurrentUser currentUser;
 
-    // One transaction: bookBundle joins it, so if any unit fails inside it, nothing is saved.
-    // The free-unit check below is only advisory. bookBundle locks every asset row (ascending id)
-    // and checks overlaps, holds, booking rules and the student quota again, so a unit taken by
-    // someone else in between ends in its RESERVATION_CONFLICT (or SLOT_HELD), not a double booking.
-    @Transactional
+    // No @Transactional here on purpose.
+    // Bug fixed: @Transactional on reserve() kept pickUnits() and bookBundle() in the same Hibernate
+    // session, so findAvailableByModel loaded Asset rows into the L1 cache and bookBundle's
+    // lockForBooking + isBookable read the cached AVAILABLE status even after a concurrent retire or
+    // HIGH incident. Fix: pickUnits() runs its read-only advisory queries outside any outer transaction,
+    // and Calin's bookBundle() opens its own @Transactional with a fresh session, locking every asset
+    // row (ascending id) and committing all-or-nothing.
     public ReserveProjectResponse reserve(String slug, LocalDateTime start, LocalDateTime end) {
         Project project = ProjectService.findProject(projectLibrary, slug);
         ProjectService.requireEndAfterStart(start, end);

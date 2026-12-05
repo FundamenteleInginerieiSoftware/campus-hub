@@ -8,6 +8,8 @@ import '@fontsource/google-sans/700.css'
 import '@fontsource/google-sans-code/400.css'
 import '@fontsource/google-sans-code/500.css'
 import '@mantine/core/styles.css'
+// After Mantine's styles, so the app's colour rules (dark-mode badges) win over Mantine's defaults.
+import './theme.css'
 import { MantineProvider } from '@mantine/core'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'

@@ -52,6 +52,7 @@ const HoldCountdown = memo(function HoldCountdown({
 
   const isLow = remaining <= 15
 
+  // F9: plain wording instead of lock jargon.
   return (
     <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-campus-light)">
       <Group justify="space-between" mb={4}>
@@ -59,7 +60,7 @@ const HoldCountdown = memo(function HoldCountdown({
           <IconLock size={16} color="var(--mantine-color-campus-filled)" aria-hidden="true" />
           {/* Visible timer stays silent so screen readers don't speak every second; VisuallyHidden below announces 15s & expiry. */}
           <Text size="xs" fw={700} c="campus" role="timer" aria-live="off">
-            Slot locked for you: {remaining}s
+            Slot held for you: {remaining}s
           </Text>
         </Group>
         <Badge size="xs" color={isLow ? 'red' : 'campus'}>
@@ -97,7 +98,7 @@ const HoldCountdown = memo(function HoldCountdown({
           onClick={onRelease}
           disabled={bookingLoading || holdLoading || waitlistLoading}
         >
-          Release hold
+          Release
         </Button>
       </Group>
     </Paper>
