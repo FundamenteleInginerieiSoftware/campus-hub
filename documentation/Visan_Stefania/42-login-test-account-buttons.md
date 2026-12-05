@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead, login)
 **Date:** 2026-12-06
 **Files:** `frontend/src/pages/LoginPage.tsx`, `docs/status-notes/Visan_Stefania/fix-frontend-login-polish.md`, this folder's README
-**PR:** #PR (Refs #467; 5 Dec Impeccable critique, finding F38)
+**PR:** #521 (Refs #467; 5 Dec Impeccable critique, finding F38)
 
 ---
 
