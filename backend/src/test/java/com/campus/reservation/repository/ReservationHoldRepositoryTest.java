@@ -100,7 +100,12 @@ class ReservationHoldRepositoryTest {
                 reservationHoldRepository.findById(hold2.getId()).orElseThrow();
 
         assertThat(reloaded1.getStatus()).isEqualTo(HoldStatus.EXPIRED);
+        assertThat(reloaded1.getVersion())
+                .as(
+                        "optimistic lock bump: native expireOldHolds must increment version column; see ReservationHoldRepository.expireOldHolds")
+                .isEqualTo(1L);
         assertThat(reloaded2.getStatus()).isEqualTo(HoldStatus.ACTIVE);
+        assertThat(reloaded2.getVersion()).isZero();
     }
 
     @Test

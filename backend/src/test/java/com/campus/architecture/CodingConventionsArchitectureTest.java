@@ -9,6 +9,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION;
 
+import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaField;
@@ -28,6 +29,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.Transient;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -89,8 +91,7 @@ class CodingConventionsArchitectureTest {
             .that()
             .areDeclaredInClassesThat()
             .areAnnotatedWith(RestController.class)
-            .and()
-            .arePublic()
+            .and(arePublicOrRequestHandler())
             .should(new ArchCondition<JavaMethod>("not expose JPA @Entity classes in return types or parameters") {
                 @Override
                 public void check(JavaMethod method, ConditionEvents events) {
@@ -201,26 +202,34 @@ class CodingConventionsArchitectureTest {
             .beAnnotatedWith(jakarta.transaction.Transactional.class)
             .because("@Transactional belongs on service methods only, never on repositories (AGENTS.md §5)");
 
-    // Rule 6: Enums in entities must use EnumType.STRING, never ORDINAL (AGENTS.md §5).
+    // Rule 6: Enums in entities must explicitly use @Enumerated(EnumType.STRING), never ORDINAL or implicit default
+    // (AGENTS.md §5).
     @ArchTest
     static final ArchRule entities_must_not_use_ordinal_enum_mapping = fields().that()
             .areDeclaredInClassesThat()
             .areAnnotatedWith(Entity.class)
-            .and()
-            .areAnnotatedWith(Enumerated.class)
-            .should(new ArchCondition<JavaField>("use EnumType.STRING instead of ORDINAL") {
+            .and(isPersistedEnumField())
+            .should(new ArchCondition<JavaField>("explicitly use @Enumerated(EnumType.STRING)") {
                 @Override
                 public void check(JavaField field, ConditionEvents events) {
-                    Enumerated enumerated = field.getAnnotationOfType(Enumerated.class);
-                    if (enumerated.value() == EnumType.ORDINAL) {
+                    if (!field.isAnnotatedWith(Enumerated.class)) {
                         String message = String.format(
-                                "Entity field %s uses EnumType.ORDINAL; must use EnumType.STRING", field.getFullName());
+                                "Entity enum field %s omits @Enumerated (JPA defaults to EnumType.ORDINAL); must use @Enumerated(EnumType.STRING)",
+                                field.getFullName());
+                        events.add(SimpleConditionEvent.violated(field, message));
+                        return;
+                    }
+                    Enumerated enumerated = field.getAnnotationOfType(Enumerated.class);
+                    if (enumerated.value() != EnumType.STRING) {
+                        String message = String.format(
+                                "Entity field %s uses EnumType.%s; must use EnumType.STRING",
+                                field.getFullName(), enumerated.value());
                         events.add(SimpleConditionEvent.violated(field, message));
                     }
                 }
             })
             .because(
-                    "Database enums must be VARCHAR(32) with EnumType.STRING to prevent silent data corruption if enum constants are reordered (AGENTS.md §5)");
+                    "Database enums must be VARCHAR(32) with @Enumerated(EnumType.STRING) to prevent silent data corruption if enum constants are reordered (AGENTS.md §5)");
 
     // Rule 7: Forbidden Spring Boot 2/3 legacy imports (AGENTS.md §3 table).
     @ArchTest
@@ -264,8 +273,7 @@ class CodingConventionsArchitectureTest {
             .that()
             .areDeclaredInClassesThat()
             .areAnnotatedWith(RestController.class)
-            .and()
-            .arePublic()
+            .and(arePublicOrRequestHandler())
             .should(new ArchCondition<JavaMethod>("not return org.springframework.data.domain.Page") {
                 @Override
                 public void check(JavaMethod method, ConditionEvents events) {
@@ -356,8 +364,7 @@ class CodingConventionsArchitectureTest {
             .that()
             .areDeclaredInClassesThat()
             .areAnnotatedWith(RestController.class)
-            .and()
-            .arePublic()
+            .and(arePublicOrRequestHandler())
             .should(new ArchCondition<JavaMethod>("map admin paths under /api/v1/admin/**") {
                 @Override
                 public void check(JavaMethod method, ConditionEvents events) {
@@ -534,6 +541,37 @@ class CodingConventionsArchitectureTest {
             })
             .because(
                     "Interfaces in ..api.. packages must not declare default methods because self-invocation skips Spring @Transactional/@Async proxies (#327, #333)");
+
+    private static DescribedPredicate<JavaMethod> arePublicOrRequestHandler() {
+        return new DescribedPredicate<>("are public or Spring MVC @*Mapping handler methods") {
+            @Override
+            public boolean test(JavaMethod method) {
+                if (method.getModifiers().contains(JavaModifier.PUBLIC)) {
+                    return true;
+                }
+                for (JavaAnnotation<?> annotation : method.getAnnotations()) {
+                    String packageName = annotation.getRawType().getPackageName();
+                    String simpleName = annotation.getRawType().getSimpleName();
+                    if ("org.springframework.web.bind.annotation".equals(packageName)
+                            && simpleName.endsWith("Mapping")) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        };
+    }
+
+    private static DescribedPredicate<JavaField> isPersistedEnumField() {
+        return new DescribedPredicate<>("are persisted enum fields") {
+            @Override
+            public boolean test(JavaField field) {
+                return field.getRawType().isEnum()
+                        && !field.getModifiers().contains(JavaModifier.STATIC)
+                        && !field.isAnnotatedWith(Transient.class);
+            }
+        };
+    }
 
     static String extractModuleName(String packageName) {
         if (packageName.startsWith("com.campus.")) {

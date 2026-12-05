@@ -76,15 +76,16 @@ public class MaintenanceImpactSimulator {
                 .sorted(Comparator.comparing(ReservationSummary::start).thenComparing(ReservationSummary::id))
                 .toList();
 
-        // Keep an in-memory map of virtually assigned substitute slots so overlapping bookings
-        // during the same dry run never get assigned to the same substitute unit.
+        // Lazily cache each strategy's ordered candidate pool once per simulation and track virtual allocations
+        // in memory so overlapping bookings never share a substitute or re-query catalog per booking.
+        Map<SubstituteStrategy, List<AssetSummary>> poolsByStrategy = new HashMap<>();
         Map<Long, List<TimeSlot>> virtualAllocations = new HashMap<>();
         List<SimulatedBookingImpact> items = new ArrayList<>();
         int reassignedCount = 0;
         int forceCancelledCount = 0;
 
         for (ReservationSummary booking : affected) {
-            SimulatedBookingImpact impact = simulateSingleBooking(booking, target, virtualAllocations);
+            SimulatedBookingImpact impact = simulateSingleBooking(booking, target, poolsByStrategy, virtualAllocations);
             items.add(impact);
             if (impact.outcome() == ReassignmentOutcome.REASSIGNED) {
                 reassignedCount++;
@@ -107,13 +108,20 @@ public class MaintenanceImpactSimulator {
     }
 
     private SimulatedBookingImpact simulateSingleBooking(
-            ReservationSummary booking, AssetSummary target, Map<Long, List<TimeSlot>> virtualAllocations) {
+            ReservationSummary booking,
+            AssetSummary target,
+            Map<SubstituteStrategy, List<AssetSummary>> poolsByStrategy,
+            Map<Long, List<TimeSlot>> virtualAllocations) {
         for (SubstituteStrategy strategy : strategies) {
-            for (AssetSummary candidate : strategy.findCandidates(booking, target)) {
+            List<AssetSummary> candidates = poolsByStrategy.computeIfAbsent(strategy, s -> s.orderedPool(target));
+            for (AssetSummary candidate : candidates) {
                 List<TimeSlot> taken = virtualAllocations.getOrDefault(candidate.id(), List.of());
                 boolean alreadyAssigned =
                         taken.stream().anyMatch(slot -> slot.overlaps(booking.start(), booking.end()));
                 if (alreadyAssigned) {
+                    continue;
+                }
+                if (!strategy.isCandidateFree(booking, candidate)) {
                     continue;
                 }
                 virtualAllocations

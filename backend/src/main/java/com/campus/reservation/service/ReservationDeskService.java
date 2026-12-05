@@ -12,6 +12,7 @@ import com.campus.reservation.api.ReservationSummary;
 import com.campus.reservation.domain.Reservation;
 import com.campus.reservation.repository.ReservationRepository;
 import com.campus.reservation.web.ReservationResponse;
+import com.campus.user.api.UserApi;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -33,6 +34,7 @@ public class ReservationDeskService {
     private final CurrentUser currentUser;
     private final AuditService auditService;
     private final TransferService transferService;
+    private final UserApi userApi;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
@@ -55,6 +57,9 @@ public class ReservationDeskService {
                     "INVALID_RESERVATION_STATUS_TRANSITION",
                     "Cannot check out reservation in status " + reservation.getStatus() + "; expected CONFIRMED");
         }
+
+        // Verify booking owner is still active under the row lock so a disabled account cannot receive equipment.
+        ReservationServiceSupport.requireActiveUserAfterLock(userApi, reservation.getUserId());
 
         LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
         LocalDateTime windowStart =

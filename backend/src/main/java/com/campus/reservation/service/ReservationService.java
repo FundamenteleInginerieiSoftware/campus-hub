@@ -92,7 +92,8 @@ public class ReservationService implements ReservationApi {
                 req.endTime(),
                 now,
                 null,
-                userId);
+                userId,
+                activeRole == Role.ADMIN);
 
         // Active limit check for students (admins bypass the >= MAX_ACTIVE_RESERVATIONS cap only).
         if (activeRole != Role.ADMIN) {
@@ -176,10 +177,10 @@ public class ReservationService implements ReservationApi {
             catalogApi.lockForBooking(assetId);
         }
 
-        // 3. Bookable check on all assets
+        // 3. Bookable check on all assets (hide RETIRED from students with 404 ASSET_NOT_FOUND)
         for (Long assetId : sortedAssetIds) {
-            ReservationSlotValidator.ensureBookable(
-                    catalogApi, assetId, "Asset " + assetId + " is not available for booking");
+            ReservationSlotValidator.ensureBookableForNewSlot(
+                    catalogApi, assetId, role == Role.ADMIN, "Asset " + assetId + " is not available for booking");
         }
 
         // 4. User quota check for students (entire multi-asset bundle counts as 1 lab session slot).
@@ -417,6 +418,16 @@ public class ReservationService implements ReservationApi {
                 null,
                 reservation.getUserId(),
                 "This time slot is temporarily held by another student");
+
+        // Confirm any overlapping active hold held by this user on the extension window so they are not blocked
+        // by ACTIVE_HOLD_LIMIT_REACHED for the remaining hold TTL.
+        ReservationServiceSupport.confirmOwnedHoldsForSlots(
+                reservationHoldRepository,
+                reservation.getUserId(),
+                List.of(reservation.getAssetId()),
+                reservation.getEndTime(),
+                newEndTime,
+                now);
 
         reservation.extendEndTime(newEndTime);
         Reservation saved = reservationRepository.save(reservation);

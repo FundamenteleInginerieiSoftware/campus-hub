@@ -74,7 +74,9 @@ public class AdminReservationController {
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Equipment checked out successfully"),
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
-        @ApiResponse(responseCode = "403", description = "Forbidden (requires ADMIN role)"),
+        @ApiResponse(
+                responseCode = "403",
+                description = "Forbidden (requires ADMIN role) or booking owner disabled (USER_DISABLED)"),
         @ApiResponse(responseCode = "404", description = "Reservation not found"),
         @ApiResponse(
                 responseCode = "409",

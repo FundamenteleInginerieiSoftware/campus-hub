@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -103,8 +104,8 @@ class MaintenanceImpactSimulatorTest {
         when(catalogApi.findAvailableByModel("DS1054Z", 1L)).thenReturn(List.of(sameModelSub));
         when(catalogApi.findAvailableByCategory(10L, 1L)).thenReturn(List.of(sameModelSub));
         when(reservationApi.isAssetFree(2L, first.start(), first.end(), 11L)).thenReturn(true);
-        when(reservationApi.isAssetFree(2L, overlapping.start(), overlapping.end(), 12L))
-                .thenReturn(true);
+        // Second booking skips SQL isAssetFree because virtualAllocations already holds #2 for [windowStart, +2h],
+        // and SameCategoryStrategy excludes same-model #2 because SameModelStrategy already tried it.
 
         MaintenanceImpactResponse response =
                 simulator.simulate(new SimulateMaintenanceRequest(1L, windowStart, windowEnd));
@@ -200,10 +201,10 @@ class MaintenanceImpactSimulatorTest {
         when(catalogApi.getAsset(1L)).thenReturn(target);
         when(reservationApi.findUpcomingActiveByAsset(1L, now)).thenReturn(List.of(b1, b2, b3));
         when(catalogApi.findAvailableByModel("DS1054Z", 1L)).thenReturn(List.of(sameModelSub));
-        when(catalogApi.findAvailableByCategory(10L, 1L)).thenReturn(List.of(sameModelSub));
         when(reservationApi.isAssetFree(2L, b1.start(), b1.end(), 11L)).thenReturn(true);
         when(reservationApi.isAssetFree(2L, b2.start(), b2.end(), 12L)).thenReturn(true);
-        when(reservationApi.isAssetFree(2L, b3.start(), b3.end(), 13L)).thenReturn(false);
+        // b3 skips SQL isAssetFree because virtualAllocations already holds #2 for [windowStart+2h, +3h].
+        when(catalogApi.findAvailableByCategory(10L, 1L)).thenReturn(List.of(sameModelSub));
 
         MaintenanceImpactResponse response =
                 simulator.simulate(new SimulateMaintenanceRequest(1L, windowStart, windowEnd));
@@ -255,5 +256,32 @@ class MaintenanceImpactSimulatorTest {
                 .isInstanceOf(BusinessRuleException.class)
                 .extracting(ex -> ((BusinessRuleException) ex).getCode())
                 .isEqualTo("INVALID_TIME_RANGE");
+    }
+
+    @Test
+    @DisplayName("simulate caches strategy candidate pools once per simulate() call and short-circuits on first match")
+    void simulate_cachesStrategyPoolsAndShortCircuitsOnFirstFreeSubstitute() {
+        AssetSummary sub1 = new AssetSummary(2L, "Scope 2", "DS1054Z", 10L, 100L, AssetStatus.AVAILABLE);
+        AssetSummary sub2 = new AssetSummary(3L, "Scope 3", "DS1054Z", 10L, 100L, AssetStatus.AVAILABLE);
+        ReservationSummary b1 = new ReservationSummary(
+                11L, 501L, 1L, windowStart, windowStart.plusHours(1), ReservationStatus.CONFIRMED);
+        ReservationSummary b2 = new ReservationSummary(
+                12L, 502L, 1L, windowStart.plusHours(2), windowStart.plusHours(3), ReservationStatus.CONFIRMED);
+
+        when(catalogApi.getAsset(1L)).thenReturn(target);
+        when(reservationApi.findUpcomingActiveByAsset(1L, now)).thenReturn(List.of(b1, b2));
+        when(catalogApi.findAvailableByModel("DS1054Z", 1L)).thenReturn(List.of(sub1, sub2));
+        when(reservationApi.isAssetFree(2L, b1.start(), b1.end(), 11L)).thenReturn(true);
+        when(reservationApi.isAssetFree(2L, b2.start(), b2.end(), 12L)).thenReturn(true);
+
+        MaintenanceImpactResponse response =
+                simulator.simulate(new SimulateMaintenanceRequest(1L, windowStart, windowEnd));
+
+        assertThat(response.reassignedCount())
+                .as("both non-overlapping bookings must be reassigned; see MaintenanceImpactSimulator.simulate")
+                .isEqualTo(2);
+        verify(catalogApi, org.mockito.Mockito.times(1)).findAvailableByModel("DS1054Z", 1L);
+        verify(catalogApi, never()).findAvailableByCategory(anyLong(), anyLong());
+        verify(reservationApi, never()).isAssetFree(eq(3L), any(), any(), anyLong());
     }
 }
