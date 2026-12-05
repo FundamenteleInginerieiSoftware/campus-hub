@@ -224,7 +224,21 @@ export default function IncidentQueuePage() {
         </Badge>
       ),
     },
-    { header: 'Status', render: (i) => <Badge color={statusColor(i.status)}>{statusLabel(i.status)}</Badge> },
+    // 5 Dec critique, F17: on the Open / In repair / … tabs every row has the tab's status, and the narrow column
+    // cut the badge to "OP…" (at 1280 px too). The column shows only on "All", where it tells rows apart, and its
+    // badge keeps its full width there.
+    ...(filter === 'ALL'
+      ? [
+          {
+            header: 'Status',
+            render: (i: Incident) => (
+              <Badge color={statusColor(i.status)} style={{ minWidth: 'max-content' }}>
+                {statusLabel(i.status)}
+              </Badge>
+            ),
+          },
+        ]
+      : []),
     {
       header: 'Reported',
       render: (i) => {

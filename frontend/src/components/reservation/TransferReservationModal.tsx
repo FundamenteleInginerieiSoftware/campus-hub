@@ -53,9 +53,9 @@ export default function TransferReservationModal({ reservation, assetName, onClo
         </div>
 
         <NumberInput
-          label="Recipient Student User ID"
+          label="Classmate's account number"
           placeholder="e.g. 2"
-          description="Classmates can find their Student ID in the banner at the top of their My Reservations page."
+          description="Ask your classmate for the # number shown in their My reservations page."
           min={1}
           allowDecimal={false}
           value={recipientUserId}
