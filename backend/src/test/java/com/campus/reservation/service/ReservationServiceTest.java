@@ -5132,5 +5132,20 @@ class ReservationServiceTest {
 
             verify(reservationRepository, never()).findCheckedOutOverlapping(any(), any());
         }
+
+        @Test
+        @DisplayName("findOwnerIdsByReservationIds: returns empty map without querying when null or empty")
+        void findOwnerIdsByReservationIds_returnsEmptyMapWithoutQueryWhenNullOrEmpty() {
+            assertThat(reservationService.findOwnerIdsByReservationIds(null))
+                    .as(
+                            "null collection must return empty map without querying repository; see ReservationQueryService.findOwnerIdsByReservationIds")
+                    .isEmpty();
+            assertThat(reservationService.findOwnerIdsByReservationIds(List.of()))
+                    .as(
+                            "empty collection must return empty map without querying repository; see ReservationQueryService.findOwnerIdsByReservationIds")
+                    .isEmpty();
+
+            verify(reservationRepository, never()).findOwnerIdsByReservationIds(any());
+        }
     }
 }
