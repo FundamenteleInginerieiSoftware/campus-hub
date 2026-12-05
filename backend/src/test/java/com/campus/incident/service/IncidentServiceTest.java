@@ -61,10 +61,10 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -498,33 +498,49 @@ class IncidentServiceTest {
     class Lists {
 
         @Test
-        void adminList_filtersByStatus_newestFirst() {
+        void adminList_openTab_isMostUrgentFirst_soTheSortComesFromTheSpecification() {
             ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-            when(incidentReportRepository.findByStatus(any(), pageable.capture()))
+            when(incidentReportRepository.findAll(anySpecification(), pageable.capture()))
                     .thenAnswer(invocation ->
                             new PageImpl<>(List.of(incident(5L, IncidentStatus.OPEN)), invocation.getArgument(1), 1));
 
-            PageResponse<IncidentResponse> results = incidentService.getAllIncidents(IncidentStatus.OPEN, 0, 20);
+            PageResponse<IncidentResponse> results = incidentService.getAllIncidents(IncidentStatus.OPEN, null, 0, 20);
 
             assertThat(results.content()).extracting(IncidentResponse::id).containsExactly(5L);
-            assertThat(results.totalElements()).isEqualTo(1);
             assertThat(pageable.getValue().getPageSize()).isEqualTo(20);
-            // createdAt has whole seconds only, so the id breaks ties (#108 review).
-            assertThat(pageable.getValue().getSort())
-                    .containsExactly(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
-            verify(incidentReportRepository, never()).findAll(any(Pageable.class));
+            // A Spring Data sort would be added after the CASE severity order of
+            // IncidentSpecifications.mostUrgentFirst and override it (F16), so the page request has none.
+            assertThat(pageable.getValue().getSort().isUnsorted())
+                    .as("OPEN queue: order comes from IncidentSpecifications.mostUrgentFirst; see "
+                            + "IncidentService.getAllIncidents")
+                    .isTrue();
         }
 
-        @Test
-        void adminList_withoutStatus_returnsEverything() {
-            Page<IncidentReport> page =
-                    new PageImpl<>(List.of(incident(6L, IncidentStatus.RESOLVED), incident(5L, IncidentStatus.OPEN)));
-            when(incidentReportRepository.findAll(any(Pageable.class))).thenReturn(page);
+        @ParameterizedTest(name = "status={0}")
+        @CsvSource(
+                value = {"RESOLVED", "REJECTED", "null"},
+                nullValues = "null")
+        void adminList_historyTabs_stayNewestFirst(IncidentStatus status) {
+            ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+            when(incidentReportRepository.findAll(anySpecification(), pageable.capture()))
+                    .thenAnswer(invocation -> new PageImpl<>(List.of(), invocation.getArgument(1), 0));
 
-            PageResponse<IncidentResponse> results = incidentService.getAllIncidents(null, 0, 20);
+            incidentService.getAllIncidents(status, 7L, 0, 20);
 
-            assertThat(results.content()).extracting(IncidentResponse::id).containsExactly(6L, 5L);
-            verify(incidentReportRepository, never()).findByStatus(any(), any());
+            // createdAt has whole seconds only, so the id breaks ties (#108 review).
+            assertThat(pageable.getValue().getSort())
+                    .as("history tabs and All stay newest first; see IncidentService.getAllIncidents")
+                    .containsExactly(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+        }
+
+        @ParameterizedTest(name = "reporterId={0}")
+        @CsvSource({"0", "-3"})
+        void adminList_reporterIdBelowOne_isA400(long reporterId) {
+            assertThatThrownBy(() -> incidentService.getAllIncidents(null, reporterId, 0, 20))
+                    .as("reporterId < 1 is INVALID_PARAMETER; see IncidentService.getAllIncidents")
+                    .isInstanceOf(InvalidParameterException.class)
+                    .hasMessage("Reporter id must be positive");
+            verifyNoInteractions(incidentReportRepository);
         }
 
         @Test
@@ -557,7 +573,7 @@ class IncidentServiceTest {
                     .hasMessage(message)
                     .extracting("code")
                     .isEqualTo("INVALID_PARAMETER");
-            assertThatThrownBy(() -> incidentService.getAllIncidents(null, page, size))
+            assertThatThrownBy(() -> incidentService.getAllIncidents(null, null, page, size))
                     .isInstanceOf(InvalidParameterException.class);
             verifyNoInteractions(incidentReportRepository);
         }
@@ -1323,5 +1339,10 @@ class IncidentServiceTest {
                     .isEqualTo("INCIDENT_NOT_FOUND");
             verifyNoInteractions(storageService);
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Specification<IncidentReport> anySpecification() {
+        return any(Specification.class);
     }
 }
