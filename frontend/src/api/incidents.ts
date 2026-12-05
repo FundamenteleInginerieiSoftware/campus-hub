@@ -1,3 +1,4 @@
+import { formatDateTime } from '../format/dates.ts'
 import { ApiError, apiFetch, apiFetchBlob } from './client.ts'
 import { shrinkPhoto } from './photoResize.ts'
 import type { AssetSummary } from './reservations.ts'
@@ -103,7 +104,6 @@ export function fetchIncidentPhoto(incidentId: number) {
 
 // ---- admin (Incident queue) ----------------------------------------------------------------
 
-/** Every incident, newest first; status is optional (GET /api/v1/admin/incidents). */
 /**
  * Admin queue (GET /api/v1/admin/incidents). OPEN and IN_REPAIR come most urgent first (CRITICAL to LOW, then the
  * oldest), the other tabs newest first. reporterId: only that user's reports (link from the Users page).
@@ -153,17 +153,11 @@ export function searchAssets(search: string) {
   return apiFetch<PageResponse<AssetSummary>>(`/api/v1/assets?${params.toString()}`)
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-// "2026-11-03T14:05:00" -> "3 Nov 2026, 14:05". Read as text, so the browser's time zone cannot shift it.
-export function formatCampusDateTime(value: string | null): string {
-  if (!value) {
-    return ''
-  }
-  const [date, time = ''] = value.split('T')
-  const [year, month, day] = date.split('-')
-  return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}, ${time.slice(0, 5)}`
-}
+/**
+ * Kept so existing imports keep working (Calin's maintenance simulator uses it); new code imports formatDateTime
+ * from format/dates.ts, the app's one date format (F6).
+ */
+export const formatCampusDateTime = (value: string | null) => formatDateTime(value)
 
 export function statusColor(status: IncidentStatus): string {
   switch (status) {

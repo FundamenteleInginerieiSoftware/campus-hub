@@ -5,7 +5,6 @@ import { Link, useSearchParams } from 'react-router'
 import { fetchAdminUser, type AdminUser } from '../api/adminUsers.ts'
 import {
   fetchAdminIncidents,
-  formatCampusDateTime,
   severityColor,
   SEVERITIES,
   startRepair,
@@ -23,6 +22,7 @@ import ErrorAlert from '../components/ErrorAlert.tsx'
 import IncidentPhotoModal from '../components/IncidentPhotoModal.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import PagedTable, { type Column } from '../components/PagedTable.tsx'
+import { formatDateTime } from '../format/dates.ts'
 
 const PAGE_SIZE = 10
 
@@ -245,7 +245,7 @@ export default function IncidentQueuePage() {
         const user = users[i.reportedById]
         return (
           <div>
-            <Text size="sm">{formatCampusDateTime(i.createdAt)}</Text>
+            <Text size="sm">{formatDateTime(i.createdAt)}</Text>
             {user ? (
               <Tooltip label={user.email}>
                 <Text size="xs" c="dimmed">
@@ -290,7 +290,7 @@ export default function IncidentQueuePage() {
         if (i.status === 'RESOLVED' || i.status === 'REJECTED') {
           return (
             <div>
-              <Text size="sm">{formatCampusDateTime(i.resolvedAt)}</Text>
+              <Text size="sm">{formatDateTime(i.resolvedAt)}</Text>
               {i.resolutionNotes && (
                 <Text size="xs" c="dimmed" lineClamp={2} maw="30ch">
                   {i.resolutionNotes}
