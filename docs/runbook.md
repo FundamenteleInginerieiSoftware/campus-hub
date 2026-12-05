@@ -1,6 +1,6 @@
 # Operational Runbook — Campus Equipment & Incident Hub
 
-**Owner:** Matei Necula (Member 1: cloud, security, auth) · **Verified against:** `main` (`545e334`, 28 Nov 2026)  
+**Owner:** Matei Necula (Member 1: cloud, security, auth) · **Verified against:** `main` (`64368b95`, 5 Dec 2026)  
 **See also:** [`docs/report/aws-and-cicd.md`](report/aws-and-cicd.md), [`docs/report/security.md`](report/security.md), [`docs/testing/defense-playbook.md`](testing/defense-playbook.md)
 
 Every command below uses region **`eu-central-1`** (ADR-005) and matches the live Terraform resources in [`infra/`](../infra/). Run AWS CLI commands from the repository root with `terraform-admin` credentials configured in `~/.aws/credentials`.
@@ -16,8 +16,8 @@ Every command below uses region **`eu-central-1`** (ADR-005) and matches the liv
 | RDS Instance ID | `campus-hub` (PostgreSQL 18, `db.t4g.micro`, DB/user `campus`) | `infra/rds.tf` |
 | ECR Repository | `campus-hub` (immutable commit-SHA tags, keep last 10) | `infra/storage.tf` |
 | CloudWatch Log Group | `/campus-hub/app` (7-day retention) | `infra/storage.tf` |
-| SSM Parameter Prefix | `/campus/` (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `AWS_REGION`, `PHOTO_BUCKET`, `MAIL_FROM`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ORIGIN_VERIFY_SECRET`: the secret our CloudFront sends to EC2 as `X-Origin-Verify`, so the login rate limit trusts `X-Forwarded-For` only from our distribution, doc 80) | `infra/ssm.tf` |
-| SNS Alert Topic | `campus-hub-alerts` (RDS 7-day auto-start alert `RDS-EVENT-0154`) | `infra/alerts.tf` |
+| SSM Parameter Prefix | `/campus/` (11 vars: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `AWS_REGION`, `PHOTO_BUCKET`, `MAIL_FROM`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ORIGIN_VERIFY_SECRET` for CloudFront `X-Origin-Verify` doc 80, and `APP_PUBLIC_URL` for forgot-password reset links `#438`) | `infra/ssm.tf` |
+| SNS Alert Topic & Alarms | `campus-hub-alerts` (RDS 7-day auto-start `RDS-EVENT-0154` + 5 CloudWatch alarms: EC2 status/CPU, RDS storage/CPU, app `ERROR` log metric filter; applied & verified 30 Nov, doc 86) | `infra/alerts.tf` |
 | GitHub Actions Deploy | `.github/workflows/deploy.yml` (OIDC role `campus-hub-github-deploy`) | `infra/github-deploy.tf` |
 
 Helper shell variables (run once per terminal session):
@@ -32,7 +32,7 @@ export APP_URL="$(terraform -chdir=infra output -raw app_url)"
 
 ## 2. Pause AWS (Save Credits Between Demos)
 
-**Order matters:** stop the EC2 application server *before* stopping RDS so Spring Boot does not log connection errors while shutting down. Paused cost drops from **~$1.20/day** to **~$0.25/day** (Elastic IP + EBS + RDS storage).
+**Order matters:** stop the EC2 application server *before* stopping RDS so Spring Boot does not log connection errors while shutting down. Paused cost drops from **~$1.20/day** to **~$0.60/day** observed on AWS Billing *(initial estimate ~$0.25/day; Elastic IP + 20 GB EBS + 20 GB RDS storage, doc 86)*.
 
 ```bash
 # 1. Stop EC2 first
@@ -238,7 +238,7 @@ aws ssm send-command --region eu-central-1 \
   --parameters '{"commands":["/usr/local/bin/campus-deploy"]}'
 ```
 
-> **Note on `ADMIN_PASSWORD`:** `AdminBootstrap` only creates the first admin when `admin_email` does not yet exist (`#88`); it never overwrites an existing user's password hash. Rotating `/campus/ADMIN_PASSWORD` in SSM updates the bootstrap parameter for fresh databases only. To change an already-created admin's password, log in as that admin and call `PUT /api/v1/users/me/password` (Swagger, #379; the screen comes with #380).
+> **Note on `ADMIN_PASSWORD`:** `AdminBootstrap` only creates the first admin when `admin_email` does not yet exist (`#88`); it never overwrites an existing user's password hash. Rotating `/campus/ADMIN_PASSWORD` in SSM updates the bootstrap parameter for fresh databases only. To change an already-created admin's password, log in as that admin and call `PUT /api/v1/users/me/password` (Swagger, `#379`, or the `/account` page shipped in `#413`/`#441`).
 
 ---
 

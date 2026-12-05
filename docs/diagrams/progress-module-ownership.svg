@@ -52,25 +52,25 @@
 
       <!-- Section 1: Backend -->
       <rect x="44" y="152" width="3" height="44" rx="1.5" fill="#3b82f6"/>
-      <text x="54" y="162" font-size="11.5" font-weight="700" fill="#1e3a8a">Backend (9 endpoints):</text>
-      <text x="54" y="179" font-size="11.5" fill="#1e293b">config/ (SecurityConfig), user/ (JWT auth, pickup pass),</text>
+      <text x="54" y="162" font-size="11.5" font-weight="700" fill="#1e3a8a">Backend (15 endpoints):</text>
+      <text x="54" y="179" font-size="11.5" fill="#1e293b">config/ (SecurityConfig, rate limit), user/ (JWT, reset, pass),</text>
       <text x="54" y="195" font-size="11.5" fill="#1e293b">project/ (bilingual kits), S3 &amp; SES prod adapters</text>
 
       <line x1="44" y1="206" x2="540" y2="206" stroke="#2563eb" stroke-opacity="0.18" stroke-width="1"/>
 
       <!-- Section 2: Frontend -->
       <rect x="44" y="215" width="3" height="44" rx="1.5" fill="#3b82f6"/>
-      <text x="54" y="225" font-size="11.5" font-weight="700" fill="#1e3a8a">Frontend (4 pages):</text>
+      <text x="54" y="225" font-size="11.5" font-weight="700" fill="#1e3a8a">Frontend (6 pages):</text>
       <text x="54" y="242" font-size="11.5" fill="#1e293b">Projects, Project Details, Pickup Pass (QR),</text>
-      <text x="54" y="258" font-size="11.5" fill="#1e293b">Admin Reservations Desk</text>
+      <text x="54" y="258" font-size="11.5" fill="#1e293b">Reservations Desk, Forgot &amp; Reset Password</text>
 
       <line x1="44" y1="269" x2="540" y2="269" stroke="#2563eb" stroke-opacity="0.18" stroke-width="1"/>
 
       <!-- Section 3: Platform & Quality -->
       <rect x="44" y="278" width="3" height="44" rx="1.5" fill="#3b82f6"/>
       <text x="54" y="288" font-size="11.5" font-weight="700" fill="#1e3a8a">Platform &amp; Quality:</text>
-      <text x="54" y="305" font-size="11.5" fill="#1e293b">Gradle/build, Docker, Terraform AWS, deploy.yml (OIDC),</text>
-      <text x="54" y="321" font-size="11.5" fill="#1e293b">DemoFlowIT, SecurityPassIT, PIT mutation setup</text>
+      <text x="54" y="305" font-size="11.5" fill="#1e293b">Gradle/70% gate, Docker, Terraform AWS, deploy.yml (OIDC),</text>
+      <text x="54" y="321" font-size="11.5" fill="#1e293b">DemoFlowIT, SecurityPassIT, PIT setup, docs-check</text>
     </g>
 
     <!-- ========== TOP-RIGHT: LIVIU NEDELCU (Teal) x=644..1172, y=92..340 ========== -->
@@ -89,17 +89,17 @@
 
       <!-- Section 1: Backend -->
       <rect x="660" y="152" width="3" height="44" rx="1.5" fill="#14b8a6"/>
-      <text x="670" y="162" font-size="11.5" font-weight="700" fill="#134e4a">Backend (15 endpoints):</text>
+      <text x="670" y="162" font-size="11.5" font-weight="700" fill="#134e4a">Backend (20 endpoints):</text>
       <text x="670" y="179" font-size="11.5" fill="#1e293b">catalog/ (CRUD, retire, search, row lock), common/</text>
-      <text x="670" y="195" font-size="11.5" fill="#1e293b">(error, paging, audit), storage/ (local), notification/ (SSE)</text>
+      <text x="670" y="195" font-size="11.5" fill="#1e293b">(error, paging, audit), storage/, notification/ (SSE, bell, contact)</text>
 
       <line x1="660" y1="206" x2="1156" y2="206" stroke="#0d9488" stroke-opacity="0.18" stroke-width="1"/>
 
       <!-- Section 2: Frontend -->
       <rect x="660" y="215" width="3" height="44" rx="1.5" fill="#14b8a6"/>
       <text x="670" y="225" font-size="11.5" font-weight="700" fill="#134e4a">Frontend (4 pages + live):</text>
-      <text x="670" y="242" font-size="11.5" fill="#1e293b">Catalog, Asset Details, Admin Inventory,</text>
-      <text x="670" y="258" font-size="11.5" fill="#1e293b">Admin Audit Log, SSE client &amp; &lt;LiveToasts /&gt;</text>
+      <text x="670" y="242" font-size="11.5" fill="#1e293b">Catalog, Asset Details, Admin Inventory, Admin Audit Log,</text>
+      <text x="670" y="258" font-size="11.5" fill="#1e293b">SSE client, &lt;LiveToasts /&gt;, NotificationBell &amp; Contact modal</text>
 
       <line x1="660" y1="269" x2="1156" y2="269" stroke="#0d9488" stroke-opacity="0.18" stroke-width="1"/>
 
@@ -126,8 +126,8 @@
 
       <!-- Section 1: Backend -->
       <rect x="44" y="446" width="3" height="44" rx="1.5" fill="#8b5cf6"/>
-      <text x="54" y="456" font-size="11.5" font-weight="700" fill="#4c1d95">Backend (15 endpoints):</text>
-      <text x="54" y="473" font-size="11.5" fill="#1e293b">incident/ (reports, photos, triage, severity/limit,</text>
+      <text x="54" y="456" font-size="11.5" font-weight="700" fill="#4c1d95">Backend (17 endpoints):</text>
+      <text x="54" y="473" font-size="11.5" fill="#1e293b">incident/ (reports, photos, triage, return feedback,</text>
       <text x="54" y="489" font-size="11.5" fill="#1e293b">ReliabilityCalculator), user/admin/, common/security (CurrentUser)</text>
 
       <line x1="44" y1="499" x2="540" y2="499" stroke="#7c3aed" stroke-opacity="0.18" stroke-width="1"/>
@@ -135,16 +135,16 @@
       <!-- Section 2: Frontend Lead -->
       <rect x="44" y="507" width="3" height="60" rx="1.5" fill="#8b5cf6"/>
       <text x="54" y="517" font-size="11.5" font-weight="700" fill="#4c1d95">Frontend Lead (10 pages):</text>
-      <text x="54" y="534" font-size="11.5" fill="#1e293b">React/Vite/Mantine scaffold, AppLayout, Login,</text>
-      <text x="54" y="550" font-size="11.5" fill="#1e293b">Register, My Incidents, Incident Details, Incident Queue,</text>
-      <text x="54" y="566" font-size="11.5" fill="#1e293b">Admin Users, Reassignment Log, Equipment Health</text>
+      <text x="54" y="534" font-size="11.5" fill="#1e293b">React/Vite/Mantine scaffold, AppLayout, Login, Register,</text>
+      <text x="54" y="550" font-size="11.5" fill="#1e293b">Account, My Incidents, Incident Details, Incident Queue,</text>
+      <text x="54" y="566" font-size="11.5" fill="#1e293b">Admin Users, Reassignment Log, Equipment Health, NotFound</text>
 
       <line x1="44" y1="576" x2="540" y2="576" stroke="#7c3aed" stroke-opacity="0.18" stroke-width="1"/>
 
       <!-- Section 3: CI -->
       <rect x="44" y="585" width="3" height="30" rx="1.5" fill="#8b5cf6"/>
       <text x="54" y="595" font-size="11.5" font-weight="700" fill="#4c1d95">CI:</text>
-      <text x="54" y="613" font-size="11.5" fill="#1e293b">.github/workflows/ci.yml (backend tests + frontend lint &amp; build)</text>
+      <text x="54" y="613" font-size="11.5" fill="#1e293b">.github/workflows/ci.yml (backend tests + lint, Vitest &amp; build)</text>
     </g>
 
     <!-- ========== BOTTOM-RIGHT: CALIN MURARIU (Amber) x=644..1172, y=388..636 ========== -->
@@ -163,8 +163,8 @@
 
       <!-- Section 1: Backend -->
       <rect x="660" y="446" width="3" height="60" rx="1.5" fill="#f59e0b"/>
-      <text x="670" y="456" font-size="11.5" font-weight="700" fill="#78350f">Backend (30 endpoints):</text>
-      <text x="670" y="473" font-size="11.5" fill="#1e293b">reservation/ (overlap locks, bundles, holds, transfers,</text>
+      <text x="670" y="456" font-size="11.5" font-weight="700" fill="#78350f">Backend (34 endpoints):</text>
+      <text x="670" y="473" font-size="11.5" fill="#1e293b">reservation/ (locks, bundles, holds, transfers, waitlist,</text>
       <text x="670" y="489" font-size="11.5" fill="#1e293b">sweeps, .ics feed), reassignment/ (Strategy + Observer, simulator),</text>
       <text x="670" y="505" font-size="11.5" fill="#1e293b">common/time (Clock)</text>
 
@@ -172,8 +172,8 @@
 
       <!-- Section 2: Frontend -->
       <rect x="660" y="523" width="3" height="44" rx="1.5" fill="#f59e0b"/>
-      <text x="670" y="533" font-size="11.5" font-weight="700" fill="#78350f">Frontend (2 pages + UI):</text>
-      <text x="670" y="550" font-size="11.5" fill="#1e293b">My Reservations, Calendar Sync,</text>
+      <text x="670" y="533" font-size="11.5" font-weight="700" fill="#78350f">Frontend (3 pages + UI):</text>
+      <text x="670" y="550" font-size="11.5" fill="#1e293b">My Reservations, Calendar Sync, Maintenance Simulator,</text>
       <text x="670" y="566" font-size="11.5" fill="#1e293b">CalendarBookingView, QuickBookModal, useSlotHold</text>
 
       <line x1="660" y1="576" x2="1156" y2="576" stroke="#d97706" stroke-opacity="0.18" stroke-width="1"/>

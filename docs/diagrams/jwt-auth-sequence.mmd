@@ -6,7 +6,7 @@ sequenceDiagram
     participant Auth as AuthController + AuthService (Matei)
     participant Dec as JwtDecoder (HS256)
     participant Conv as activeUserFromToken (SecurityConfig)
-    participant UA as UserApi.findActiveRole (UserService)
+    participant UA as UserApi.findActiveRoleForTokenVersion (UserService)
     participant Svc as Controller + Service (e.g. ReservationService, Calin)
     participant CU as CurrentUser (Stefania)
     participant Err as SecurityErrorHandler (Matei)
@@ -17,11 +17,11 @@ sequenceDiagram
     FE->>SC: POST /api/v1/auth/login
     SC->>Auth: permitAll on /api/v1/auth/**
     Auth->>DB: findByEmailIgnoreCase(email.trim())
-    DB-->>Auth: user row (BCrypt hash, enabled flag)
+    DB-->>Auth: user row (BCrypt hash, enabled flag, token_version)
     alt unknown email, disabled account or wrong password
         Auth-->>FE: 401 INVALID_CREDENTIALS (same answer for all three)
     else credentials OK
-        Auth->>Auth: sign JWT HS256 (sub = user id, email, roles, iat, exp = now + 8 h)
+        Auth->>Auth: sign JWT HS256 (sub = user id, email, roles, ver = token_version, iat, exp = now + 8 h)
         Auth-->>FE: 200 accessToken, expiresIn 28800, user
         FE->>FE: keep the token in localStorage
     end
@@ -40,13 +40,13 @@ sequenceDiagram
             Err-->>FE: 401 UNAUTHORIZED
         else valid token
             Dec-->>Conv: Jwt
-            Conv->>UA: findActiveRole(sub)
-            UA->>DB: findById(sub)
-            alt sub not a number, user deleted or disabled
+            Conv->>UA: findActiveRoleForTokenVersion(sub, ver)
+            UA->>DB: findActiveAccountById(sub) scalar query (role + token_version)
+            alt sub/ver invalid, user deleted/disabled, or ver != token_version
                 Conv-->>SC: InvalidBearerTokenException
                 SC->>Err: AuthenticationException
                 Err-->>FE: 401 UNAUTHORIZED
-            else active user
+            else active user & matching ver
                 UA-->>Conv: role from the database (not from the token)
                 Conv-->>SC: authenticated, ROLE_STUDENT or ROLE_ADMIN
                 SC->>SC: URL rules, first match wins

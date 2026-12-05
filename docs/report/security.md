@@ -1,9 +1,9 @@
 # Security (Matei Necula)
 
-**Author:** Matei Necula (Member 1: cloud, security, auth) · **State of the code:** `main` at `545e334` (28 Nov 2026)  
+**Author:** Matei Necula (Member 1: cloud, security, auth) · **State of the code:** `main` at `64368b95` (5 Dec 2026)  
 **Scope:** login, tokens, pickup pass codes, who may call what, security errors, secrets, and the deployed AWS setup (paused between demos to save credits). Ownership checks inside other modules (Calin's reservations, Stefania's incidents) are described here only as far as security depends on them. Full AWS IaC & CI/CD details live in [`docs/report/aws-and-cicd.md`](aws-and-cicd.md).
 
-Everything below was checked directly against the code and Terraform on `main` (`545e334`). Known limitations and unmerged follow-ups are listed honestly in section 9.
+Everything below was checked directly against the code and Terraform on `main` (`64368b95`). Known limitations and unmerged follow-ups are listed honestly in section 9.
 
 ---
 
@@ -47,11 +47,11 @@ Everything below was checked directly against the code and Terraform on `main` (
 | Information disclosure | IDOR | Student B opens `/api/v1/reservations/{A's id}` or `/api/v1/incidents/{A's id}` | `404`, identical to a missing id | `ReservationService.loadOwnedOrAdmin`, `IncidentService` · `SecurityPassIT.otherStudentCannotReadMyReservation` |
 | Information disclosure | Error bodies leak internals | A database error shows SQL or a stack trace | Every error is RFC 9457 `ProblemDetail` with a fixed message; unexpected errors are logged only | `SecurityPassIT.errorBodiesAreCleanProblemDetails`, `unexpectedErrorHidesTheDatabaseMessage` |
 | Information disclosure | Password hash in a response | `GET /users/me` or admin user listing returns the entity | Response records (`UserResponse`, `UserSummary`, `AdminUserResponse`) have no hash field; ArchUnit forbids `@Entity` in controllers | `AuthRequestsTest.userResponseNeverContainsThePasswordHash`, `AuthFlowIT.meReturnsTheAccountOfTheToken` |
-| Denial of service | Huge uploads, hanging AWS calls, SSE tab floods, pool starvation | A 1 GB "photo"; slow SES blocking reassignments; sweeps starving 20 s SSE heartbeats; 100 open SSE tabs | Multipart limit 5 MB / 6 MB; AWS SDK timeouts 10 s / 20 s; isolated `campus-ses-` 8-thread pool (`#366`), 4-thread `campus-async-` pool (`#366`), and 3-thread `campus-sched-` pool (`#347`); max 5 SSE streams/user (`LiveStreams`, `#317`) | `application.yml`, `AsyncConfig`, `AwsConfig`, `LiveStreams` · `ProdProfileStartupTest`, `LiveStreamIT` |
+| Denial of service | Huge uploads, hanging AWS calls, SSE tab floods, pool starvation | A 1 GB "photo"; slow SES blocking reassignments; sweeps starving 20 s SSE heartbeats; 100 open SSE tabs | Multipart limit 5 MB / 6 MB; AWS SDK timeouts 10 s / 20 s; isolated `campus-ses-` 8-thread pool (`#366`), 4-thread `campus-async-` pool (`#366`), and 3-thread `campus-sched-` pool (`#347`); max 8 SSE streams/user (`LiveStreams`, `#317`, raised from 5 in `#439`/`#452`) | `application.yml`, `AsyncConfig`, `AwsConfig`, `LiveStreams` · `ProdProfileStartupTest`, `LiveStreamIT` |
 | Elevation of privilege | Student calls an admin endpoint | `POST /api/v1/admin/assets` or `POST /api/v1/admin/pickup-pass/verify` with a student token | `/api/v1/admin/**` requires `ROLE_ADMIN` | `SecurityPassIT.everyAdminEndpointIsClosedToStudentsAndAnonymousCallers` |
 | Elevation of privilege | A forgotten rule | A new path outside `/api/v1` | `denyAll()` for every path not explicitly listed | `SecurityConfigTest.otherApiPathsAreDeniedEvenWithAToken`, `writesOutsideTheApiAreDeniedEvenWithAToken` |
 
-Login, register (#388) and the password change (#422) are rate limited per client IP; account lockout and the other known gaps are listed honestly in section 9.
+Login, register (`#388`), password change (`#422`), and forgot/reset password (`#430`) are rate limited per client IP; account lockout and the other known gaps are listed honestly in section 9.
 
 ---
 
@@ -93,7 +93,7 @@ Login, register (#388) and the password change (#422) are rate limited per clien
 | Property | Value | Where |
 |---|---|---|
 | Algorithm | HS256 (HMAC-SHA256, one shared secret signs and verifies) | `SecurityConfig.jwtEncoder` / `jwtDecoder`, `AuthService.createToken` |
-| Claims | `sub` = user id, `email`, `roles`, `iat`, `exp` | `AuthService.createToken`, `docs/api-contract.md` §3 |
+| Claims | `sub` = user id, `email`, `roles`, `ver` (`token_version`, `#422`), `iat`, `exp` | `AuthService.createToken`, `docs/api-contract.md` §3 |
 | Lifetime | 8 h (`app.jwt.expiration`), returned as `expiresIn: 28800` | `application.yml`, `LoginResponse` |
 | Secret | `app.jwt.secret`: fake committed value in dev/test, `JWT_SECRET` (64 random chars from SSM `SecureString`) in prod. HS256 requires ≥ 32 bytes (shorter fails at startup with `KeyLengthException`). Also keys `PickupCodes` with `"pickup-v1"` domain separation (`#283`) so a pickup code and a JWT can never be swapped | `application-dev.yml`, `application-prod.yml`, `PickupCodes` |
 | Sessions | None: `SessionCreationPolicy.STATELESS`, no cookies; every request sends `Authorization: Bearer <token>` (including SSE via `fetch`, never in query strings) | `SecurityConfig.apiChain`, `frontend/src/api/live.ts` |
@@ -159,7 +159,7 @@ sequenceDiagram
     participant Auth as AuthController + AuthService (Matei)
     participant Dec as JwtDecoder (HS256)
     participant Conv as activeUserFromToken (SecurityConfig)
-    participant UA as UserApi.findActiveRole (UserService)
+    participant UA as UserApi.findActiveRoleForTokenVersion (UserService)
     participant Svc as Controller + Service (e.g. ReservationService, Calin)
     participant CU as CurrentUser (Stefania)
     participant Err as SecurityErrorHandler (Matei)
@@ -170,11 +170,11 @@ sequenceDiagram
     FE->>SC: POST /api/v1/auth/login
     SC->>Auth: permitAll on /api/v1/auth/**
     Auth->>DB: findByEmailIgnoreCase(email.trim())
-    DB-->>Auth: user row (BCrypt hash, enabled flag)
+    DB-->>Auth: user row (BCrypt hash, enabled flag, token_version)
     alt unknown email, disabled account or wrong password
         Auth-->>FE: 401 INVALID_CREDENTIALS (same answer for all three)
     else credentials OK
-        Auth->>Auth: sign JWT HS256 (sub = user id, email, roles, iat, exp = now + 8 h)
+        Auth->>Auth: sign JWT HS256 (sub = user id, email, roles, ver = token_version, iat, exp = now + 8 h)
         Auth-->>FE: 200 accessToken, expiresIn 28800, user
         FE->>FE: keep the token in localStorage
     end
@@ -193,13 +193,13 @@ sequenceDiagram
             Err-->>FE: 401 UNAUTHORIZED
         else valid token
             Dec-->>Conv: Jwt
-            Conv->>UA: findActiveRole(sub)
-            UA->>DB: findActiveRoleById(sub) scalar query
-            alt sub not a number, user deleted or disabled
+            Conv->>UA: findActiveRoleForTokenVersion(sub, ver)
+            UA->>DB: findActiveAccountById(sub) scalar query (role + token_version)
+            alt sub/ver invalid, user deleted/disabled, or ver != token_version
                 Conv-->>SC: InvalidBearerTokenException
                 SC->>Err: AuthenticationException
                 Err-->>FE: 401 UNAUTHORIZED
-            else active user
+            else active user & matching ver
                 UA-->>Conv: role from the database (not from the token)
                 Conv-->>SC: authenticated, ROLE_STUDENT or ROLE_ADMIN
                 SC->>SC: URL rules, first match wins
@@ -252,14 +252,14 @@ Spring evaluates them top to bottom and the **first match wins** (`backend/src/m
 
 | Endpoint group | No token | STUDENT | ADMIN | Test |
 |---|---|---|---|---|
-| `/api/v1/auth/**` (ping, register, login) | ✅ | ✅ | ✅ | `AuthControllerTest`, `SecurityConfigTest.authEndpointsIgnoreAnInvalidToken` |
+| `/api/v1/auth/**` (ping, register, login, forgot/reset password `#430`) | ✅ | ✅ | ✅ | `AuthControllerTest`, `PasswordResetControllerTest`, `SecurityConfigTest.authEndpointsIgnoreAnInvalidToken` |
 | `GET /api/v1/calendar/{token}.ics` (`#295`, `#300`) | ✅ (token in URL) | ✅ | ✅ (non-GET → 401/auth) | `SecurityConfigTest.calendarFeedIsPublic`, `calendarFeedIgnoresStaleToken`, `postOnCalendarPathStillNeedsLogin` |
-| `GET /api/v1/users/me` & `GET /api/v1/users/me/pickup-pass` (`#82`, `#283`) | 401 | ✅ own account/pass only | ✅ own account/pass only | `AuthFlowIT.meReturnsTheAccountOfTheToken`, `PickupPassControllerTest` |
+| `/api/v1/users/me/**` (`GET`/`PATCH /me`, `PUT /me/password`, `GET`/`PATCH /me/settings`, `GET /me/pickup-pass`) | 401 | ✅ own account/pass only | ✅ own account/pass only | `AuthFlowIT`, `ChangePasswordIT`, `PasswordChangeRevokesTokensIT`, `UserControllerTest`, `PickupPassControllerTest` |
 | Catalog reads (`GET /assets`, `/assets/{id}`, `/categories`, `/lab-rooms`) | 401 | ✅ (`RETIRED` assets hidden, `#278`) | ✅ (all assets) | `SecurityPassIT.errorBodiesAreCleanProblemDetails`, `AssetControllerTest` |
 | Reservations (`/api/v1/reservations/**`: book, bundle, holds, transfers, extend, availability, next-free-slots, calendar-feed settings, `/me`, `/{id}`, `/{id}/cancel`) | 401 | ✅ own only; another student's id → **404** | ✅ any reservation | `SecurityPassIT` IDOR tests, `ReservationControllerTest` |
 | Projects (`/api/v1/projects/**`: search, details, `POST /{slug}/reserve`, `#236`, `#243`) | 401 | ✅ (books under `CurrentUser`) | ✅ | `ProjectControllerTest`, `ProjectReservationServiceTest` |
 | Incidents (`POST /incidents`, `GET /incidents/me`, `GET /incidents/{id}`, `POST`/`GET /incidents/{id}/photo`, `#108`, `#210`) | 401 | ✅ own reports & photos only (others → **404**) | ✅ any report/photo | `SecurityPassIT.userIdInTheBodyIsIgnored`, `IncidentControllerTest` |
-| Live notifications (`GET /api/v1/live/stream`, `#317`, `#344`) | 401 | ✅ own stream (max 5 tabs; instant drop on disable) | ✅ own stream | `LiveStreamIT` |
+| Live notifications (`GET /api/v1/live/stream`, `#317`, `#344`, `#439`) | 401 | ✅ own stream (max 8 tabs; instant drop on disable) | ✅ own stream | `LiveStreamIT` |
 | `/api/v1/admin/**` (catalog CRUD/retire, incident triage & reliability `#291`, reservation desk/cancel-upcoming/lifecycle jobs, reassignment log & maintenance simulator `#351`, user admin `#206`/`#302`, audit logs `#217`, `POST /admin/pickup-pass/verify` `#283`) | 401 | **403** | ✅ | `SecurityPassIT.everyAdminEndpointIsClosedToStudentsAndAnonymousCallers`, `AdminPickupPassControllerTest`, `AdminUserControllerTest` |
 | Swagger UI + `/v3/api-docs` | ✅ | ✅ | ✅ | `SecurityConfigTest.swaggerIsPublic`, `OpenApiDocsIT` |
 | `/actuator/health` | ✅ | ✅ | ✅ | `SecurityConfigTest.healthCheckIsPublic` |
@@ -350,14 +350,17 @@ All three Terraform stages (`#249`, `#250`, `#304`), the RDS auto-start SNS aler
 
 | Test class | What it proves |
 |---|---|
-| `SecurityConfigTest` (**22 tests**, real app + DB) | Expired but validly signed token → `401 UNAUTHORIZED` ProblemDetail (`expiredTokenIsRejectedWithProblemDetail`, #389); Health and Swagger are public; protected API paths require a valid JWT (`401 UNAUTHORIZED`); `/auth/**` ignores invalid tokens; `GET /api/v1/calendar/*` is public and ignores stale tokens while `POST` returns 401 (`#295`); students get 403 on admin paths, admins pass; other `/api/**` and non-GET/HEAD writes outside `/api` are denied even for admins; firewall rejection is `400 REQUEST_REJECTED` JSON; disabled, deleted, and demoted users; missing/non-numeric `sub` → 401; BCrypt hashes |
-| `SecurityPassIT` (**8 tests**, real logins) | IDOR read and cancel → 404; another student's incident, its photo and a photo upload → 404 `INCIDENT_NOT_FOUND`, not 403 (#389); `/me` lists only own data; `userId` / `reportedById` in body ignored; runtime reflection sweep over **every** `/api/v1/admin/**` route mapping (`403` student, `401` anonymous); nine error bodies + injected SQL error contain zero leak markers |
-| `AuthFlowIT` (**6 tests**) | Real login JWT accepted by filter; self-registered users are students (`403` on admin); `/users/me` returns profile without hash; login works while an old token is sent (`#116`); email trimmed (`#165`); duplicate email → `409` |
+| `SecurityConfigTest` (**26 tests**, real app + DB) | Expired but validly signed token → `401 UNAUTHORIZED` ProblemDetail (`expiredTokenIsRejectedWithProblemDetail`, `#389`); Health and Swagger are public; protected API paths require a valid JWT (`401 UNAUTHORIZED`); `/auth/**` ignores invalid tokens; `GET /api/v1/calendar/*` is public and ignores stale tokens while `POST` returns 401 (`#295`); students get 403 on admin paths, admins pass; other `/api/**` and non-GET/HEAD writes outside `/api` are denied even for admins; firewall rejection is `400 REQUEST_REJECTED` JSON; disabled, deleted, and demoted users; invalid/out-of-range `ver` claim (`#422`) and missing/non-numeric `sub` → 401; BCrypt hashes |
+| `SecurityPassIT` (**9 tests**, real logins) | IDOR read and cancel → 404; another student's incident, its photo and a photo upload → 404 `INCIDENT_NOT_FOUND`, not 403 (`#389`); `/me` lists only own data; `userId` / `reportedById` in body ignored; runtime reflection sweep over **every** `/api/v1/admin/**` route mapping (`403` student, `401` anonymous); nine error bodies + injected SQL error contain zero leak markers |
+| `AuthFlowIT` (**8 tests**) | Real login JWT accepted by filter; self-registered users are students (`403` on admin); `/users/me` returns profile without hash and `PATCH /users/me` updates name (`#431`); login works while an old token is sent (`#116`); email trimmed (`#165`); duplicate email → `409` |
+| `PasswordChangeRevokesTokensIT` (**12 tests**) & `ChangePasswordIT` (**4 tests**) | Self-service `PUT /api/v1/users/me/password` (`#379`, `#422`): old tokens with stale `ver` get `401`, fresh returned token works, concurrent disable vs password change (`findByIdForUpdate` prevents lost update), concurrent duplicate change gets `400`, wrong password → `400`, reuse → `409`, audit row written without secrets |
+| `PasswordResetIT` (**16 tests**), `PasswordResetServiceTest` (**22**), `PasswordResetControllerTest` (**8**), `PasswordResetTokenRepositoryTest` (**5**), `PasswordResetLinkSenderTest` (**4**), `SesPasswordResetMailerTest` (**3**) | Forgot/reset password (`#430`, `#438`): constant `204` on forgot (no enumeration), SHA-256-only token storage, 30-min single-use expiry, concurrent double-reset race (exactly one `204`, one `400 INVALID_RESET_TOKEN`), per-account 1/min & 5/h caps, `AFTER_COMMIT` dedicated mailer bypassing opt-out and SSE, raises `token_version` to revoke old JWTs |
+| `AuthRateLimitIT` (**9 tests**), `AuthRateLimitFilterTest` (**21**), `AuthRateLimiterTest` (**12**) | Per-IP sliding-window limits on login, register, password change, forgot-password, and reset-password (`#388`, `#422`, `#430`): `429 RATE_LIMIT_EXCEEDED` + `Retry-After`, constant-time `X-Origin-Verify` verification before trusting `X-Forwarded-For` (`#417`), IPv6 `/64` bucketing, bounded LRU eviction |
 | `FindActiveRoleFreshReadIT` (**1 test**, PostgreSQL) | Disabling a user in a concurrent `REQUIRES_NEW` transaction is seen immediately inside an already-open transaction via scalar `findActiveRoleById` (`#312`) |
 | `PickupCodesTest`, `PickupPassServiceTest`, `PickupPassControllerTest`, `AdminPickupPassControllerTest` | 6-digit stability, current/previous 30 s window, expired/wrong/disabled → `409 PICKUP_CODE_INVALID`, audit log entry, students get `403` on verify (`#283`) |
-| `AuthServiceTest`, `AuthRequestsTest`, `AuthControllerTest`, `UserServiceTest`, `UserControllerTest`, `AdminBootstrapTest` | BCrypt hashing, exact claims/`exp`, 72-byte UTF-8 boundary (`#54`, `#271`), no hash in responses, bootstrap password guards |
+| `AuthServiceTest`, `AuthRequestsTest`, `AuthControllerTest`, `PasswordRulesTest`, `UserServiceTest`, `UserControllerTest`, `AdminBootstrapTest` | BCrypt hashing, exact claims/`exp`/`ver`, 72-byte UTF-8 boundary (`#54`, `#271`, `PasswordRules`), no hash in responses, bootstrap password guards |
 | `AdminUserConcurrencyIT` (Stefania, `#355`) | Concurrent last-admin lock prevents demoting/disabling the final enabled administrator |
-| `LiveStreamIT` (Liviu, `#317`, `#340`, `#344`) | JWT-authenticated SSE stream, 5-stream cap, immediate disconnect on `UserDisabledEvent`, post-open active-role check |
+| `LiveStreamIT` (Liviu, `#317`, `#340`, `#344`, `#439`) | JWT-authenticated SSE stream, 8-stream cap, immediate disconnect on `UserDisabledEvent`, post-open active-role check |
 | `OpenApiDocsIT` (`#184`, `#366`) | Every non-public endpoint inherits `bearerAuth` + `401`; every `/api/v1/admin/**` lists `403`; `/api/v1/auth/**` and `GET /api/v1/calendar/*` have `security: []`; all 4xx/5xx reference `ProblemDetail` |
 | `ErrorJsonTest`, `SpaFrontendTest`, `SpaConfigTest`, `ProdProfileStartupTest`, `LocalStorageServiceTest`, `S3StorageServiceTest`, `SesNotificationServiceTest` | Uniform ProblemDetail `code`, SPA routing vs API 401, prod profile + isolated `campus-ses-` pool (`#366`), magic-byte/path-traversal upload guards |
 
@@ -384,10 +387,10 @@ All three Terraform stages (`#249`, `#250`, `#304`), the RDS auto-start SNS aler
 
 ## 9. Known limitations and future work
 
-| Limitation (honest state on `main` `545e334`) | Effect | Planned follow-up / production mitigation |
+| Limitation (honest state on `main` `64368b95`) | Effect | Planned follow-up / production mitigation |
 |---|---|---|
-| Rate limit per IP only, no account lockout | Login is limited to 10 failed tries and 60 tries in all per minute and register to 5 per 5 minutes per client IP (`AuthRateLimitFilter`, in memory, one server, #388). An attacker with many IPs can still try one account slowly; users behind one NAT share a budget | Per-account lockout or CAPTCHA, a shared store (Redis) for several servers, CloudFront WAF |
-| ~~No self-service change-password endpoint~~ | Done in #379: `PUT /api/v1/users/me/password` (current password checked first, 400 `INVALID_CURRENT_PASSWORD`, audited). Since #422 tokens issued before a change get 401 (see §2) | Screen in Stefania's #380 |
+| Rate limit per IP only, no account lockout | Login and `PUT /api/v1/users/me/password` are limited to 10 failed tries and 60 tries in all per minute, register to 5 per 5 minutes, `POST /api/v1/auth/forgot-password` to 20 per 15 minutes (plus 1/min and 5/h per account), and `POST /api/v1/auth/reset-password` to 10 per 15 minutes per client IP (`AuthRateLimitFilter`, in memory, one server, `#388`, `#422`, `#430`). An attacker with many IPs can still try one account slowly; users behind one NAT share a budget | Per-account lockout or CAPTCHA, a shared store (Redis) for several servers, CloudFront WAF |
+| ~~No self-service change-password endpoint~~ | Done in `#379`: `PUT /api/v1/users/me/password` (current password checked first, 400 `INVALID_CURRENT_PASSWORD`, audited). Since `#422` tokens issued before a change get 401 (see §2) | Shipped on `/account` (Stefania, `#413`/`#441`) |
 | ~~No end-to-end test sending an expired-but-validly-signed JWT~~ | Done in #389: `SecurityConfigTest.expiredTokenIsRejectedWithProblemDetail` mints a token with the real `JwtEncoder`, `exp` 1 h in the past relative to the Clock → `401 UNAUTHORIZED` | – |
 | No refresh tokens, 8 h JWT lifetime, no server-side logout list | Logging out deletes the token in the browser; a copied token works until expiry unless the account is disabled (`#117`/`#312`) or the password is changed (#422) | Short-lived access token + rotating refresh token (`docs/decisions.md` §5) or token revocation list |
 | Password change does not close an open live stream or a calendar feed; disable → re-enable revives old tokens | Liviu's SSE stream (`/api/v1/live/stream`) checks the account only when it opens and stays up to 10 min, so a stolen token's open stream outlives the change until it reconnects (then 401). A calendar-feed link (Calin's `POST /api/v1/reservations/me/calendar-feed`) created with a stolen token keeps working after the change, because the feed checks only `findActiveRole`. Disabling does not raise `token_version` (Stefania's `user/admin`), so after a re-enable tokens from before the disable work again until they expire | A `PasswordChangedEvent` in `user.api` (like `UserDisabledEvent`, #340) that Liviu's module handles by closing the user's streams and Calin's by revoking the feed token; raise `token_version` on disable too |

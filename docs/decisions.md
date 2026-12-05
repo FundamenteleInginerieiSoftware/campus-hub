@@ -69,7 +69,7 @@ Where the plan PDFs (team handbook + member guides) disagree with this file, **t
 
 ## 5. Business rules (numbers)
 
-**2026-11-20: all values below are ✅ confirmed** (decided by Matei for the team), and every one was checked against the code on `main` (`328dec4`): all match. Changing a number from now on is a new dated line here plus a PR.
+**2026-11-20: all values below are ✅ confirmed** (decided by Matei for the team), originally checked against `main` (`328dec4`) and re-verified on 5 Dec 2026 (`64368b95`): all match. Changing a number from now on is a new dated line here plus a PR.
 
 | Rule | Proposed value | Owner |
 |---|---|---|

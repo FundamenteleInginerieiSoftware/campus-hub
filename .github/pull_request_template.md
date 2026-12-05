@@ -17,7 +17,8 @@ Closes #
 ## Checklist
 
 - [ ] Linked issue (`Closes #12`)
-- [ ] `./gradlew build` passes locally (tests + Spotless check)
+- [ ] `./gradlew build` passes locally (tests + Spotless + 70% service coverage gate)
+- [ ] Frontend PRs: `cd frontend && npm run lint && npm test && npm run build` passes locally
 - [ ] New logic has tests (happy path + at least 1 failure case)
 - [ ] Swagger annotations / example on new endpoints
 - [ ] New migration file? Version number checked against `main` (CONTRIBUTING §4)

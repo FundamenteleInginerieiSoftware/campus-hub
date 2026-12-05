@@ -1,10 +1,10 @@
 @startuml component
 ' UML component diagram of the backend modules (com.campus.<module>).
-' Every "requires" arrow comes from a real import on main (2f88be33, 30 Nov 2026).
+' Every "requires" arrow comes from a real import on main (64368b95, 5 Dec 2026).
 ' Verified via cross-module import grep in documentation/Necula_Matei/74-template-blueprint-report-runbook.md.
 ' Render from the repo root: java -jar plantuml.jar -tpng docs/diagrams/component.puml
 
-title Campus Equipment & Incident Hub: UML component diagram\n(backend modules, state of main at 2f88be33, 30 Nov 2026)
+title Campus Equipment & Incident Hub: UML component diagram\n(backend modules, state of main at 64368b95, 5 Dec 2026)
 
 skinparam componentStyle uml2
 skinparam shadowing false
@@ -34,7 +34,7 @@ skinparam note {
   BorderColor #C8B560
 }
 
-component "React SPA\n(frontend/, React + Vite + TypeScript,\n20 pages + LiveToasts SSE client)" as spa
+component "React SPA\n(frontend/, React + Vite + TypeScript,\n23 pages + LiveToasts SSE + NotificationBell)" as spa
 
 interface "REST API /api/v1/**\n+ SSE /api/v1/live/stream" as rest
 
@@ -45,7 +45,7 @@ package "Spring Boot 4.1 application  (backend/, base package com.campus)" as ap
 
   component "reassignment\n(Strategy engine +\nMaintenanceImpactSimulator)" as reassignment <<module>>
 
-  component "incident\n(triage, photo upload #210,\nReliabilityCalculator #291)" as incident <<module>>
+  component "incident\n(triage, photo upload #210/#493,\nreturn feedback #490, Reliability #291)" as incident <<module>>
 
   interface "AssetDamagedEvent" as AssetDamagedEvent <<event>>
   interface "AssetRetiredEvent" as AssetRetiredEvent <<event>>
@@ -57,13 +57,13 @@ package "Spring Boot 4.1 application  (backend/, base package com.campus)" as ap
   component "catalog\n(categories, lab rooms, assets,\nretire + lockForBooking)" as catalog <<module>>
   interface "CatalogApi" as CatalogApi
 
-  component "notification\n(dev log / prod SES +\nLiveStreams SSE #317/#332/#340)" as notification <<module>>
+  component "notification\n(dev log / prod SES, bell inbox #454,\nadmin contact #432, LiveStreams SSE)" as notification <<module>>
   interface "NotificationService" as NotificationService
 
   component "storage\n(Local / S3 + StorageValidation)" as storage <<module>>
   interface "StorageService" as StorageService
 
-  component "user\n(auth/JWT, user/admin #206/#302,\nPickupPassService #283/#318)" as user <<module>>
+  component "user\n(auth/JWT, password reset #438,\nuser/admin #206/#302, PickupPass #283/#318)" as user <<module>>
   interface "UserApi" as UserApi
 
   component "common" as common <<module>> {
@@ -76,7 +76,7 @@ package "Spring Boot 4.1 application  (backend/, base package com.campus)" as ap
   interface "AuditService" as AuditService
 }
 
-database "PostgreSQL 18\n(13 tables, 21 Flyway migrations)" as pg <<external>>
+database "PostgreSQL 18\n(16 tables, 26 Flyway migrations)" as pg <<external>>
 component "Amazon SES" as ses <<external>>
 component "Amazon S3" as s3 <<external>>
 
@@ -153,11 +153,12 @@ note bottom of UserDisabledEvent
 end note
 
 note right of notification
-  <b>Live notifications (#290)</b>:
+  <b>Live notifications (#290, #411, #432)</b>:
   GET /api/v1/live/stream (LiveStreams, 20 s :hb
-  on 3-thread campus-sched- pool #347, max 5/user).
-  dev: LoggingNotificationService -> LiveStreams
-  prod: SesNotificationService -> LiveStreams + SES (#332)
+  on 3-thread campus-sched- pool #347, max 8/user #439).
+  Saved bell inbox (/notifications/me*) & admin contact.
+  dev: LoggingNotificationService -> inbox + LiveStreams
+  prod: SesNotificationService -> inbox + LiveStreams + SES (#332/#484)
 end note
 
 note right of storage
@@ -182,13 +183,13 @@ legend right
 
   <b>Notation</b>
   ()--  provided interface (module's api package)
-  ..>   requires / uses (verified against real imports on main 2f88be33)
+  ..>   requires / uses (verified against real imports on main 64368b95)
   <<event>>  Spring application event (Observer pattern)
 
   <b>Not drawn as arrows</b> (shared across nearly every module):
   common.error, common.paging, CurrentUser (common.security),
   and the shared Clock bean (common.time, Europe/Bucharest).
-  config also holds AuthRateLimitFilter (login/register rate limit #388,
+  config also holds AuthRateLimitFilter (login/register/password/reset rate limits #388/#422/#430,
   trusts X-Forwarded-For only with the CloudFront X-Origin-Verify header #417).
   messaging/ (SQS stretch goal) contains only package-info.java.
 endlegend
