@@ -115,14 +115,15 @@ To deliver instant browser notifications (e.g. when a booking is reassigned or f
   - Enforces **max 8 concurrent streams per user** (`LiveStreams.MAX_STREAMS_PER_USER`, #452) and a **10-minute lifetime** so tabs periodically re-authenticate through the JWT filter; before rejecting with `409 LIVE_STREAM_LIMIT`, `open()` probes and evicts dead streams left behind by rapid browser reloads (#452).
   - `@Async send(userId, LiveEvent)` pushes notifications off the caller's thread with per-emitter `synchronized (emitter)` serialization so heartbeats and notifications never interleave.
   - `close(userId, emitter)` removes and completes a single emitter; `completeAll(userId)` closes every tab of a user.
-- **Endpoint, Admin Contact & Account-Disable Safety (`LiveStreamController`, `AdminNotificationController`, `UserDisabledLiveStreamListener`):**
-  - `GET /api/v1/live/stream` (`text/event-stream`, `Cache-Control: no-store`) is protected by the standard JWT filter. Immediately after `liveStreams.open(userId)`, it re-checks `userApi.findActiveRole(userId)` inside `try/finally`, closing only that emitter on disable or DB error (preventing both the disable-vs-open micro-race and never-started emitter leaks, #344).
+- **Endpoint, Saved Inbox, Admin Contact & Account-Disable/Revoke Safety (`LiveStreamController`, `NotificationController`, `AdminNotificationController`, `UserDisabledLiveStreamListener`, `UserTokensRevokedLiveStreamListener`):**
+  - `GET /api/v1/live/stream` (`text/event-stream`, `Cache-Control: no-store`) is protected by the standard JWT filter. Immediately after `liveStreams.open(userId)`, it re-checks `userApi.findActiveRoleForTokenVersion(userId, tokenVersion)` inside `try/finally`, closing only that emitter on disable, password change, or DB error (#344, #523).
+  - `NotificationInboxService` (`REQUIRES_NEW`, `#454`, `#484`) persists every notification to `notifications` and exposes `/api/v1/notifications/me*` for `<NotificationBell />` (#489).
   - `POST /api/v1/admin/notifications/users/{userId}` (`AdminNotificationService`, #451) lets admins send a direct message to a student, writing an `ADMIN_MESSAGE_SENT` audit entry and delivering via `NotificationService` after commit.
-  - `UserDisabledLiveStreamListener` (`@TransactionalEventListener(phase = AFTER_COMMIT)`, no `REQUIRES_NEW`, non-`@Async`) calls `liveStreams.completeAll(userId)` right after an admin disables an account (#340).
-- **Frontend (`frontend/src/api/live.ts`, `frontend/src/live/LiveToasts.tsx`):**
+  - `UserDisabledLiveStreamListener` (#340) and `UserTokensRevokedLiveStreamListener` (#523) (`@TransactionalEventListener(phase = AFTER_COMMIT)`, no `REQUIRES_NEW`, non-`@Async`) call `liveStreams.completeAll(userId)` right after an admin disables an account or a user changes/resets their password.
+- **Frontend (`frontend/src/api/live.ts`, `frontend/src/api/live.test.ts`, `frontend/src/live/LiveToasts.tsx`, `frontend/src/live/NotificationBell.tsx`):**
   - Uses `fetch` + `ReadableStream` (not browser `EventSource`) so the JWT travels in the `Authorization: Bearer` header and never in URLs/logs.
-  - Reconnects with exponential backoff (`1s → 30s`), retries after `5s` (`LIMIT_RETRY_DELAY_MS`, #452) on `409 LIVE_STREAM_LIMIT`, and stops quietly on `401`.
-  - `LiveToasts.tsx` (mounted once in `AppLayout.tsx`, #345) keeps its `aria-live="polite"` container always rendered (`pointerEvents: 'none'` when empty), displays up to 3 Mantine toasts (8 s auto-close), and keeps React state updaters pure under `StrictMode` (#344).
+  - Reconnects with exponential backoff (`1s → 30s`), retries after `5s` (`LIMIT_RETRY_DELAY_MS`, #452) on `409 LIVE_STREAM_LIMIT`, retries immediately on `401` if `tokenStorage` already holds a rotated token (#525), and stops quietly otherwise. Covered by 5 Vitest unit tests for `parseSseChunk` (`live.test.ts`, #525).
+  - `LiveToasts.tsx` (mounted once in `AppLayout.tsx`, #345) keeps its `aria-live="polite"` container always rendered (`pointerEvents: 'none'` when empty), displays up to 3 Mantine toasts, pauses the 8 s countdown on hover/focus (WCAG 2.2.1, #482), and labels its dismiss button.
 
 ---
 
@@ -130,20 +131,21 @@ To deliver instant browser notifications (e.g. when a booking is reassigned or f
 
 | Route | Component | Key Capabilities |
 |---|---|---|
-| `/catalog` | `CatalogPage.tsx` | 300 ms debounced search, category/lab room/admin-status filters, shared `statusBadgeColor`, and guarded pagination. |
-| `/catalog/:id` | `AssetDetailsPage.tsx` | Strict positive-integer `:id` check, clean state reset on `:id` switch/404 (#363, #375), embedded `CalendarBookingView`, and locked admin retire modal. |
-| `/admin/inventory` | `AdminInventoryPage.tsx` (`catalog/InventoryAssetsTab`, `InventoryCategoriesTab`, `InventoryLabRoomsTab`) | Split 3-tab admin console with isolated modal errors, optimistic `version` sent on asset updates (#278), and submit-locked modals (`closeOnClickOutside`/`Escape` guarded, #375). |
-| `/admin/audit-logs` | `AdminAuditLogPage.tsx` | Filter by `entityType`, grouped `action` (including `PICKUP_PASS_VERIFIED` and `CALENDAR_FEED_CREATED`/`REVOKED`), debounced IDs, inline `fromDate <= toDate` validation, and links to `/catalog/:id` and `/incidents/:id` (#375). |
-| *(Global layout)* | `src/live/LiveToasts.tsx` + `src/api/live.ts` | Persistent SSE notification toasts across all authenticated pages (#339, #344, #345). |
+| `/catalog` | `CatalogPage.tsx` (`catalog/SlotAvailabilityBar`, `slotHelpers`) | 300 ms debounced search, visible filter labels, phone collapsible filters (`F3`), "Free in this slot" availability filter (#453), named pagination, full-screen phone Quick Book modal (#482), and clean async effect loaders (#483). |
+| `/catalog/:id` | `AssetDetailsPage.tsx` (`catalog/AssetQrLabelModal`) | Strict positive-integer `:id` check with inline invalid-ID alert (#525), `h1` → `h2` heading order, flattened booking section, printable QR label modal (#424), and locked admin retire modal. |
+| `/admin/inventory` | `AdminInventoryPage.tsx` (`catalog/InventoryAssetsTab`, `InventoryCategoriesTab`, `InventoryLabRoomsTab`) | Split 3-tab admin console with isolated modal errors, optimistic `version` on asset, category, and lab room updates (#278, #483), named `size="lg"` action icons, scrollable phone tables, and full-screen phone form modals (#482). |
+| `/admin/audit-logs` | `AdminAuditLogPage.tsx` | Filter by `entityType` (including `WaitlistEntry`), grouped `action` (all catalog, reservation, waitlist, incident, user, and notification actions), guarded invalid IDs & `fromDate <= toDate` (#525), WCAG AA badge contrast (#482), and links to `/catalog/:id` and `/incidents/:id`. |
+| *(Global layout)* | `src/live/LiveToasts.tsx`, `src/live/NotificationBell.tsx`, `src/components/ContactUserModal.tsx` | Persistent SSE toasts (pause on hover/focus, #482), saved notification inbox bell (#454, #489, #525), and shared admin-to-student contact modal (#451, #482, #525). |
 
 ---
 
-## 8. Verification, Coverage & Mutation Testing (29 Nov 2026)
+## 8. Verification, Coverage & Mutation Testing (Synced 6 Dec 2026)
 
 ### Automated Test Suites
-- **Unit & Slice Tests:** `AssetServiceTest`, `CatalogServiceTest`, `CategoryServiceTest`, `LabRoomServiceTest`, `CatalogPersistenceTest`, `CatalogSeederTest`, `AssetControllerTest`, `CategoryControllerTest`, `LabRoomControllerTest`, `AssetRepositoryTest` (`@DataJpaTest` against PostgreSQL 18), `GlobalExceptionHandlerTest`, `PageResponseTest`, `PageRequestsTest`, `DatabaseAuditServiceTest`, `AuditLogRepositoryTest`, `AuditLogSpecificationTest`, `AdminAuditLogControllerTest`, `LocalStorageServiceTest`, `LiveStreamsTest`, `LiveStreamControllerTest`, `LoggingNotificationServiceTest`, and `UserDisabledLiveStreamListenerTest`.
+- **Unit & Slice Tests:** `AssetServiceTest`, `CatalogServiceTest`, `CategoryServiceTest`, `LabRoomServiceTest`, `CatalogPersistenceTest`, `CatalogSeederTest`, `AssetControllerTest`, `CategoryControllerTest`, `LabRoomControllerTest`, `AssetRepositoryTest` (`@DataJpaTest` against PostgreSQL 18), `GlobalExceptionHandlerTest` (incl. `Path.iterator()`, non-standard HTTP status, `MultipartException`, and `405 Allow` header, #479, #523), `PageResponseTest`, `PageRequestsTest`, `DatabaseAuditServiceTest`, `AuditLogRepositoryTest`, `AuditLogSpecificationTest`, `AdminAuditLogControllerTest`, `LocalStorageServiceTest`, `LiveStreamsTest`, `LiveStreamControllerTest`, `LoggingNotificationServiceTest`, `NotificationInboxServiceTest`, `NotificationControllerTest`, `AdminNotificationServiceTest`, `AdminNotificationControllerTest`, `UserDisabledLiveStreamListenerTest`, and `UserTokensRevokedLiveStreamListenerTest`.
+- **Frontend Unit Tests (Vitest):** `frontend/src/api/live.test.ts` (5 unit tests covering `parseSseChunk` for normal events, split chunks, comments, heartbeats, and malformed JSON, #525).
 - **Full-Stack PostgreSQL 18 Integration & Concurrency Tests:**
-  - `CatalogConcurrencyIT` (`CyclicBarrier` proving concurrent duplicate asset creates return `[201, 409]` and concurrent duplicate category renames return `[200, 409]` with zero HTTP 500s, plus `null` `excludeAssetId` & bulk `findAssetsByIds`, #374).
+  - `CatalogConcurrencyIT` (`CyclicBarrier` proving concurrent duplicate asset creates return `[201, 409]` and concurrent duplicate category renames return `[200, 409]` with zero HTTP 500s, `null` `excludeAssetId` & bulk `findAssetsByIds` #374, and `409 STALE_VERSION` on category & lab room edits #483).
   - `LiveStreamIT` (end-to-end SSE `:connected` flush, isolation per user, `NotificationService.notifyUser` live push, and admin disable closing open streams + blocking reconnect with `401`, #317, #340, #344).
 
 ### JaCoCo Coverage & PITest Mutation Testing (`#220`, `#385`)

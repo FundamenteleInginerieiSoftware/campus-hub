@@ -195,10 +195,11 @@ The frontend shows a message per `code` (fall back to `detail`). Never put stack
 | `CANNOT_MODIFY_SELF` | 409 | Stefania |
 | `LAST_ADMIN_REQUIRED` | 409 | Stefania |
 | `NOTIFICATION_NOT_FOUND` | 404 | Liviu (missing or another user's saved notification, #411) |
+| `LIVE_STREAM_LIMIT` | 409 | Liviu (more than 8 concurrent SSE tabs for one user, #290, #452) |
 
 ### Catalog (Liviu)
 
-`ASSET_NOT_FOUND` 404 · `CATEGORY_NOT_FOUND` 404 · `LAB_ROOM_NOT_FOUND` 404 · `SERIAL_NUMBER_TAKEN` 409 · `CATEGORY_NAME_TAKEN` 409 · `LAB_ROOM_CODE_TAKEN` 409 · `CATEGORY_IN_USE` 409 · `LAB_ROOM_IN_USE` 409 · `ASSET_RETIRED` 409 · `INVALID_ASSET_STATUS_TRANSITION` 409
+`ASSET_NOT_FOUND` 404 · `CATEGORY_NOT_FOUND` 404 · `LAB_ROOM_NOT_FOUND` 404 · `SERIAL_NUMBER_TAKEN` 409 · `CATEGORY_NAME_TAKEN` 409 · `LAB_ROOM_CODE_TAKEN` 409 · `CATEGORY_IN_USE` 409 · `LAB_ROOM_IN_USE` 409 · `ASSET_RETIRED` 409
 
 ### Reservations (Calin)
 
@@ -227,7 +228,7 @@ Each owner adds their endpoints here (method + path, access, request/response JS
 | Module | Owner | Base paths |
 |---|---|---|
 | Auth / users | Matei (auth), Stefania (admin) | `/api/v1/auth/**`, `/api/v1/users/me/**`, `/api/v1/admin/pickup-pass/**`, `/api/v1/admin/users/**` |
-| Catalog / Shared | Liviu | `/api/v1/assets`, `/api/v1/categories`, `/api/v1/lab-rooms`, `/api/v1/admin/assets`, `/api/v1/admin/categories`, `/api/v1/admin/lab-rooms`, `/api/v1/admin/audit-logs` |
+| Catalog / Shared | Liviu | `/api/v1/assets`, `/api/v1/categories`, `/api/v1/lab-rooms`, `/api/v1/admin/assets`, `/api/v1/admin/categories`, `/api/v1/admin/lab-rooms`, `/api/v1/admin/audit-logs`, `/api/v1/live/stream`, `/api/v1/notifications/**`, `/api/v1/admin/notifications/**` |
 | Reservations | Calin | `/api/v1/reservations/**`, `/api/v1/calendar/**`, `/api/v1/admin/reservations/**`, `/api/v1/admin/reassignments/**` |
 | Incidents | Stefania | `/api/v1/incidents/**`, `/api/v1/admin/incidents/**` |
 | Projects | Matei | `/api/v1/projects/**` |
@@ -643,19 +644,19 @@ All endpoints below require a valid token (`401 UNAUTHORIZED`); `/api/v1/admin/*
 |---|---|---|---|
 | `GET /api/v1/categories` | `STUDENT`, `ADMIN` | `200` `CategoryResponse[]` (sorted by `name`) | — |
 | `POST /api/v1/admin/categories` | `ADMIN` | `201` `CategoryResponse` | `400 VALIDATION_FAILED`, `409 CATEGORY_NAME_TAKEN` |
-| `PUT /api/v1/admin/categories/{id}` | `ADMIN` | `200` `CategoryResponse` | `400 VALIDATION_FAILED`, `404 CATEGORY_NOT_FOUND`, `409 CATEGORY_NAME_TAKEN` |
-| `DELETE /api/v1/admin/categories/{id}` | `ADMIN` | `204` | `404 CATEGORY_NOT_FOUND`, `409 CATEGORY_IN_USE` |
+| `PUT /api/v1/admin/categories/{id}` | `ADMIN` | `200` `CategoryResponse` | `400 VALIDATION_FAILED` / `INVALID_PARAMETER`, `404 CATEGORY_NOT_FOUND`, `409 CATEGORY_NAME_TAKEN` / `STALE_VERSION` (optional `version`; when sent, mismatch gives 409) |
+| `DELETE /api/v1/admin/categories/{id}` | `ADMIN` | `204` | `400 INVALID_PARAMETER`, `404 CATEGORY_NOT_FOUND`, `409 CATEGORY_IN_USE` |
 | `GET /api/v1/lab-rooms` | `STUDENT`, `ADMIN` | `200` `LabRoomResponse[]` (sorted by `code`) | — |
-| `POST /api/v1/admin/lab-rooms` | `ADMIN` | `201` `LabRoomResponse` | `400 VALIDATION_FAILED`, `409 LAB_ROOM_CODE_TAKEN` |
-| `PUT /api/v1/admin/lab-rooms/{id}` | `ADMIN` | `200` `LabRoomResponse` | `400 VALIDATION_FAILED`, `404 LAB_ROOM_NOT_FOUND`, `409 LAB_ROOM_CODE_TAKEN` |
-| `DELETE /api/v1/admin/lab-rooms/{id}` | `ADMIN` | `204` | `404 LAB_ROOM_NOT_FOUND`, `409 LAB_ROOM_IN_USE` |
+| `POST /api/v1/admin/lab-rooms` | `ADMIN` | `201` `LabRoomResponse` | `400 VALIDATION_FAILED` / `INVALID_PARAMETER` (uppercase code > 20 chars), `409 LAB_ROOM_CODE_TAKEN` |
+| `PUT /api/v1/admin/lab-rooms/{id}` | `ADMIN` | `200` `LabRoomResponse` | `400 VALIDATION_FAILED` / `INVALID_PARAMETER`, `404 LAB_ROOM_NOT_FOUND`, `409 LAB_ROOM_CODE_TAKEN` / `STALE_VERSION` (optional `version`; when sent, mismatch gives 409) |
+| `DELETE /api/v1/admin/lab-rooms/{id}` | `ADMIN` | `204` | `400 INVALID_PARAMETER`, `404 LAB_ROOM_NOT_FOUND`, `409 LAB_ROOM_IN_USE` |
 
 ```json
-// CategoryRequest / CategoryResponse
-{ "id": 1, "name": "Oscilloscopes", "description": "Signal measurement equipment" }
+// CategoryRequest (optional version on PUT) / CategoryResponse
+{ "id": 1, "name": "Oscilloscopes", "description": "Signal measurement equipment", "version": 0 }
 
-// LabRoomRequest / LabRoomResponse (code is normalized to uppercase)
-{ "id": 1, "code": "EC105", "name": "Electronics Lab", "building": "EC" }
+// LabRoomRequest (optional version on PUT; code normalized to uppercase) / LabRoomResponse
+{ "id": 1, "code": "EC105", "name": "Electronics Lab", "building": "EC", "version": 0 }
 ```
 
 ---
@@ -667,10 +668,10 @@ All endpoints below require a valid token (`401 UNAUTHORIZED`); `/api/v1/admin/*
 | Method & Path | Access | Response | Errors |
 |---|---|---|---|
 | `GET /api/v1/assets` | `STUDENT`, `ADMIN` | `200` `PageResponse<AssetResponse>` | `400 INVALID_PARAMETER` |
-| `GET /api/v1/assets/{id}` | `STUDENT`, `ADMIN` | `200` `AssetResponse` | `404 ASSET_NOT_FOUND` (retired assets return 404 for students) |
-| `POST /api/v1/admin/assets` | `ADMIN` | `201` `AssetResponse` | `400 VALIDATION_FAILED`, `404 CATEGORY_NOT_FOUND` / `LAB_ROOM_NOT_FOUND`, `409 SERIAL_NUMBER_TAKEN` |
-| `PUT /api/v1/admin/assets/{id}` | `ADMIN` | `200` `AssetResponse` | `400 VALIDATION_FAILED`, `404 ASSET_NOT_FOUND` / `CATEGORY_NOT_FOUND` / `LAB_ROOM_NOT_FOUND`, `409 ASSET_RETIRED` / `STALE_VERSION` (optional `version`; when sent, mismatch gives 409) |
-| `POST /api/v1/admin/assets/{id}/retire` | `ADMIN` | `200` `AssetResponse` (`status: "RETIRED"`) | `404 ASSET_NOT_FOUND`, `409 ASSET_RETIRED` |
+| `GET /api/v1/assets/{id}` | `STUDENT`, `ADMIN` | `200` `AssetResponse` | `400 INVALID_PARAMETER`, `404 ASSET_NOT_FOUND` (retired assets return 404 for students) |
+| `POST /api/v1/admin/assets` | `ADMIN` | `201` `AssetResponse` | `400 VALIDATION_FAILED` / `INVALID_PARAMETER` (uppercase serial > 100 chars), `404 CATEGORY_NOT_FOUND` / `LAB_ROOM_NOT_FOUND`, `409 SERIAL_NUMBER_TAKEN` |
+| `PUT /api/v1/admin/assets/{id}` | `ADMIN` | `200` `AssetResponse` | `400 VALIDATION_FAILED` / `INVALID_PARAMETER`, `404 ASSET_NOT_FOUND` / `CATEGORY_NOT_FOUND` / `LAB_ROOM_NOT_FOUND`, `409 ASSET_RETIRED` / `STALE_VERSION` (optional `version`; when sent, mismatch gives 409) |
+| `POST /api/v1/admin/assets/{id}/retire` | `ADMIN` | `200` `AssetResponse` (`status: "RETIRED"`) | `400 INVALID_PARAMETER`, `404 ASSET_NOT_FOUND`, `409 ASSET_RETIRED` |
 
 `GET /api/v1/assets` optional query parameters:
 - `search`: case-insensitive substring match across `name`, `model`, and `serialNumber`

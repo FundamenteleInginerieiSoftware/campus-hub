@@ -38,7 +38,10 @@ public class LabRoomController {
     @Operation(summary = "Create a lab room")
     @ApiResponses({
         @ApiResponse(responseCode = "201", description = "Lab room created"),
-        @ApiResponse(responseCode = "400", description = "Validation failed (VALIDATION_FAILED)"),
+        @ApiResponse(
+                responseCode = "400",
+                description =
+                        "Validation failed or normalized code exceeds 20 chars (VALIDATION_FAILED, INVALID_PARAMETER)"),
         @ApiResponse(responseCode = "409", description = "Lab room code already exists (LAB_ROOM_CODE_TAKEN)")
     })
     public LabRoomResponse create(@Valid @RequestBody LabRoomRequest request) {
@@ -53,7 +56,9 @@ public class LabRoomController {
                 responseCode = "400",
                 description = "Validation failed or invalid lab room ID (VALIDATION_FAILED, INVALID_PARAMETER)"),
         @ApiResponse(responseCode = "404", description = "Lab room not found (LAB_ROOM_NOT_FOUND)"),
-        @ApiResponse(responseCode = "409", description = "Lab room code already exists (LAB_ROOM_CODE_TAKEN)")
+        @ApiResponse(
+                responseCode = "409",
+                description = "Lab room code already exists or stale version (LAB_ROOM_CODE_TAKEN, STALE_VERSION)")
     })
     public LabRoomResponse update(@PathVariable Long id, @Valid @RequestBody LabRoomRequest request) {
         return labRoomService.update(id, request);
