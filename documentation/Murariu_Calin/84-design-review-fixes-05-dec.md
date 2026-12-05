@@ -3,7 +3,7 @@
 **Role:** Member 3 (Reservations, Auto-Reassignment Engine & Booking UI)  
 **Date:** 2026-12-05  
 **Files:** `frontend/src/pages/MyReservationsPage.tsx`, `frontend/src/pages/MaintenanceSimulatorPage.tsx`, `frontend/src/pages/maintenanceSimulatorHelpers.ts` (new), `frontend/src/pages/maintenanceSimulatorHelpers.test.ts` (new), `frontend/src/components/CalendarBookingView.tsx`, `frontend/src/components/reservation/CalendarWeekGrid.tsx`, `frontend/src/components/reservation/BookingConfirmationPanel.tsx`, `frontend/src/components/reservation/HoldCountdown.tsx`, `frontend/src/components/reservation/MyUsageCard.tsx`, `frontend/src/components/reservation/PhoneReservationList.tsx` (new), `frontend/src/components/reservation/ReservationQueueBanners.tsx`, `frontend/src/components/reservation/ReservationSummaryCards.tsx`, `frontend/src/components/reservation/TransferReservationModal.tsx`, `frontend/src/components/reservation/reassignmentAlerts.ts` (new), `frontend/src/components/reservation/reassignmentAlerts.test.ts` (new), `frontend/src/components/reservation/reservationColumns.tsx`, `frontend/src/components/reservation/useMyReservationsState.ts`  
-**PR:** #TBD (Closes #469; 5 Dec Impeccable design review findings F2, F4, F9, F11, F13, F24, F31, F32, F42, F43, and colour rules)
+**PR:** #506 (Closes #469; 5 Dec Impeccable design review findings F2, F4, F9, F11, F13, F24, F31, F32, F42, F43, and colour rules)
 
 ---
 
