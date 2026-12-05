@@ -34,6 +34,7 @@ import {
 } from '../api/incidents.ts'
 import { fetchAssetSummary, type AssetSummary } from '../api/reservations.ts'
 import { useAuth } from '../auth/useAuth.ts'
+import AffectedBookingsCard from '../components/AffectedBookingsCard.tsx'
 import CloseIncidentModal from '../components/CloseIncidentModal.tsx'
 import PhotoPicker from '../components/PhotoPicker.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
@@ -311,6 +312,9 @@ function IncidentDetails({ id }: { id: string | undefined }) {
                 </Row>
               </Stack>
             </Paper>
+
+            {/* F40: what this report did to other students' bookings (admins only, the endpoint is admin-only). */}
+            {isAdmin && <AffectedBookingsCard incidentId={incident.id} refreshKey={incident.status} />}
           </Stack>
         </Grid.Col>
 
