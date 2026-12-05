@@ -12,6 +12,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -45,25 +48,41 @@ public class LiveStreamController {
         @ApiResponse(responseCode = "401", description = "Unauthorized (missing/invalid JWT or account disabled)"),
         @ApiResponse(responseCode = "409", description = "Too many open tabs for this account (LIVE_STREAM_LIMIT)")
     })
-    public SseEmitter stream(HttpServletResponse response) {
+    public SseEmitter stream(HttpServletResponse response, Authentication authentication) {
         Long userId = currentUser.id();
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         SseEmitter emitter = liveStreams.open(userId);
-        // Close the tiny race where an admin disables the account right after the JWT filter
-        // checked it and before liveStreams.open() registered this emitter (so the disable
-        // listener already ran). Dropping only this emitter in finally also prevents leaking a
-        // never-started emitter (which has no async timeout) if the DB lookup itself throws.
+        // Close the tiny race where an admin disables the account or the user changes/resets their
+        // password right after the JWT filter checked it and before liveStreams.open() registered this
+        // emitter (so the revoke/disable listener already ran). Dropping only this emitter in finally
+        // also prevents leaking a never-started emitter if the DB lookup itself throws.
         boolean active = false;
         try {
-            active = userApi.findActiveRole(userId).isPresent();
+            if (authentication instanceof JwtAuthenticationToken jwtAuth) {
+                int tokenVersion = extractTokenVersion(jwtAuth.getToken());
+                active = userApi.findActiveRoleForTokenVersion(userId, tokenVersion)
+                        .isPresent();
+            } else {
+                active = userApi.findActiveRole(userId).isPresent();
+            }
         } finally {
             if (!active) {
                 liveStreams.close(userId, emitter);
             }
         }
         if (!active) {
-            throw new UnauthorizedException("Account is disabled");
+            throw new UnauthorizedException("Account is disabled or session has been revoked");
         }
         return emitter;
+    }
+
+    // Matches SecurityConfig's "ver" claim parsing: missing = 0; only int-range numbers are valid.
+    private static int extractTokenVersion(Jwt jwt) {
+        return switch (jwt.getClaims().get("ver")) {
+            case null -> 0;
+            case Integer version -> version;
+            case Long version when version >= Integer.MIN_VALUE && version <= Integer.MAX_VALUE -> version.intValue();
+            default -> throw new UnauthorizedException("The token has an invalid version");
+        };
     }
 }

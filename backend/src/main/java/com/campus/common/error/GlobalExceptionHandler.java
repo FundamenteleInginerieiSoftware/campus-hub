@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.ErrorResponse;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.util.DisconnectedClientHelper;
 
 /**
@@ -143,8 +145,16 @@ public class GlobalExceptionHandler {
                 HttpStatus.CONTENT_TOO_LARGE, "PHOTO_TOO_LARGE", "Uploaded file exceeds the maximum allowed size");
     }
 
+    // Bug fixed (#468): malformed multipart/form-data (e.g. missing boundary or truncated body) threw
+    // generic MultipartException and fell through to handleUnexpected (500 + ERROR log). Spring still
+    // routes the more specific MaxUploadSizeExceededException subclass to handleMaxUploadSize (413).
+    @ExceptionHandler(MultipartException.class)
+    public ProblemDetail handleMalformedMultipart(MultipartException ex) {
+        return buildProblem(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "Malformed multipart request");
+    }
+
     @ExceptionHandler(Exception.class)
-    public ProblemDetail handleUnexpected(Exception ex) {
+    public ResponseEntity<ProblemDetail> handleUnexpected(Exception ex) {
         // Closed browser tabs / aborted SSE connections are normal client disconnects, not server
         // errors; returning null avoids logging ERROR lines that trip CloudWatch alarms (#402).
         if (DisconnectedClientHelper.isClientDisconnectedException(ex)) {
@@ -157,11 +167,18 @@ public class GlobalExceptionHandler {
             HttpStatus status = HttpStatus.resolve(spring.getStatusCode().value());
             if (status == null) {
                 log.warn("Unrecognized HTTP status {} on ErrorResponse; falling back to 500", spring.getStatusCode());
-                return buildProblem(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "An unexpected error occurred");
+                return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                        .body(buildProblem(
+                                HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "An unexpected error occurred"));
             }
-            return buildProblem(status, status.name(), spring.getBody().getDetail());
+            // Bug fixed (#468): returning bare ProblemDetail dropped ErrorResponse headers such as the
+            // RFC 9110 Allow header on 405 Method Not Allowed. Preserve spring.getHeaders().
+            return ResponseEntity.status(status)
+                    .headers(spring.getHeaders())
+                    .body(buildProblem(status, status.name(), spring.getBody().getDetail()));
         }
         log.error("Unexpected error", ex);
-        return buildProblem(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "An unexpected error occurred");
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(buildProblem(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "An unexpected error occurred"));
     }
 }

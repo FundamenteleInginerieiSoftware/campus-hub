@@ -17,11 +17,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.core.MethodParameter;
 import org.springframework.data.core.PropertyReferenceException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.validation.BindingResult;
@@ -29,12 +31,14 @@ import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
 import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.ErrorResponseException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 class GlobalExceptionHandlerTest {
@@ -250,13 +254,38 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void mapsMalformedMultipartTo400MalformedRequest() {
+        MultipartException ex = new MultipartException("Current request is not a multipart request");
+
+        ProblemDetail problem = handler.handleMalformedMultipart(ex);
+
+        assertEquals(400, problem.getStatus());
+        assertEquals("MALFORMED_REQUEST", problem.getProperties().get("code"));
+        assertEquals("Malformed multipart request", problem.getDetail());
+    }
+
+    @Test
     void preservesSpringErrorResponseStatusInUnexpectedHandler() {
         NoResourceFoundException ex = new NoResourceFoundException(HttpMethod.GET, "api/v1/unknown", "api/v1/unknown");
 
-        ProblemDetail problem = handler.handleUnexpected(ex);
+        ResponseEntity<ProblemDetail> response = handler.handleUnexpected(ex);
 
+        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+        ProblemDetail problem = response.getBody();
         assertEquals(HttpStatus.NOT_FOUND.value(), problem.getStatus());
         assertEquals("NOT_FOUND", problem.getProperties().get("code"));
+    }
+
+    @Test
+    void preservesAllowHeaderOn405MethodNotAllowed() {
+        HttpRequestMethodNotSupportedException ex =
+                new HttpRequestMethodNotSupportedException("DELETE", List.of("GET", "POST"));
+
+        ResponseEntity<ProblemDetail> response = handler.handleUnexpected(ex);
+
+        assertEquals(HttpStatus.METHOD_NOT_ALLOWED, response.getStatusCode());
+        assertEquals(List.of("GET, POST"), response.getHeaders().get(HttpHeaders.ALLOW));
+        assertEquals("METHOD_NOT_ALLOWED", response.getBody().getProperties().get("code"));
     }
 
     @Test
@@ -290,8 +319,10 @@ class GlobalExceptionHandlerTest {
     void fallsBackTo500WhenErrorResponseHasNonStandardHttpStatus() {
         ErrorResponseException ex = new ErrorResponseException(HttpStatusCode.valueOf(599));
 
-        ProblemDetail problem = handler.handleUnexpected(ex);
+        ResponseEntity<ProblemDetail> response = handler.handleUnexpected(ex);
 
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
+        ProblemDetail problem = response.getBody();
         assertEquals(500, problem.getStatus());
         assertEquals("INTERNAL_ERROR", problem.getProperties().get("code"));
         assertEquals("An unexpected error occurred", problem.getDetail());
@@ -299,8 +330,11 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void hidesInternalDetailsOnUnexpectedException() {
-        ProblemDetail problem = handler.handleUnexpected(new RuntimeException("select * from secret_table failed"));
+        ResponseEntity<ProblemDetail> response =
+                handler.handleUnexpected(new RuntimeException("select * from secret_table failed"));
 
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
+        ProblemDetail problem = response.getBody();
         assertEquals(500, problem.getStatus());
         assertEquals("An unexpected error occurred", problem.getDetail());
         assertEquals("INTERNAL_ERROR", problem.getProperties().get("code"));

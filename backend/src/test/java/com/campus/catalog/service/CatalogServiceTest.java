@@ -133,11 +133,11 @@ class CatalogServiceTest {
 
     @Test
     void isBookableReturnsTrueOnlyWhenAvailable() {
-        Asset asset = new Asset("Osciloscop", "DS1054Z", "OSC-101", "Descriere", category, labRoom, FIXED_NOW);
-        when(assetRepository.findById(1L)).thenReturn(Optional.of(asset));
+        when(assetRepository.existsByIdAndStatus(1L, AssetStatus.AVAILABLE))
+                .thenReturn(true)
+                .thenReturn(false);
 
         assertTrue(catalogService.isBookable(1L));
-        asset.markUnderMaintenance(FIXED_NOW);
         assertFalse(catalogService.isBookable(1L));
     }
 
