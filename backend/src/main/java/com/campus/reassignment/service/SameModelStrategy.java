@@ -28,14 +28,27 @@ class SameModelStrategy implements SubstituteStrategy {
     }
 
     @Override
-    public List<AssetSummary> findCandidates(ReservationSummary reservation, AssetSummary damaged) {
-        List<AssetSummary> candidates = catalogApi.findAvailableByModel(damaged.model(), damaged.id());
+    public boolean supportsLazyPool() {
+        return true;
+    }
 
-        return candidates.stream()
+    @Override
+    public List<AssetSummary> orderedPool(AssetSummary damaged) {
+        return catalogApi.findAvailableByModel(damaged.model(), damaged.id()).stream()
                 .filter(candidate -> candidate.status() == AssetStatus.AVAILABLE)
                 .sorted(ReassignmentService.sameRoomFirst(damaged.labRoomId()))
-                .filter(candidate -> reservationApi.isAssetFree(
-                        candidate.id(), reservation.start(), reservation.end(), reservation.id()))
+                .toList();
+    }
+
+    @Override
+    public boolean isCandidateFree(ReservationSummary reservation, AssetSummary candidate) {
+        return reservationApi.isAssetFree(candidate.id(), reservation.start(), reservation.end(), reservation.id());
+    }
+
+    @Override
+    public List<AssetSummary> findCandidates(ReservationSummary reservation, AssetSummary damaged) {
+        return orderedPool(damaged).stream()
+                .filter(candidate -> isCandidateFree(reservation, candidate))
                 .toList();
     }
 }

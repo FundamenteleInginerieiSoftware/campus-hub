@@ -359,4 +359,37 @@ class ReassignmentBookingProcessorTest {
             Thread.interrupted();
         }
     }
+
+    @Test
+    @DisplayName("processSingleBooking uses orderedPool and isCandidateFree cleanly when supportsLazyPool is true")
+    void processSingleBookingUsesLazyPoolAndShortCircuitsOnFirstFreeCandidate() {
+        AssetSummary busySub = new AssetSummary(20L, "Busy Scope", "DS1054Z", 1L, 101L, AssetStatus.AVAILABLE);
+        AssetSummary freeSub = new AssetSummary(30L, "Free Scope", "DS1054Z", 1L, 101L, AssetStatus.AVAILABLE);
+        AssetSummary unusedSub = new AssetSummary(40L, "Unused Scope", "DS1054Z", 1L, 101L, AssetStatus.AVAILABLE);
+
+        when(strategy1.supportsLazyPool()).thenReturn(true);
+        when(strategy1.name()).thenReturn("SameModelStrategy");
+        when(strategy1.orderedPool(damagedAsset)).thenReturn(List.of(busySub, freeSub, unusedSub));
+        when(strategy1.isCandidateFree(booking, busySub)).thenReturn(false);
+        when(strategy1.isCandidateFree(booking, freeSub)).thenReturn(true);
+        when(reservationApi.moveToAsset(50L, 10L, 30L, "Incident #100")).thenReturn(Optional.of(1L));
+
+        Optional<ReassignmentBookingProcessor.ReassignmentExecutionResult> result =
+                processor.processSingleBooking(event, booking, damagedAsset);
+
+        assertThat(result)
+                .as(
+                        "lazy-pool strategy must pick the first free substitute; see ReassignmentBookingProcessor.processSingleBooking")
+                .isPresent();
+        assertThat(result.get().substituteAssetName())
+                .as(
+                        "second candidate #30 must be chosen after busy #20 is skipped; see ReassignmentBookingProcessor.processSingleBooking")
+                .isEqualTo("Free Scope");
+        verify(strategy1, never().description("findCandidates must not be called when supportsLazyPool is true"))
+                .findCandidates(any(), any());
+        verify(strategy1, never().description("remaining candidates must not be queried after finding a substitute"))
+                .isCandidateFree(booking, unusedSub);
+        verify(strategy2, never().description("secondary strategy must not be evaluated after strategy1 succeeds"))
+                .orderedPool(any());
+    }
 }

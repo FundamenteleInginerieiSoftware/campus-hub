@@ -60,8 +60,12 @@ public class ReservationController {
                 responseCode = "400",
                 description = "Validation failed on request body (VALIDATION_FAILED, MALFORMED_REQUEST)"),
         @ApiResponse(responseCode = "401", description = "Unauthorized (missing or invalid JWT)"),
-        @ApiResponse(responseCode = "404", description = "Asset not found"),
-        @ApiResponse(responseCode = "409", description = "Booking conflict, quota exceeded, or outside opening hours")
+        @ApiResponse(responseCode = "403", description = "Account disabled (USER_DISABLED)"),
+        @ApiResponse(responseCode = "404", description = "Asset not found (ASSET_NOT_FOUND)"),
+        @ApiResponse(
+                responseCode = "409",
+                description =
+                        "Booking conflict (RESERVATION_CONFLICT, SLOT_HELD), quota exceeded, or outside opening hours")
     })
     @PostMapping
     public ResponseEntity<ReservationResponse> create(
@@ -192,7 +196,7 @@ public class ReservationController {
         @ApiResponse(responseCode = "200", description = "Reservation cancelled successfully"),
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
         @ApiResponse(responseCode = "404", description = "Reservation not found"),
-        @ApiResponse(responseCode = "409", description = "Cancellation not allowed or invalid state transition")
+        @ApiResponse(responseCode = "409", description = "Cancellation not allowed (not CONFIRMED or past start time)")
     })
     @PostMapping("/{id}/cancel")
     public ResponseEntity<ReservationResponse> cancel(@PathVariable Long id) {
@@ -204,11 +208,16 @@ public class ReservationController {
             description = "Reserves multiple assets simultaneously in a single atomic transaction; deadlock-free")
     @ApiResponses({
         @ApiResponse(responseCode = "201", description = "Bundle reservations created successfully"),
-        @ApiResponse(responseCode = "400", description = "Validation failed, invalid bundle size, or bad time slot"),
+        @ApiResponse(
+                responseCode = "400",
+                description = "Validation failed on request body (VALIDATION_FAILED, MALFORMED_REQUEST)"),
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
+        @ApiResponse(responseCode = "403", description = "Account disabled (USER_DISABLED)"),
+        @ApiResponse(responseCode = "404", description = "Asset not found (ASSET_NOT_FOUND)"),
         @ApiResponse(
                 responseCode = "409",
-                description = "Conflict on any asset, asset not bookable, or student quota exceeded")
+                description =
+                        "Invalid bundle/slot rule, conflict on any asset, asset not bookable, or student quota exceeded")
     })
     @PostMapping("/bundle")
     public ResponseEntity<MultiAssetReservationResponse> createBundle(
@@ -259,12 +268,16 @@ public class ReservationController {
             description = "Extends the end time of a CONFIRMED or CHECKED_OUT reservation atomically")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Reservation successfully extended"),
-        @ApiResponse(responseCode = "400", description = "Invalid time range or alignment"),
+        @ApiResponse(
+                responseCode = "400",
+                description = "Validation failed on request body (VALIDATION_FAILED, MALFORMED_REQUEST)"),
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
+        @ApiResponse(responseCode = "403", description = "Account disabled (USER_DISABLED)"),
         @ApiResponse(responseCode = "404", description = "Reservation not found"),
         @ApiResponse(
                 responseCode = "409",
-                description = "Extension conflict on subsequent slot, duration exceeded, or invalid status")
+                description =
+                        "Invalid time range/alignment, extension conflict on subsequent slot, duration exceeded, or invalid status")
     })
     @PostMapping("/{id}/extend")
     public ResponseEntity<ReservationResponse> extend(
@@ -306,6 +319,7 @@ public class ReservationController {
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Transfer accepted and reservation ownership transferred"),
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
+        @ApiResponse(responseCode = "403", description = "Account disabled (USER_DISABLED)"),
         @ApiResponse(responseCode = "404", description = "Transfer not found"),
         @ApiResponse(responseCode = "409", description = "Active quota exceeded or reservation expired")
     })

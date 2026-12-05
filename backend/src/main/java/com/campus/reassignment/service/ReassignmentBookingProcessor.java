@@ -114,9 +114,16 @@ class ReassignmentBookingProcessor {
             AssetSummary sourceAsset) {
         Set<Long> attemptedCandidateIds = new HashSet<>();
         for (SubstituteStrategy strategy : strategies) {
-            for (AssetSummary candidate : strategy.findCandidates(booking, sourceAsset)) {
-                // Bug fixed (#149): remember tried candidate IDs across strategies so a busy unit isn't retried twice.
+            boolean useLazyPool = strategy.supportsLazyPool();
+            List<AssetSummary> candidates =
+                    useLazyPool ? strategy.orderedPool(sourceAsset) : strategy.findCandidates(booking, sourceAsset);
+            for (AssetSummary candidate : candidates) {
+                // Bug fixed (#149): remember tried candidate IDs across strategies so a busy unit isn't retried twice,
+                // and check availability lazily so remaining units aren't queried once one substitute succeeds.
                 if (!attemptedCandidateIds.add(candidate.id())) {
+                    continue;
+                }
+                if (useLazyPool && !strategy.isCandidateFree(booking, candidate)) {
                     continue;
                 }
                 Optional<Optional<ReassignmentExecutionResult>> terminalOutcome =

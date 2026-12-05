@@ -79,7 +79,7 @@ public class AdminReservationController {
         @ApiResponse(
                 responseCode = "409",
                 description =
-                        "Check-out window closed, asset not bookable, active holder already exists, or invalid state")
+                        "Check-out window closed, booking owner disabled (BOOKING_OWNER_DISABLED), asset not bookable, active holder already exists, or invalid state")
     })
     @PostMapping("/{id}/check-out")
     public ResponseEntity<ReservationResponse> checkOut(@PathVariable Long id) {
