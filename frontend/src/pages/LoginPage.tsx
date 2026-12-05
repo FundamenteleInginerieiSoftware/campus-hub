@@ -1,4 +1,5 @@
 import { Alert, Anchor, Button, Code, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
+import { IconUser } from '@tabler/icons-react'
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router'
 import { errorMessage } from '../api/errorMessages.ts'
@@ -105,19 +106,35 @@ export default function LoginPage() {
             Test accounts (password: <Code>password</Code>)
           </Text>
           {/* size "compact-sm" instead of "xs": same full-width buttons with the full e-mail, a little shorter, so the
-              page fits a laptop screen (657 px) without a scroll bar. Only shown in npm run dev, never in the build. */}
+              page fits a laptop screen (657 px) without a scroll bar. Only shown in npm run dev, never in the build.
+              5 Dec critique F38: with a grey border on white they looked like more fields to fill in. Now they are
+              light grey buttons with a person icon and "Fill" on the right, so they read as "click to fill the form". */}
           {DEMO_ACCOUNTS.map((account) => (
             <Button
               key={account}
-              variant="default"
+              variant="light"
+              color="gray"
               size="compact-sm"
               justify="space-between"
+              // No border, also in dark mode where colour rule 7 (theme.css) outlines light buttons: a border is
+              // exactly what made them look like inputs.
+              style={{ border: 'none' }}
+              rightSection={
+                <Text span size="xs" c="dimmed" aria-hidden="true">
+                  Fill
+                </Text>
+              }
               onClick={() => {
                 setEmail(account)
                 setPassword('password')
               }}
             >
-              {account}
+              {/* The icon sits inside the label: with justify="space-between" a leftSection would push the e-mail
+                  to the middle. A <span>, not a Mantine Group (a <div>), because a button may only hold inline content. */}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <IconUser size={14} aria-hidden="true" />
+                {account}
+              </span>
             </Button>
           ))}
         </Stack>
