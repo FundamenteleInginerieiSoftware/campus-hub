@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead, theme)
 **Date:** 2026-12-06
 **Files:** `frontend/src/format/dates.ts` (new), `frontend/src/format/dates.test.ts` (new), `frontend/src/api/incidents.ts`, `frontend/src/theme.ts`, my pages (`IncidentQueuePage`, `IncidentDetailsPage`, `MyIncidentsPage`, `AdminUsersPage`, `ReassignmentLogPage`, `AccountPage`), `docs/modules/frontend.md` ("Dates and badges"), `docs/status-notes/Visan_Stefania/fix-frontend-dates-and-badges.md`, this folder's README
-**PR:** #PR (Refs #467; 5 Dec Impeccable critique, findings F6, F8, F44, F45)
+**PR:** #519 (Refs #467; 5 Dec Impeccable critique, findings F6, F8, F44, F45)
 
 ---
 
