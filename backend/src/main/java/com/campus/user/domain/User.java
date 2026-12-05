@@ -91,9 +91,16 @@ public class User {
     // ---- user admin (Stefania, user.admin) ----------------------------------------------------
     // Only AdminUserService calls these, after its checks (not yourself, never the last admin).
 
-    /** Blocks the account: SecurityConfig rejects its token on the next request (401), login fails. */
+    /**
+     * Blocks the account: SecurityConfig rejects its token on the next request (401), login fails.
+     *
+     * <p>Bug fixed: disable() previously left tokenVersion unchanged, so re-enabling the account
+     * resurrected any pre-disable JWT for the rest of its 8-hour lifetime. Fix: bump tokenVersion
+     * here so pre-disable JWTs stay permanently invalid even after re-enable.
+     */
     public void disable() {
         this.enabled = false;
+        this.tokenVersion++;
     }
 
     public void enable() {

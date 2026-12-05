@@ -1,7 +1,7 @@
 import { ActionIcon, Alert, Anchor, Badge, Button, Group, SegmentedControl, Text, Tooltip } from '@mantine/core'
-import { IconCheck, IconMail, IconPhoto, IconTool, IconX } from '@tabler/icons-react'
+import { IconCheck, IconMail, IconPhoto, IconTool, IconUser, IconX } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { fetchAdminUser, type AdminUser } from '../api/adminUsers.ts'
 import {
   fetchAdminIncidents,
@@ -39,12 +39,18 @@ const FILTERS: { value: Filter; label: string }[] = [
 type Closing = { incident: Incident; outcome: 'resolve' | 'reject' }
 
 /**
- * Incident queue (admin): every reported problem, newest first, filtered by status.
+ * Incident queue (admin): every reported problem, filtered by status. Open and In repair come most urgent first
+ * (the backend sorts: CRITICAL to LOW, then the oldest); the other tabs newest first. ?reporterId=N (the
+ * "Reports" link on Users) shows only that user's reports, starting on "All".
  * OPEN → Start repair → IN_REPAIR → Resolve; OPEN or IN_REPAIR → Reject. RESOLVED and REJECTED are final.
  * The backend decides what happens to the equipment (back to AVAILABLE when no other incident is open).
  */
 export default function IncidentQueuePage() {
-  const [filter, setFilter] = useState<Filter>('OPEN')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const reporterParam = Number(searchParams.get('reporterId'))
+  // Anything that is not a positive whole number is ignored, so a typo shows the whole queue instead of a 400.
+  const reporterId = Number.isInteger(reporterParam) && reporterParam > 0 ? reporterParam : null
+  const [filter, setFilter] = useState<Filter>(reporterId !== null ? 'ALL' : 'OPEN')
   const [pageData, setPageData] = useState<PageResponse<Incident> | null>(null)
   const [pageNumber, setPageNumber] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -69,7 +75,7 @@ export default function IncidentQueuePage() {
     let ignore = false
     // Set when this page came back empty and we move to the previous one: the next load ends the spinner.
     let movedBack = false
-    fetchAdminIncidents(filter === 'ALL' ? null : filter, pageNumber, PAGE_SIZE)
+    fetchAdminIncidents(filter === 'ALL' ? null : filter, pageNumber, PAGE_SIZE, reporterId)
       .then(async (response) => {
         if (ignore) return
         // The last row of a later page was just moved to another status: go back one page.
@@ -83,7 +89,9 @@ export default function IncidentQueuePage() {
 
         // A failed lookup only shows "#id" instead of the name; it is not an error for the page.
         const assetIds = [...new Set(response.content.map((i) => i.assetId))].filter((id) => !assetsRef.current[id])
-        const userIds = [...new Set(response.content.map((i) => i.reportedById))].filter((id) => !usersRef.current[id])
+        // The filtered reporter too, so the banner shows a name even when they have no report with this status.
+        const reporterIds = response.content.map((i) => i.reportedById).concat(reporterId !== null ? [reporterId] : [])
+        const userIds = [...new Set(reporterIds)].filter((id) => !usersRef.current[id])
         const [foundAssets, foundUsers] = await Promise.all([
           Promise.all(assetIds.map((id) => fetchAssetSummary(id).catch(() => null))),
           Promise.all(userIds.map((id) => fetchAdminUser(id).catch(() => null))),
@@ -111,7 +119,7 @@ export default function IncidentQueuePage() {
     return () => {
       ignore = true
     }
-  }, [filter, pageNumber, reloadToken])
+  }, [filter, pageNumber, reloadToken, reporterId])
 
   function reload() {
     setLoading(true)
@@ -120,6 +128,14 @@ export default function IncidentQueuePage() {
 
   function handleFilterChange(value: string) {
     setFilter(value as Filter)
+    setPageNumber(0)
+    setPageData(null)
+    setLoading(true)
+    setNotice(null)
+  }
+
+  function clearReporter() {
+    setSearchParams({}, { replace: true })
     setPageNumber(0)
     setPageData(null)
     setLoading(true)
@@ -332,7 +348,7 @@ export default function IncidentQueuePage() {
     <>
       <PageHeader
         title="Incident queue"
-        description="Reported problems, newest first. High/Critical reports and repairs in progress keep the equipment out of use; Low/Medium stay in use until you start the repair. Closing the last one makes it available again."
+        description="Reported problems, most urgent first (Critical to Low, then the oldest). High/Critical reports and repairs in progress keep the equipment out of use; Low/Medium stay in use until you start the repair. Closing the last one makes it available again."
       />
 
       {/* aria-label: without it a screen reader only says "radio group" (#467 item 17). */}
@@ -344,6 +360,22 @@ export default function IncidentQueuePage() {
         mb="md"
       />
 
+      {reporterId !== null && (
+        <Alert color="gray" icon={<IconUser size={18} />} mb="md">
+          <Group justify="space-between" gap="xs">
+            <Text size="sm">
+              Showing only the reports by{' '}
+              <Text span fw={600}>
+                {users[reporterId]?.fullName ?? `user #${reporterId}`}
+              </Text>
+              .
+            </Text>
+            <Button size="xs" variant="subtle" color="gray" onClick={clearReporter}>
+              Show all reporters
+            </Button>
+          </Group>
+        </Alert>
+      )}
       {notice && (
         <Alert color="green" icon={<IconCheck size={18} />} withCloseButton onClose={() => setNotice(null)} mb="md">
           {notice}
@@ -362,7 +394,13 @@ export default function IncidentQueuePage() {
           setPageNumber(next)
         }}
         loading={loading}
-        emptyText={filter === 'OPEN' ? 'No open incidents. Nothing to triage.' : 'No incidents with this status.'}
+        emptyText={
+          reporterId !== null
+            ? 'No reports from this user with this status.'
+            : filter === 'OPEN'
+              ? 'No open incidents. Nothing to triage.'
+              : 'No incidents with this status.'
+        }
       />
 
       {closing && (

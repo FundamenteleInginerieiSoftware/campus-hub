@@ -9,12 +9,13 @@ import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface IncidentReportRepository extends JpaRepository<IncidentReport, Long> {
-
-    Page<IncidentReport> findByStatus(IncidentStatus status, Pageable pageable);
+// JpaSpecificationExecutor: the admin queue's optional filters and order (IncidentSpecifications).
+public interface IncidentReportRepository
+        extends JpaRepository<IncidentReport, Long>, JpaSpecificationExecutor<IncidentReport> {
 
     // My incidents: only the ones this user reported.
     Page<IncidentReport> findByReportedById(Long reportedById, Pageable pageable);
