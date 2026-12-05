@@ -82,7 +82,7 @@ class AdminIncidentControllerTest {
     @WithMockUser(roles = "ADMIN")
     @DisplayName("GET admin list returns every incident, page 0 of 20 by default")
     void listReturnsPage() throws Exception {
-        when(incidentService.getAllIncidents(null, 0, 20))
+        when(incidentService.getAllIncidents(null, null, 0, 20))
                 .thenReturn(new PageResponse<>(List.of(withStatus(IncidentStatus.OPEN, null)), 0, 20, 1, 1));
 
         mockMvc.perform(get("/api/v1/admin/incidents"))
@@ -94,18 +94,19 @@ class AdminIncidentControllerTest {
 
     @Test
     @WithMockUser(roles = "ADMIN")
-    @DisplayName("GET admin list passes the status filter, page and size on to the service")
+    @DisplayName("GET admin list passes the status and reporter filters, page and size on to the service")
     void listWithFilterAndPage() throws Exception {
-        when(incidentService.getAllIncidents(IncidentStatus.IN_REPAIR, 2, 50))
+        when(incidentService.getAllIncidents(IncidentStatus.IN_REPAIR, 7L, 2, 50))
                 .thenReturn(new PageResponse<>(List.of(), 2, 50, 0, 0));
 
         mockMvc.perform(get("/api/v1/admin/incidents")
                         .param("status", "IN_REPAIR")
+                        .param("reporterId", "7")
                         .param("page", "2")
                         .param("size", "50"))
                 .andExpect(status().isOk());
 
-        verify(incidentService).getAllIncidents(IncidentStatus.IN_REPAIR, 2, 50);
+        verify(incidentService).getAllIncidents(IncidentStatus.IN_REPAIR, 7L, 2, 50);
     }
 
     @Test
@@ -123,7 +124,7 @@ class AdminIncidentControllerTest {
     @WithMockUser(roles = "ADMIN")
     @DisplayName("GET admin list returns 400 INVALID_PARAMETER for a size over 100")
     void listWithTooBigSizeReturns400() throws Exception {
-        when(incidentService.getAllIncidents(null, 0, 500))
+        when(incidentService.getAllIncidents(null, null, 0, 500))
                 .thenThrow(new InvalidParameterException("Page size must be between 1 and 100"));
 
         mockMvc.perform(get("/api/v1/admin/incidents").param("size", "500"))
