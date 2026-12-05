@@ -555,6 +555,11 @@ public class ReservationService implements ReservationApi {
         return reservationQueryService.findById(reservationId);
     }
 
+    @Override
+    public Map<Long, Long> findOwnerIdsByReservationIds(Collection<Long> reservationIds) {
+        return reservationQueryService.findOwnerIdsByReservationIds(reservationIds);
+    }
+
     /**
      * Cancels all upcoming CONFIRMED reservations for the specified user (e.g. when an admin disables their account).
      *

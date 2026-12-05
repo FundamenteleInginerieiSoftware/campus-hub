@@ -3,7 +3,7 @@
 The single source of truth for the REST API: conventions, security rules, auth, error format and every error `code`.
 **Update this file in the same PR as any API change.** Stefania's frontend types and messages are built from it.
 
-Status: **draft (2026-10-21)**. Sections 1–4 are Matei's; the error format (§4) must be confirmed with Liviu, who owns `GlobalExceptionHandler`. Module owners add their endpoints in §6.
+Status: **current (2026-12-05)**. Sections 1–4 are Matei's; the error format (§4) matches Liviu's `GlobalExceptionHandler`. Module owners keep their endpoints current in §6.
 
 ---
 
@@ -93,7 +93,7 @@ Checks that run **before** the rules above (the token checks only when a token i
 | Rule | Value |
 |---|---|
 | Email | trimmed, stored lowercase, unique → `409 EMAIL_TAKEN` |
-| Password | 8–72 characters **and** at most 72 bytes (BCrypt's limit; "ș" counts as 2) → else `400 VALIDATION_FAILED` 🟡 confirm |
+| Password | 8–72 characters **and** at most 72 bytes (BCrypt's limit; "ș" counts as 2) → else `400 VALIDATION_FAILED` |
 | Full name | 1–100 characters |
 | Wrong email **or** wrong password | the **same** `401 INVALID_CREDENTIALS`, so nobody can test which emails exist |
 | Disabled user | `401 INVALID_CREDENTIALS` as well |
@@ -226,7 +226,7 @@ Each owner adds their endpoints here (method + path, access, request/response JS
 
 | Module | Owner | Base paths |
 |---|---|---|
-| Auth / users | Matei (auth), Stefania (admin) | `/api/v1/auth/**`, `/api/v1/users/me`, `/api/v1/admin/users/**` |
+| Auth / users | Matei (auth), Stefania (admin) | `/api/v1/auth/**`, `/api/v1/users/me/**`, `/api/v1/admin/pickup-pass/**`, `/api/v1/admin/users/**` |
 | Catalog / Shared | Liviu | `/api/v1/assets`, `/api/v1/categories`, `/api/v1/lab-rooms`, `/api/v1/admin/assets`, `/api/v1/admin/categories`, `/api/v1/admin/lab-rooms`, `/api/v1/admin/audit-logs` |
 | Reservations | Calin | `/api/v1/reservations/**`, `/api/v1/calendar/**`, `/api/v1/admin/reservations/**`, `/api/v1/admin/reassignments/**` |
 | Incidents | Stefania | `/api/v1/incidents/**`, `/api/v1/admin/incidents/**` |
@@ -339,7 +339,7 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
 | `POST /api/v1/admin/reservations/{id}/return` | Admin | – | `200` + `ReservationResponse` | `404 RESERVATION_NOT_FOUND`, `409 INVALID_RESERVATION_STATUS_TRANSITION` |
 | `POST /api/v1/admin/reservations/users/{userId}/cancel-upcoming` | Admin | – | `200` + `BatchCancelResponse` | `400 VALIDATION_FAILED`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 USER_NOT_FOUND` (optional query param `reason`, max 255 chars; cancels upcoming CONFIRMED bookings and auto-cancels pending transfer offers) |
 | `POST /api/v1/admin/reservations/jobs/run-lifecycle` | Admin | – | `200` + `LifecycleSweepSummary` | `401 UNAUTHORIZED`, `403 FORBIDDEN` |
-| `GET /api/v1/admin/reassignments?page=0&size=20` | Admin | – | `200` + `PageResponse<ReassignmentLogResponse>` | `400 VALIDATION_FAILED`, `400 INVALID_PARAMETER`, `401 UNAUTHORIZED`, `403 FORBIDDEN` |
+| `GET /api/v1/admin/reassignments?page=0&size=20&incidentId=&outcome=` | Admin | – | `200` + `PageResponse<ReassignmentLogResponse>` | `400 VALIDATION_FAILED`, `400 INVALID_PARAMETER`, `401 UNAUTHORIZED`, `403 FORBIDDEN` (optional filters `incidentId` (>= 1) and `outcome` (`REASSIGNED \| FORCE_CANCELLED`)) |
 | `POST /api/v1/admin/reassignments/simulate` | Admin | `SimulateMaintenanceRequest` | `200` + `MaintenanceImpactResponse` | `400 VALIDATION_FAILED`, `400 MALFORMED_REQUEST`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 ASSET_NOT_FOUND`, `409 INVALID_TIME_RANGE` (max 90 days; dry-runs future `CONFIRMED` bookings overlapping the window) |
 
 ```json
@@ -450,6 +450,7 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
   "incidentId": 100,       // null when trigger is "RETIRED" (administrative asset retirement, #245)
   "trigger": "INCIDENT",   // "INCIDENT" | "RETIRED"
   "reservationId": 10,
+  "userId": 2,             // booking owner's user ID (batch-resolved from ReservationApi, #469)
   "fromAssetId": 501,
   "toAssetId": 502,
   "outcome": "REASSIGNED",
@@ -522,7 +523,7 @@ All endpoints below require a valid token (`401 UNAUTHORIZED`) and are open to b
 |---|---|---|---|
 | `GET /api/v1/projects?q=&lang=` | `STUDENT`, `ADMIN` | `200` `ProjectSearchResponse` | `400 VALIDATION_FAILED`, `401 UNAUTHORIZED` |
 | `GET /api/v1/projects/{slug}?lang=&start=&end=` | `STUDENT`, `ADMIN` | `200` `ProjectDetailsResponse` | `400 VALIDATION_FAILED`, `400 INVALID_PARAMETER`, `401 UNAUTHORIZED`, `404 PROJECT_NOT_FOUND` |
-| `POST /api/v1/projects/{slug}/reserve` | `STUDENT`, `ADMIN` | `201` `ReserveProjectResponse` | `400 VALIDATION_FAILED`, `400 MALFORMED_REQUEST`, `401 UNAUTHORIZED`, `404 PROJECT_NOT_FOUND`, `409 PROJECT_COMPONENT_UNAVAILABLE`, `409` any `bookBundle` code (`RESERVATION_CONFLICT`, `SLOT_HELD`, `ASSET_NOT_BOOKABLE`, `RESERVATION_LIMIT_REACHED`, `BOOKING_IN_PAST`, `BOOKING_TOO_FAR_AHEAD`, `SLOT_NOT_ALIGNED`, `INVALID_DURATION`, `OUTSIDE_OPENING_HOURS`) |
+| `POST /api/v1/projects/{slug}/reserve` | `STUDENT`, `ADMIN` | `201` `ReserveProjectResponse` | `400 VALIDATION_FAILED`, `400 MALFORMED_REQUEST`, `401 UNAUTHORIZED`, `403 USER_DISABLED`, `404 PROJECT_NOT_FOUND`, `409 PROJECT_COMPONENT_UNAVAILABLE`, `409` any `bookBundle` code (`RESERVATION_CONFLICT`, `SLOT_HELD`, `ASSET_NOT_BOOKABLE`, `RESERVATION_LIMIT_REACHED`, `BOOKING_IN_PAST`, `BOOKING_TOO_FAR_AHEAD`, `SLOT_NOT_ALIGNED`, `INVALID_DURATION`, `OUTSIDE_OPENING_HOURS`) |
 
 Query parameters:
 - `q` (`GET /api/v1/projects`, optional, max 200 characters): search text matched against both RO and EN keywords/titles (diacritics stripped, prefix matching ≥ 5 characters). Empty or stop-words-only returns all projects sorted by English title (`ambiguous: false`, `score: 0`). Over 200 characters → `400 VALIDATION_FAILED`. Not paginated (~10 projects in the library); no catalog/reservation calls on the list view.

@@ -11,7 +11,9 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -980,5 +982,36 @@ class ReservationRepositoryTest {
                 .as(
                         "usedMinutes must sum returned (90m) + live (45m), floor <1m (0m), and exclude other users' bookings; see ReservationRepository.sumUsedMinutesByUserId")
                 .isEqualTo(135L);
+    }
+
+    @Test
+    @DisplayName("findOwnerIdsByReservationIds batch-loads owner userIds and omits missing ids")
+    void findOwnerIdsByReservationIds_returnsMappedOwners() {
+        jdbcTemplate.update("""
+            INSERT INTO users (id, email, password_hash, full_name, role, enabled, created_at)
+            VALUES (200, 'student200@campus.test', '{bcrypt}hash', 'Student 200', 'STUDENT', true, NOW())
+            ON CONFLICT (id) DO NOTHING
+            """);
+
+        Reservation second = new Reservation(
+                200L,
+                ASSET_ID,
+                LocalDateTime.of(2026, 11, 2, 18, 0),
+                LocalDateTime.of(2026, 11, 2, 19, 0),
+                LocalDateTime.of(2026, 11, 2, 9, 0));
+        reservationRepository.saveAndFlush(second);
+
+        Map<Long, Long> owners =
+                reservationRepository
+                        .findOwnerIdsByReservationIds(List.of(existingReservation.getId(), second.getId(), -999L))
+                        .stream()
+                        .collect(Collectors.toMap(
+                                ReservationRepository.ReservationOwnerProjection::getId,
+                                ReservationRepository.ReservationOwnerProjection::getUserId));
+
+        assertThat(owners)
+                .as(
+                        "findOwnerIdsByReservationIds must map existing reservation IDs to owner userIds; see ReservationRepository.findOwnerIdsByReservationIds")
+                .containsExactlyInAnyOrderEntriesOf(Map.of(existingReservation.getId(), USER_ID, second.getId(), 200L));
     }
 }

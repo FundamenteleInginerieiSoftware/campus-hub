@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
   fetchMyIncidents,
-  formatCampusDateTime,
   severityColor,
   SEVERITIES,
   statusColor,
@@ -20,6 +19,7 @@ import IncidentPhotoModal from '../components/IncidentPhotoModal.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import PagedTable, { type Column } from '../components/PagedTable.tsx'
 import ReportIncidentModal from '../components/ReportIncidentModal.tsx'
+import { formatDateTime } from '../format/dates.ts'
 
 const PAGE_SIZE = 10
 
@@ -151,13 +151,13 @@ export default function MyIncidentsPage() {
       header: 'Status',
       render: (i) => <Badge color={statusColor(i.status)}>{statusLabel(i.status)}</Badge>,
     },
-    { header: 'Reported', render: (i) => formatCampusDateTime(i.createdAt) },
+    { header: 'Reported', render: (i) => formatDateTime(i.createdAt) },
     {
       header: 'Outcome',
       render: (i) =>
         i.resolvedAt ? (
           <div>
-            <Text size="sm">{formatCampusDateTime(i.resolvedAt)}</Text>
+            <Text size="sm">{formatDateTime(i.resolvedAt)}</Text>
             {i.resolutionNotes && (
               <Text size="xs" c="dimmed" lineClamp={2} maw="30ch">
                 {i.resolutionNotes}

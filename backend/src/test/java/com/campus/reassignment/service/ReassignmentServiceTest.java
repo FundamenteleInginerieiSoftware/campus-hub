@@ -36,17 +36,21 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -426,9 +430,10 @@ class ReassignmentServiceTest {
         org.springframework.data.domain.Page<ReassignmentLog> page = new org.springframework.data.domain.PageImpl<>(
                 List.of(logEntry), org.springframework.data.domain.PageRequest.of(0, 10), 1);
 
-        when(reassignmentLogRepository.findAllByOrderByCreatedAtDescIdDesc(
-                        any(org.springframework.data.domain.Pageable.class)))
+        when(reassignmentLogRepository.findAll(
+                        ArgumentMatchers.<Specification<ReassignmentLog>>any(), any(Pageable.class)))
                 .thenReturn(page);
+        when(reservationApi.findOwnerIdsByReservationIds(List.of(1L))).thenReturn(Map.of(1L, USER_ID));
 
         com.campus.common.paging.PageResponse<com.campus.reassignment.web.ReassignmentLogResponse> response =
                 reassignmentService.getLogs(0, 10);
@@ -444,6 +449,9 @@ class ReassignmentServiceTest {
         assertThat(item.incidentId()).isEqualTo(INCIDENT_ID);
         assertThat(item.trigger()).isEqualTo(ReassignmentTrigger.INCIDENT);
         assertThat(item.reservationId()).isEqualTo(1L);
+        assertThat(item.userId())
+                .as("getLogs must populate userId from ReservationApi batch lookup; see ReassignmentService.getLogs")
+                .isEqualTo(USER_ID);
         assertThat(item.fromAssetId()).isEqualTo(DAMAGED_ASSET_ID);
         assertThat(item.toAssetId()).isEqualTo(SUBSTITUTE_ASSET_ID);
         assertThat(item.outcome()).isEqualTo(ReassignmentOutcome.REASSIGNED);
@@ -484,12 +492,80 @@ class ReassignmentServiceTest {
                 .hasMessageContaining("Page offset exceeds maximum supported value");
 
         // Valid boundaries: size = 1, size = 100, page * size == Integer.MAX_VALUE
-        when(reassignmentLogRepository.findAllByOrderByCreatedAtDescIdDesc(any(Pageable.class)))
+        when(reassignmentLogRepository.findAll(
+                        ArgumentMatchers.<Specification<ReassignmentLog>>any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
 
         assertThatCode(() -> reassignmentService.getLogs(0, 1)).doesNotThrowAnyException();
         assertThatCode(() -> reassignmentService.getLogs(0, 100)).doesNotThrowAnyException();
         assertThatCode(() -> reassignmentService.getLogs(Integer.MAX_VALUE, 1)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("getLogs applies optional filters, newest-first sort, and deduplicated single batch owner lookup")
+    void getLogsWithFiltersAndBatchOwnerLookup() {
+        LocalDateTime now = LocalDateTime.of(2026, 11, 2, 10, 0);
+        ReassignmentLog first = new ReassignmentLog(
+                INCIDENT_ID,
+                ReassignmentTrigger.INCIDENT,
+                1L,
+                DAMAGED_ASSET_ID,
+                SUBSTITUTE_ASSET_ID,
+                ReassignmentOutcome.REASSIGNED,
+                "SameModelStrategy",
+                now);
+        ReassignmentLog duplicateReservation = new ReassignmentLog(
+                INCIDENT_ID,
+                ReassignmentTrigger.INCIDENT,
+                1L,
+                DAMAGED_ASSET_ID,
+                SUBSTITUTE_ASSET_ID,
+                ReassignmentOutcome.REASSIGNED,
+                "SameModelStrategy",
+                now.minusMinutes(1));
+        ReassignmentLog unmapped = new ReassignmentLog(
+                INCIDENT_ID,
+                ReassignmentTrigger.INCIDENT,
+                2L,
+                DAMAGED_ASSET_ID,
+                SUBSTITUTE_ASSET_ID,
+                ReassignmentOutcome.REASSIGNED,
+                "SameModelStrategy",
+                now.minusMinutes(2));
+
+        when(reassignmentLogRepository.findAll(
+                        ArgumentMatchers.<Specification<ReassignmentLog>>any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(first, duplicateReservation, unmapped)));
+        when(reservationApi.findOwnerIdsByReservationIds(List.of(1L, 2L))).thenReturn(Map.of(1L, USER_ID));
+
+        var response = reassignmentService.getLogs(INCIDENT_ID, ReassignmentOutcome.REASSIGNED, 0, 20);
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(reassignmentLogRepository)
+                .findAll(ArgumentMatchers.<Specification<ReassignmentLog>>any(), pageableCaptor.capture());
+        assertThat(pageableCaptor.getValue().getSort())
+                .as(
+                        "getLogs must keep createdAt DESC, id DESC order when using Specification; see ReassignmentService.getLogs")
+                .isEqualTo(Sort.by(Sort.Direction.DESC, "createdAt", "id"));
+
+        verify(reservationApi, times(1)).findOwnerIdsByReservationIds(List.of(1L, 2L));
+        assertThat(response.content())
+                .as("getLogs must resolve mapped userId and leave unmapped reservation owners null in one batch call")
+                .extracting(com.campus.reassignment.web.ReassignmentLogResponse::userId)
+                .containsExactly(USER_ID, USER_ID, null);
+    }
+
+    @Test
+    @DisplayName("getLogs skips owner batch query on empty pages")
+    void getLogsEmptyPageSkipsBatchOwnerLookup() {
+        when(reassignmentLogRepository.findAll(
+                        ArgumentMatchers.<Specification<ReassignmentLog>>any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        var response = reassignmentService.getLogs(null, ReassignmentOutcome.FORCE_CANCELLED, 0, 20);
+
+        assertThat(response.content()).isEmpty();
+        verify(reservationApi, never()).findOwnerIdsByReservationIds(any());
     }
 
     @Test

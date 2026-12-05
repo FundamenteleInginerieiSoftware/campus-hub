@@ -2,13 +2,13 @@ import { Anchor, Badge, Text, Tooltip } from '@mantine/core'
 import { IconArrowRight } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { formatCampusDateTime } from '../api/incidents.ts'
 import { fetchReassignmentLogs, type ReassignmentLog } from '../api/reassignments.ts'
 import { fetchAssetSummary, type AssetSummary } from '../api/reservations.ts'
 import type { PageResponse } from '../api/types.ts'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import PagedTable, { type Column } from '../components/PagedTable.tsx'
+import { formatDateTime } from '../format/dates.ts'
 
 const PAGE_SIZE = 20
 
@@ -75,7 +75,7 @@ export default function ReassignmentLogPage() {
   }
 
   const columns: Column<ReassignmentLog>[] = [
-    { header: 'When', render: (r) => formatCampusDateTime(r.createdAt) },
+    { header: 'When', render: (r) => formatDateTime(r.createdAt) },
     {
       header: 'Why',
       render: (r) =>

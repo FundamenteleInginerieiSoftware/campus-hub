@@ -1,4 +1,4 @@
-import { Alert, createTheme, Modal, type CSSVariablesResolver, type MantineColorsTuple } from '@mantine/core'
+import { Alert, Badge, createTheme, Modal, rem, type CSSVariablesResolver, type MantineColorsTuple } from '@mantine/core'
 
 // One place for the look of the whole app, taken from the redesigned prototype
 // (docs/prototype/campus-hub-redesign.html). Change colors and fonts here, not in single pages.
@@ -56,6 +56,19 @@ export const theme = createTheme({
   fontFamilyMonospace: '"Google Sans Code", ui-monospace, Menlo, Consolas, monospace',
   headings: { fontFamily: '"Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif', fontWeight: '600' },
   components: {
+    // 5 Dec critique F8 + F44: badges were ALL CAPS at 10-11 px ("OPEN", "ACTIVE"), loud and hard to read. Now
+    // they show the label as written ("Open", "In repair", sentence case like the rest of the app), at 12 px
+    // (11 px for size xs), a little taller so the text keeps its padding. Set once here for every page.
+    Badge: Badge.extend({
+      defaultProps: { tt: 'none' },
+      vars: (_theme, props) => {
+        const size = props.size ?? 'md'
+        if (size === 'xs') return { root: { '--badge-fz': rem(11), '--badge-height': rem(18) } }
+        if (size === 'sm') return { root: { '--badge-fz': rem(12), '--badge-height': rem(20) } }
+        if (size === 'md') return { root: { '--badge-fz': rem(12), '--badge-height': rem(22) } }
+        return { root: {} }
+      },
+    }),
     // Bug fixed (found by axe on the Incident queue notice): the X of a closable Mantine Alert is an icon-only
     // button with no name. Fix, once for every Alert with withCloseButton in the app.
     Alert: Alert.extend({ defaultProps: { closeButtonLabel: 'Dismiss' } }),
@@ -109,6 +122,9 @@ export const cssVariablesResolver: CSSVariablesResolver = (theme) => ({
     // Bug fixed (#467): Mantine's default dimmed grey (#868e96) was 3.07:1 on our page background, below
     // WCAG AA (4.5:1). Fix: a darker grey, set once here so every c="dimmed" text in the app gets it (5.65:1).
     '--mantine-color-dimmed': '#59636e',
+    // 5 Dec critique F45: Mantine's placeholder grey (#adb5bd, "Email or name", "Any role") was 2.07:1 on a white
+    // input. This grey is 4.74:1, still lighter than typed text (black) so a hint never looks like a value.
+    '--mantine-color-placeholder': '#6b7480',
     // Same bug for light yellow badges: Mantine's yellow text (#e67700) was 2.69:1 on its pale background.
     '--mantine-color-yellow-light-color': '#8a5200',
     // Same bug, found by the #467 item 20 scan, for the other light badges and light buttons: Mantine's text was
@@ -119,6 +135,12 @@ export const cssVariablesResolver: CSSVariablesResolver = (theme) => ({
     '--mantine-color-teal-light-color': '#077957',
     '--mantine-color-lime-light-color': '#4c7a0a',
     '--mantine-color-red-light-color': '#c62929',
+    // Same bug for gray light badges (found while checking F44): Mantine's #868e96 was 2.8:1 to 3.0:1 on the pale
+    // gray chip. gray.7 is 6.9:1 to 7.4:1 (on the page, a card and a striped row).
+    '--mantine-color-gray-light-color': '#495057',
+    // And for gray outline badges (the "System job" chip itself): text and border were #868e96, 3.15:1 on a white row.
+    // gray.7 again, 9:1 on white; the border keeps the chip shape.
+    '--mantine-color-gray-outline': '#495057',
     // Bug fixed (#467 item 12): Mantine's error red (#fa5252 light, #e03131 dark) was 3.04:1 and 4.11:1 on our
     // backgrounds. Fix: red.9 here (5.04:1 on the page, 5.46:1 on white) and red.4 in dark mode (7.37:1 on a dark
     // card), so every error text (field errors, the photo error) passes AA.
@@ -130,6 +152,9 @@ export const cssVariablesResolver: CSSVariablesResolver = (theme) => ({
     '--app-surface': '#141c2b',
     // Dark mode had the same problem (4.44:1 on dark cards); this grey gives 6.77:1.
     '--mantine-color-dimmed': '#9aa4b2',
+    // F45 in dark mode: Mantine reads dark.3 (#7c89a3), 4.3:1 on a dark input (#1c2639). This one is 5.09:1 and
+    // still dimmer than typed text (dark.0).
+    '--mantine-color-placeholder': '#8a96ae',
     '--mantine-color-error': '#ff8787',
     // Bug fixed (#467 item 20, found by axe): links in dark mode (campus.4 #5487e2) were 3.84:1 on the grey
     // striped table rows. Fix: campus.3, 5.35:1 on striped rows and 6.73:1 on cards.

@@ -83,8 +83,11 @@ end note
 
 node "GitHub Actions runner\n(ubuntu-latest)" as runner <<device>> {
   node "Job ci\n(required check on main)" as job <<executionEnvironment>> {
-    artifact "./gradlew build\n(tests, Spotless, JaCoCo)" as gbuild
-    artifact "npm ci, lint, build\n(frontend/)" as npmbuild
+    artifact "./gradlew build\n(tests, Spotless, 70% JaCoCo gate)" as gbuild
+    artifact "npm ci, lint, test (Vitest), build\n(frontend/)" as npmbuild
+  }
+  node "Job docs-check\n(required check on main)" as dcheck <<executionEnvironment>> {
+    artifact "docs-check.yml\n(personal doc + status note)" as dcheckart
   }
   node "Service container\npostgres:18 :5432" as svc <<container>> {
     database "campus_test" as cidb
@@ -99,10 +102,11 @@ github -down-> runner : on pull_request\nand push to main
 laptop -[hidden]right- github
 
 note bottom of runner
-  .github/workflows/ci.yml: Java 25 (Temurin), Node 24.
-  The JaCoCo report is uploaded as a build artifact.
-  ci has no AWS access. deploy.yml (W8) runs after a green ci
-  on main and deploys with a GitHub OIDC role (deployment-aws).
+  .github/workflows/ci.yml: Java 25 (Temurin), Node 24 (incl. npm test Vitest #491).
+  Enforces 70% line coverage on service packages (#389) and uploads JaCoCo artifact.
+  docs-check.yml verifies personal doc + docs/status-notes/ on code PRs.
+  ci has no AWS access. deploy.yml runs after a green ci on main
+  and deploys with a GitHub OIDC role (deployment-aws).
 end note
 
 @enduml

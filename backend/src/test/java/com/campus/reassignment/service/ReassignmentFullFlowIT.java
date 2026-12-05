@@ -329,16 +329,29 @@ class ReassignmentFullFlowIT {
                 .andExpect(jsonPath("$.topAssetId").value(substituteAssetId))
                 .andExpect(jsonPath("$.topAssetCount").value(1));
 
-        // Verify reassignment log is exposed via GET /api/v1/admin/reassignments
+        // Verify reassignment log is exposed via GET /api/v1/admin/reassignments with userId and optional filters
         mockMvc.perform(get("/api/v1/admin/reassignments")
                         .with(adminJwt(adminId))
+                        .param("incidentId", String.valueOf(incidentId))
+                        .param("outcome", "REASSIGNED")
                         .param("page", "0")
                         .param("size", "20"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[?(@.reservationId == %d)].incidentId", reservationId)
                         .value(org.hamcrest.Matchers.contains((int) incidentId)))
+                .andExpect(jsonPath("$.content[?(@.reservationId == %d)].userId", reservationId)
+                        .value(org.hamcrest.Matchers.contains(student1Id.intValue())))
                 .andExpect(jsonPath("$.content[?(@.reservationId == %d)].outcome", reservationId)
                         .value(org.hamcrest.Matchers.contains("REASSIGNED")));
+
+        mockMvc.perform(get("/api/v1/admin/reassignments")
+                        .with(adminJwt(adminId))
+                        .param("incidentId", String.valueOf(incidentId))
+                        .param("outcome", "FORCE_CANCELLED")
+                        .param("page", "0")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty());
 
         // 5. Student 2 joins FIFO waitlist for the now-occupied substituteAsset [10:00, 12:00]
         MvcResult wlResult = mockMvc.perform(post("/api/v1/reservations/waitlist")

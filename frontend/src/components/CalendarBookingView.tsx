@@ -574,8 +574,9 @@ export default function CalendarBookingView({
                       ? 'Available to book'
                       : 'Unavailable — see alternatives above'}
               </Text>
+              {/* Visual mirror of BookingConfirmationPanel's ErrorAlert (already role="alert") so screen readers announce booking errors once */}
               {bookingError != null && (
-                <Text size="xs" c="red" fw={500} role="alert" mt={2}>
+                <Text size="xs" c="red" fw={500} mt={2}>
                   {errorMessage(bookingError)}
                 </Text>
               )}
