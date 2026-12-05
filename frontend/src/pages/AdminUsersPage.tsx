@@ -1,7 +1,16 @@
 import { Alert, Badge, Button, Group, Modal, Select, Stack, Text, TextInput, Tooltip } from '@mantine/core'
 import { useDebouncedValue } from '@mantine/hooks'
-import { IconCheck, IconSearch, IconShieldCheck, IconShieldOff, IconUserCheck, IconUserOff } from '@tabler/icons-react'
+import {
+  IconAlertTriangle,
+  IconCheck,
+  IconSearch,
+  IconShieldCheck,
+  IconShieldOff,
+  IconUserCheck,
+  IconUserOff,
+} from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { changeUserRole, disableUser, enableUser, searchAdminUsers, type AdminUser } from '../api/adminUsers.ts'
 import type { Role } from '../api/auth.ts'
 import { formatCampusDateTime } from '../api/incidents.ts'
@@ -155,6 +164,19 @@ export default function AdminUsersPage() {
         const selfHint = 'You cannot change your own account'
         return (
           <Group gap="xs" wrap="nowrap">
+            {/* 5 Dec critique F23: the Users page was a dead end. The incident queue opens on "All", filtered to
+                this user's reports (GET /api/v1/admin/incidents?reporterId=). */}
+            <Button
+              component={Link}
+              to={`/admin/incidents?reporterId=${u.id}`}
+              size="xs"
+              variant="subtle"
+              color="gray"
+              leftSection={<IconAlertTriangle size={14} />}
+              aria-label={`Reports by ${u.fullName}`}
+            >
+              Reports
+            </Button>
             <Tooltip label={selfHint} disabled={!isMe}>
               <Button
                 size="xs"
@@ -295,8 +317,10 @@ export default function AdminUsersPage() {
               <Button variant="default" onClick={() => setPending(null)} disabled={busyId !== null}>
                 Cancel
               </Button>
+              {/* Colour rule 7: the dialog's main action is campus blue; only a destructive one (Disable cancels
+                  bookings) is red. */}
               <Button
-                color={pending.action === 'disable' ? 'red' : 'grape'}
+                color={pending.action === 'disable' ? 'red' : undefined}
                 onClick={confirmPending}
                 loading={busyId !== null}
                 data-autofocus

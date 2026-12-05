@@ -58,7 +58,10 @@ public class AuthRateLimitProperties {
 
     // Memory cap in entries: 10 000 take a few MB. One client uses up to seven (see AuthRateLimiter.attempts). When
     // full, the entry quiet the longest is forgotten (AuthRateLimiter.attempts).
-    @Min(1)
+    // Bug fixed: @Min(1) allowed max-tracked-clients=1, where tryPasswordCheck's two keys ("<ep> <ip>"
+    // and "<ep>-all <ip>") evicted each other on every request and silently disabled rate limiting.
+    // Fix: require at least 7 so one client's keys can never evict each other.
+    @Min(7)
     private int maxTrackedClients = 10_000;
 
     // true only in prod, behind CloudFront: take the client IP from X-Forwarded-For (see

@@ -661,3 +661,11 @@ Result: `./gradlew build` → BUILD SUCCESSFUL, 32 tests (6 after #13, +2 for us
 |---|---|
 | `backend/src/main/java/com/campus/user/service/PasswordRules.java` | The BCrypt 72-byte password limit in one place: `MAX_BCRYPT_BYTES = 72` (a compile-time constant, so `@Size(max = ...)` accepts it) and a null-safe `fitsBcrypt(String)`. Replaces 6 copies in `AuthService`, `UserService`, `AdminBootstrap`, `RegisterRequest`, `ChangePasswordRequest`, `ResetPasswordRequest`. |
 | `backend/src/test/java/com/campus/user/service/PasswordRulesTest.java` | 4 plain JUnit tests: null does not fit, 72 vs 73 ASCII bytes, 36 vs 37 x "ș" (2 bytes each). |
+
+## Revoke tokens on disable and password change (`103-revoke-tokens-on-disable-and-pw-change.md`)
+
+| File | What it does |
+|---|---|
+| `backend/src/main/java/com/campus/user/api/UserTokensRevokedEvent.java` | Public `user.api` record `(Long userId)` published inside the transaction by `UserService.changePassword` and `PasswordResetService.resetPassword` whenever `tokenVersion` is bumped, so `AFTER_COMMIT` listeners (such as Liviu's `notification/` SSE stream manager) can close open long-lived streams. |
+| `backend/src/main/java/com/campus/user/service/UserDisabledResetTokenListener.java` | Package-private synchronous `@EventListener` on `UserDisabledEvent` that runs inside `AdminUserService.disable`'s transaction (preserving the `users -> password_reset_tokens` lock order) and calls `PasswordResetTokenRepository.markUnusedAsUsed` with the `Clock` truncated to whole seconds, so re-enabling never revives pre-disable reset links. |
+| `backend/src/test/java/com/campus/user/service/UserDisabledResetTokenListenerTest.java` | Plain Mockito unit test verifying `UserDisabledResetTokenListener.onUserDisabled` delegates `event.userId()` and the fixed `Clock` instant truncated to whole seconds to `PasswordResetTokenRepository.markUnusedAsUsed`. |
