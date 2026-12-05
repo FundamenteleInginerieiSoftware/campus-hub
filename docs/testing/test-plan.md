@@ -84,13 +84,13 @@ We employ a 5-tier testing hierarchy that balances execution speed, isolation, m
 ### Tier 4: Architectural Tests (ArchUnit)
 - **Framework:** ArchUnit 1.5.1 (`com.campus.architecture.ModuleBoundaryArchitectureTest` and `CodingConventionsArchitectureTest`).
 - **Enforced Constraints:**
-  - **Modular Monolith Encapsulation:** Non-`api` packages (`domain`, `repository`, `service`, `web`) cannot be accessed from outside their owning module (`ModuleBoundaryArchitectureTest`).
-  - **Dependency Hierarchy:** `catalog` and `reservation` must never depend on `incident` or `reassignment`.
-  - **Entity Exposure Guard:** Controllers must not return or accept JPA `@Entity` types (`controllers_must_not_expose_entities`); public API facade methods must not expose JPA `@Entity` classes in parameters or return types (`api_packages_must_not_expose_entities`).
+  - **Modular Monolith Encapsulation:** Non-`api` packages (`domain`, `repository`, `service`, `web`, and `admin` from `#515`) cannot be accessed from outside their owning module (`ModuleBoundaryArchitectureTest`).
+  - **Dependency Hierarchy:** `catalog` and `reservation` must never depend on `incident` or `reassignment`; `project` is a leaf module that no module (including `config` and `messaging` from `#515`) may depend on.
+  - **Entity Exposure Guard:** `@RestController` public (and `#515` `@*Mapping` package-private) handler methods must not return or accept JPA `@Entity` types (`controllers_must_not_expose_entities`) or `Page<T>`; public API facade methods must not expose JPA `@Entity` classes (`api_packages_must_not_expose_entities`). Persisted enum fields on `@Entity` classes must declare `@Enumerated(EnumType.STRING)` (including unannotated enum fields checked in `#515`, `entities_must_not_use_ordinal_enum_mapping`).
   - **Coding Conventions:** Entities must not define `equals`, `hashCode`, or `toString` (forbidden hand-written or via Lombok `@Data`, `@EqualsAndHashCode`, `@ToString`); `@CrossOrigin` is **forbidden** on controller classes and methods (dev proxy and CloudFront handle origin); `@Transactional` is **forbidden** on controller classes/methods and repository interfaces/methods (permitted on service methods only); constructor injection is enforced (no `@Autowired` on fields); Spring Boot 4 / Jakarta imports enforced (no `javax.*` or legacy Boot 2/3 annotations).
 
-### Tier 5: Frontend Quality & Manual E2E Verification
-- **Automated Frontend Verification:** `npm run lint` and `npm run build` executed in CI to verify TypeScript types, React component signatures, and CSS styling.
+### Tier 5: Frontend Quality, Unit Tests & Manual E2E Verification
+- **Automated Frontend Verification:** `npm test` (**69** Vitest unit tests across **10** `*.test.ts` files on `main` covering pure helpers across reservation, incident, error mapping, navigation, and desk workflows), `npm run lint`, and `npm run build` executed in CI to verify TypeScript types, React component signatures, and CSS styling.
 - **Manual Verification Script:** 10-step end-to-end user journey across student registration, equipment browsing, time slot booking, incident reporting with photo upload, automated substitute reassignment, and admin desk equipment checkout.
 
 ---
@@ -156,25 +156,25 @@ Every Pull Request must satisfy the following automated gates before merge:
    ```bash
    ./gradlew test
    ```
-   All unit, slice, architectural, and integration tests must pass (**1,674 executed JUnit test cases** across **149 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `main` `82596c7` + expanded `ReassignmentFullFlowIT` on 3 Dec 2026).
+   All unit, slice, architectural, and integration tests must pass (**1,793 executed JUnit test cases** across **167 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `#515` rebased onto `main`, 6 Dec 2026; plus **69 Vitest unit tests** across **10** files on `main` via `npm test`).
 
-3. **Code Coverage (JaCoCo — Measured on `main` `82596c7` + expanded `ReassignmentFullFlowIT`, 3 Dec 2026):**
+3. **Code Coverage (JaCoCo — Measured on `#515` rebased onto `main`, 6 Dec 2026):**
    ```bash
    ./gradlew test jacocoTestReport
    ```
    - **Line Coverage Target:** ≥ 70% on `*.service.*` packages (formal W10 gate). Every service package already exceeds 88%:
-     - **Global backend:** **97.7% line** (`4,346 / 4,448`), **91.8% branch** (`1,593 / 1,735`).
+     - **Global backend:** **98.3% line** (`4,521 / 4,597`), **93.4% branch** (`1,668 / 1,786`).
 
    | Package | Line Coverage | Branch Coverage |
    |---|---|---|
-   | `com.campus.reassignment.service` | **100.0%** (`248 / 248`) | **97.6%** (`80 / 82`) |
-   | `com.campus.incident.service` | **100.0%** (`288 / 288`) | **98.4%** (`123 / 125`) |
-   | `com.campus.catalog.service` | **99.0%** (`285 / 288`) | **96.4%** (`81 / 84`) |
-   | `com.campus.reservation.service` | **98.0%** (`1,547 / 1,578`) | **94.0%** (`674 / 717`) |
-   | `com.campus.notification.service` | **97.8%** (`131 / 134`) | **90.6%** (`29 / 32`) |
-   | `com.campus.project.service` | **95.1%** (`232 / 244`) | **87.9%** (`116 / 132`) |
-   | `com.campus.user.service` | **92.0%** (`230 / 250`) | **98.5%** (`65 / 66`) |
-   | `com.campus.storage.service` | **88.7%** (`102 / 115`) | **68.9%** (`62 / 90`) |
+   | `com.campus.project.service` | **99.2%** (`242 / 244`) | **100.0%** (`132 / 132`) |
+   | `com.campus.reassignment.service` | **99.2%** (`254 / 256`) | **94.8%** (`91 / 96`) |
+   | `com.campus.catalog.service` | **99.0%** (`293 / 296`) | **94.8%** (`91 / 96`) |
+   | `com.campus.incident.service` | **98.8%** (`337 / 341`) | **98.6%** (`136 / 138`) |
+   | `com.campus.user.service` | **98.3%** (`238 / 242`) | **100.0%** (`64 / 64`) |
+   | `com.campus.reservation.service` | **98.2%** (`1,557 / 1,585`) | **94.3%** (`684 / 725`) |
+   | `com.campus.notification.service` | **98.1%** (`156 / 159`) | **90.6%** (`29 / 32`) |
+   | `com.campus.storage.service` | **88.7%** (`102 / 115`) | **70.0%** (`63 / 90`) |
 
    - Reports generated at `backend/build/reports/jacoco/test/html/index.html`.
 
@@ -187,9 +187,9 @@ Every Pull Request must satisfy the following automated gates before merge:
 
 5. **Frontend Quality Check:**
    ```bash
-   npm run lint && npm run build
+   cd frontend && npm test && npm run lint && npm run build
    ```
-   Zero TypeScript errors, zero `oxlint` warnings, Vite production build completes successfully.
+   All Vitest unit tests pass, zero TypeScript errors, zero `oxlint` warnings, and the Vite production build completes cleanly.
 
 ---
 

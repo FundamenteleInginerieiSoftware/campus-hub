@@ -20,6 +20,7 @@ import com.campus.reservation.domain.Reservation;
 import com.campus.reservation.repository.ReservationHoldRepository;
 import com.campus.reservation.repository.ReservationRepository;
 import com.campus.reservation.web.ReservationResponse;
+import com.campus.user.api.Role;
 import com.campus.user.api.UserApi;
 import java.time.Clock;
 import java.time.Instant;
@@ -95,6 +96,7 @@ class ReservationServiceRulesTest {
                 currentUser,
                 auditService,
                 transferService,
+                userApi,
                 eventPublisher,
                 clock);
         transitionService = new ReservationLifecycleTransitionService(
@@ -242,6 +244,7 @@ class ReservationServiceRulesTest {
     void checkOutSucceedsWhenTheAssetHolderIsTheSameReservation() {
         Reservation confirmed = reservation(4L, now, now.plusHours(2));
         when(currentUser.id()).thenReturn(USER_ID);
+        when(userApi.findActiveRole(USER_ID)).thenReturn(Optional.of(Role.STUDENT));
         when(reservationRepository.findByIdForUpdate(4L)).thenReturn(Optional.of(confirmed));
         when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.findFirstByAssetIdAndStatusInOrderByStartTimeDesc(eq(ASSET_ID), any()))

@@ -35,11 +35,15 @@ public class ReservationHoldController {
     @Operation(summary = "Acquire a temporary 1-minute hold on a lab asset slot")
     @ApiResponses({
         @ApiResponse(responseCode = "201", description = "Hold acquired successfully"),
-        @ApiResponse(responseCode = "400", description = "Invalid time slot, duration, or alignment"),
+        @ApiResponse(
+                responseCode = "400",
+                description = "Validation failed on request body (VALIDATION_FAILED, MALFORMED_REQUEST)"),
         @ApiResponse(responseCode = "401", description = "Unauthenticated"),
+        @ApiResponse(responseCode = "403", description = "Account disabled (USER_DISABLED)"),
+        @ApiResponse(responseCode = "404", description = "Asset not found (ASSET_NOT_FOUND)"),
         @ApiResponse(
                 responseCode = "409",
-                description = "Slot already reserved, held by another user, or active hold quota exceeded")
+                description = "Invalid slot rule, slot already reserved/held, or active hold quota exceeded")
     })
     public ReservationHoldResponse createHold(@Valid @RequestBody CreateHoldRequest request) {
         return holdService.createHold(request);
@@ -50,10 +54,15 @@ public class ReservationHoldController {
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Reservation confirmed"),
         @ApiResponse(responseCode = "401", description = "Unauthenticated"),
-        @ApiResponse(responseCode = "404", description = "Hold not found or belongs to another user"),
+        @ApiResponse(responseCode = "403", description = "Account disabled (USER_DISABLED)"),
+        @ApiResponse(
+                responseCode = "404",
+                description =
+                        "Hold or asset not found, or hold belongs to another user (HOLD_NOT_FOUND, ASSET_NOT_FOUND)"),
         @ApiResponse(
                 responseCode = "409",
-                description = "Hold expired, already confirmed/released, or student quota reached")
+                description =
+                        "Hold expired, already confirmed/released, slot conflict (RESERVATION_CONFLICT, SLOT_HELD), or student quota reached")
     })
     public ReservationResponse confirmHold(@PathVariable Long id) {
         return holdService.confirmHold(id);

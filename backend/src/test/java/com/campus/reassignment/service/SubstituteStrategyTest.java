@@ -50,6 +50,11 @@ class SubstituteStrategyTest {
             }
 
             @Override
+            public boolean isCandidateFree(ReservationSummary reservation, AssetSummary candidate) {
+                return true;
+            }
+
+            @Override
             public List<AssetSummary> findCandidates(ReservationSummary reservation, AssetSummary damagedAsset) {
                 return List.of(candidate1);
             }
