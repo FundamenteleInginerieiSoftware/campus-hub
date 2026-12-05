@@ -155,8 +155,7 @@ export default function MaintenanceSimulatorPage() {
           <SimpleGrid cols={{ base: 1, md: 3 }}>
             <Select
               label="Equipment unit"
-              description="Available equipment units"
-              placeholder={loadingAssets ? 'Loading equipment...' : 'Select unit'}
+              placeholder={loadingAssets ? 'Loading equipment...' : 'Select available unit'}
               searchable
               data={assets.map((a) => ({
                 value: String(a.id),

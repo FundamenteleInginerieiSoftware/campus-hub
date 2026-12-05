@@ -527,10 +527,11 @@ export default function CalendarBookingView({
         </Grid.Col>
       </Grid>
 
-      {isPhone && (
-        /* F31: sticky phone summary bar so Confirm is always reachable without scrolling down 3 screens. */
+      {isPhone && hasSelectedSlot && (
+        /* F31: sticky phone summary bar appears once a slot is chosen so Confirm is reachable without scrolling down. */
         <Paper
           withBorder
+          shadow="md"
           p="sm"
           radius="md"
           bg="var(--app-surface)"

@@ -336,6 +336,10 @@ export function renderActionsCell(
           color="teal"
           aria-label={`Book same-model unit ${sameModelAlt.name} instead`}
           leftSection={<IconRepeat size={14} />}
+          styles={{
+            root: { height: 'auto', minHeight: 30, paddingBlock: 4, maxWidth: '100%' },
+            label: { whiteSpace: 'normal', textAlign: 'left' },
+          }}
           onClick={() => {
             const slot = computeBookAgainSlot(r.startTime, r.endTime, now)
             onOpenModal({ kind: 'rebook', target: { asset: sameModelAlt, ...slot } })
