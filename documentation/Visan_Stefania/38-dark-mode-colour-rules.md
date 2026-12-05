@@ -2,7 +2,7 @@
 
 **Role:** Member 4 (frontend lead, theme)
 **Date:** 2026-12-05
-**Files:** `frontend/src/theme.ts`, `frontend/src/theme.css` (new), `frontend/src/main.tsx`, `docs/modules/frontend.md` (Colour rules), `docs/status-notes/Visan_Stefania/feat-frontend-dark-palette.md`, this folder's README
+**Files:** `frontend/src/theme.ts`, `frontend/src/theme.css` (new), `frontend/src/main.tsx`, `docs/modules/frontend.md` (Colour rules), `docs/design-review-2026-12-05.md` (new: what each teammate fixes), `docs/status-notes/Visan_Stefania/feat-frontend-dark-palette.md`, this folder's README
 **PR:** Refs #467 (5 Dec Impeccable critique)
 
 ---
