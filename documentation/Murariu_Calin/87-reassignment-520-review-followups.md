@@ -3,7 +3,7 @@
 **Role:** Member 3 (Reservations, Auto-Reassignment Engine & SQA Test Lead)  
 **Date:** 2026-12-06  
 **Files:** `backend/src/main/java/com/campus/reassignment/service/ReassignmentService.java`, `backend/src/test/java/com/campus/reassignment/service/ReassignmentAdminSearchTest.java`, `ReassignmentServiceTest.java`, `backend/src/test/java/com/campus/reservation/service/ReservationServiceTest.java`, `docs/api-contract.md`, `docs/whats-left.md`  
-**PR:** #TBD (`Refs #469`, follow-up to `#520`)
+**PR:** #522 (`Refs #469`, follow-up to `#520`)
 
 ---
 
