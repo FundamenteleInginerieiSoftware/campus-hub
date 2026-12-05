@@ -43,6 +43,7 @@ public class WaitlistController {
                 responseCode = "400",
                 description = "Validation failed or malformed request (VALIDATION_FAILED, MALFORMED_REQUEST)"),
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
+        @ApiResponse(responseCode = "403", description = "Account disabled (USER_DISABLED)"),
         @ApiResponse(responseCode = "404", description = "Asset not found"),
         @ApiResponse(
                 responseCode = "409",

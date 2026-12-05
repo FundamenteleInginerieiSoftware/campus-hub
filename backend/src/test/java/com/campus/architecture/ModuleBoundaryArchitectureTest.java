@@ -48,7 +48,8 @@ class ModuleBoundaryArchitectureTest {
                                     "com.campus." + targetModule + ".domain..",
                                     "com.campus." + targetModule + ".service..",
                                     "com.campus." + targetModule + ".repository..",
-                                    "com.campus." + targetModule + ".web..")
+                                    "com.campus." + targetModule + ".web..",
+                                    "com.campus." + targetModule + ".admin..")
                             .because(String.format(
                                     "Module '%s' must not access internal packages of module '%s'; use '%s.api' instead",
                                     sourceModule, targetModule, targetModule))
@@ -131,7 +132,9 @@ class ModuleBoundaryArchitectureTest {
                     "com.campus.user..",
                     "com.campus.storage..",
                     "com.campus.notification..",
-                    "com.campus.common..")
+                    "com.campus.common..",
+                    "com.campus.config..",
+                    "com.campus.messaging..")
             .should()
             .dependOnClassesThat()
             .resideInAPackage("com.campus.project..")

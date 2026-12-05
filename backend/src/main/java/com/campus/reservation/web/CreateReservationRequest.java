@@ -17,7 +17,7 @@ public record CreateReservationRequest(
         Long assetId,
 
         @Schema(
-                description = "Booking slot start time (must be aligned to :00 or :30, future weekday 09:00-20:00)",
+                description = "Booking slot start time (must be aligned to :00 or :30, future weekday 08:00-20:00)",
                 example = "2026-11-10T14:00:00")
         @NotNull
         @JsonFormat(lenient = OptBoolean.FALSE)
