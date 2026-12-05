@@ -4,12 +4,12 @@ import { IconCheck, IconSearch, IconShieldCheck, IconShieldOff, IconUserCheck, I
 import { useEffect, useState } from 'react'
 import { changeUserRole, disableUser, enableUser, searchAdminUsers, type AdminUser } from '../api/adminUsers.ts'
 import type { Role } from '../api/auth.ts'
-import { formatCampusDateTime } from '../api/incidents.ts'
 import type { PageResponse } from '../api/types.ts'
 import { useAuth } from '../auth/useAuth.ts'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import PagedTable, { type Column } from '../components/PagedTable.tsx'
+import { formatDateTime } from '../format/dates.ts'
 
 const PAGE_SIZE = 20
 
@@ -146,7 +146,7 @@ export default function AdminUsersPage() {
         <Badge color={u.enabled ? 'green' : 'gray'}>{u.enabled ? 'Active' : 'Disabled'}</Badge>
       ),
     },
-    { header: 'Joined', render: (u) => formatCampusDateTime(u.createdAt) },
+    { header: 'Joined', render: (u) => formatDateTime(u.createdAt) },
     {
       header: 'Actions',
       render: (u) => {

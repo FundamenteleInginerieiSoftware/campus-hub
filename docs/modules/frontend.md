@@ -88,6 +88,12 @@ Every colour lives in `src/theme.ts` (palettes and CSS variables) and `src/theme
 6. **Every new colour is checked**: text 4.5:1, important borders and focus 3:1, in light and dark mode (axe in DevTools, or the contrast line in the colour picker). Add it to `theme.ts`, with the ratio in a comment.
 7. **Buttons: one filled primary per area, the rest keep their colour as a cue.** The main action of a page, card or dialog is a filled campus-blue button; other actions use `variant="light"` (or `subtle` for a quiet one like Reject). In dark mode a light button is drawn as a tinted outline (faint tint of its colour, a border and text in its light tint, 8.2–11:1), so green still says "resolve" and red "disable" without coloured blocks. Following Material Design's dark theme guidance: saturated colours vibrate on dark surfaces, keep accents few.
 
+## Dates and badges (agreed 6 Dec 2026)
+
+1. **One date format:** `formatDateTime` ("3 Nov 2026, 14:05") for a moment, `formatDate` ("3 Nov 2026") for a day, both from `src/format/dates.ts`. Don't write a new formatter, `toLocaleDateString` or `new Date(...)` for display: the backend sends campus time as text without an offset, and `dates.ts` reads it as text, so no browser time zone can move it. 24-hour clock, no AM/PM.
+2. **Badges are sentence case, 12 px:** write the label as people read it (`Open`, `In repair`, `Under maintenance`), never a raw enum (`IN_REPAIR`); `theme.ts` stops Mantine's ALL CAPS and sets the size for every badge. Map enum values to labels in your `api/<module>.ts`, like `statusLabel` in `api/incidents.ts`.
+3. **Placeholders and gray chips** get their colour from `theme.ts` (placeholder 4.7:1 light / 5.1:1 dark, gray light and outline chips 6.9:1 or more); don't override them in pages.
+
 ## Rules
 
 | Rule | Why |

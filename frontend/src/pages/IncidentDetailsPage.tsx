@@ -22,7 +22,6 @@ import { fetchAdminUser, type AdminUser } from '../api/adminUsers.ts'
 import {
   fetchIncident,
   fetchIncidentPhoto,
-  formatCampusDateTime,
   photoProblem,
   severityColor,
   SEVERITIES,
@@ -39,6 +38,7 @@ import CloseIncidentModal from '../components/CloseIncidentModal.tsx'
 import PhotoPicker from '../components/PhotoPicker.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
+import { formatDateTime } from '../format/dates.ts'
 
 /**
  * One incident in full (W7): the reporter or an admin opens it from My incidents, the Incident queue or the
@@ -287,7 +287,7 @@ function IncidentDetails({ id }: { id: string | undefined }) {
                   )}
                 </Row>
                 <Row label="Reported">
-                  {formatCampusDateTime(incident.createdAt)}, by{' '}
+                  {formatDateTime(incident.createdAt)}, by{' '}
                   {isAdmin && reporter ? (
                     <Tooltip label={reporter.email}>
                       <span>{reporterName}</span>
@@ -323,7 +323,7 @@ function IncidentDetails({ id }: { id: string | undefined }) {
               <Timeline active={closed ? 2 : incident.status === 'IN_REPAIR' ? 1 : 0} bulletSize={24} lineWidth={2}>
                 <Timeline.Item bullet={<IconFlag size={14} />} title="Reported">
                   <Text size="sm" c="dimmed">
-                    {formatCampusDateTime(incident.createdAt)}
+                    {formatDateTime(incident.createdAt)}
                   </Text>
                 </Timeline.Item>
                 <Timeline.Item bullet={<IconTool size={14} />} title="In repair">
@@ -343,7 +343,7 @@ function IncidentDetails({ id }: { id: string | undefined }) {
                   {closed ? (
                     <>
                       <Text size="sm" c="dimmed">
-                        {formatCampusDateTime(incident.resolvedAt)}
+                        {formatDateTime(incident.resolvedAt)}
                         {isAdmin && closer ? `, by ${closer.fullName}` : ''}
                       </Text>
                       {incident.resolutionNotes && (

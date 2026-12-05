@@ -6,20 +6,10 @@ import { useAuth } from '../auth/useAuth.ts'
 import ChangePasswordForm from '../components/ChangePasswordForm.tsx'
 import EmailNotificationsSwitch from '../components/EmailNotificationsSwitch.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
+import { formatDate } from '../format/dates.ts'
 
 // Same limit as the backend (Matei's #436): the name is trimmed, 1 to 100 characters.
 const MAX_NAME_LENGTH = 100
-
-// "2026-11-02T09:00:00" (campus time, no offset) -> "2 November 2026". Only the date part is used, so the
-// browser's own time zone can't move it to another day.
-function formatMemberSince(createdAt: string): string {
-  const [y, m, d] = createdAt.slice(0, 10).split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  })
-}
 
 function initials(fullName: string): string {
   return fullName
@@ -113,7 +103,7 @@ export default function AccountPage() {
                 <Group gap={6} wrap="nowrap">
                   <IconCalendar size={16} color="var(--mantine-color-dimmed)" />
                   <Text size="sm" c="dimmed">
-                    Member since {formatMemberSince(user.createdAt)}
+                    Member since {formatDate(user.createdAt)}
                   </Text>
                 </Group>
               )}
