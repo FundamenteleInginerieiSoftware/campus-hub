@@ -59,6 +59,7 @@ Every document has two parts:
 | 37 | [`37-photo-review-nits.md`](./37-photo-review-nits.md) | Photo upload: last review nits | #502 (Refs #467) | exact error per rollback case, unknown case name fails, Javadoc links, boundary IT expects 200 |
 | 38 | [`38-dark-mode-colour-rules.md`](./38-dark-mode-colour-rules.md) | Dark mode colour rules | #504 (Refs #467) | navy `dark` palette for every Mantine surface, tinted badges in dark mode, gray chips visible, six team colour rules |
 | 39 | [`39-phone-menu-and-copy-fixes.md`](./39-phone-menu-and-copy-fixes.md) | Phone menu, queue status, login landing and copy fixes | #505 (Refs #467) | X + Escape on the phone menu, Status only on "All", Equipment health fits its card, own empty-field errors, role-safe login landing |
+| 40 | [`40-incident-queue-urgency-and-reporter-filter.md`](./40-incident-queue-urgency-and-reporter-filter.md) | Incident queue: most urgent first, reports per user | #514 (Refs #467) | Open / In repair sorted Critical to Low then oldest, `reporterId` filter + Users "Reports" link, colour-rule exceptions |
 | 42 | [`42-login-test-account-buttons.md`](./42-login-test-account-buttons.md) | Login: test-account buttons | #PR (Refs #467) | light grey buttons with an icon and "Fill" instead of bordered rows that looked like inputs; blue panel kept as it is |
 
 ---

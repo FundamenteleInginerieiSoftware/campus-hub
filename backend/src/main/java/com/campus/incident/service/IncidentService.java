@@ -12,6 +12,7 @@ import com.campus.incident.api.AssetDamagedEvent;
 import com.campus.incident.domain.IncidentReport;
 import com.campus.incident.domain.IncidentReport.IncidentStatus;
 import com.campus.incident.repository.IncidentReportRepository;
+import com.campus.incident.repository.IncidentSpecifications;
 import com.campus.incident.web.CreateIncidentRequest;
 import com.campus.incident.web.IncidentResponse;
 import com.campus.notification.api.NotificationService;
@@ -27,6 +28,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -216,13 +218,24 @@ public class IncidentService {
         return toResponse(updated);
     }
 
-    /** Admin queue, newest first, optionally only one status. */
+    /**
+     * Admin queue, optionally only one status and/or one reporter. OPEN and IN_REPAIR (the work still to do)
+     * come most urgent first: CRITICAL to LOW, then the one waiting longest (5 Dec critique, F16). The
+     * other tabs are history, so they stay newest first.
+     */
     @Transactional(readOnly = true)
-    public PageResponse<IncidentResponse> getAllIncidents(IncidentStatus status, int page, int size) {
+    public PageResponse<IncidentResponse> getAllIncidents(IncidentStatus status, Long reporterId, int page, int size) {
+        if (reporterId != null && reporterId < 1) {
+            throw new InvalidParameterException("Reporter id must be positive");
+        }
         Pageable pageable = pageRequest(page, size);
-        Page<IncidentReport> result = (status != null)
-                ? incidentReportRepository.findByStatus(status, pageable)
-                : incidentReportRepository.findAll(pageable);
+        Specification<IncidentReport> filters = IncidentSpecifications.adminQueue(status, reporterId);
+        boolean workToDo = status == IncidentStatus.OPEN || status == IncidentStatus.IN_REPAIR;
+        Page<IncidentReport> result = workToDo
+                ? incidentReportRepository.findAll(
+                        filters.and(IncidentSpecifications.mostUrgentFirst()),
+                        PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()))
+                : incidentReportRepository.findAll(filters, pageable);
 
         return PageResponse.from(result, this::toResponse);
     }
