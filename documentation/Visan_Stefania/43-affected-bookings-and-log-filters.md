@@ -3,7 +3,7 @@
 **Role:** Member 4 (incidents, user admin, reassignment log view)
 **Date:** 2026-12-06
 **Files:** `frontend/src/components/AffectedBookingsCard.tsx` (new), `frontend/src/api/reassignments.ts`, `frontend/src/api/reassignments.test.ts` (new), `frontend/src/pages/IncidentDetailsPage.tsx`, `frontend/src/pages/ReassignmentLogPage.tsx`, `frontend/src/pages/AdminUsersPage.tsx`, `docs/status-notes/Visan_Stefania/feat-frontend-affected-bookings-and-log-filters.md`, this folder's README
-**PR:** #PR (Refs #467; 5 Dec Impeccable critique, findings F40, F41 and the rest of F23)
+**PR:** #524 (Refs #467; 5 Dec Impeccable critique, findings F40, F41 and the rest of F23)
 
 ---
 

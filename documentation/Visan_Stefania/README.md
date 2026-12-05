@@ -62,7 +62,7 @@ Every document has two parts:
 | 40 | [`40-incident-queue-urgency-and-reporter-filter.md`](./40-incident-queue-urgency-and-reporter-filter.md) | Incident queue: most urgent first, reports per user | #514 (Refs #467) | Open / In repair sorted Critical to Low then oldest, `reporterId` filter + Users "Reports" link, colour-rule exceptions |
 | 41 | [`41-dates-and-badges.md`](./41-dates-and-badges.md) | One date format, sentence-case badges, readable placeholders | #519 (Refs #467) | `src/format/dates.ts`, badge and placeholder theme defaults, gray light / outline chip contrast |
 | 42 | [`42-login-test-account-buttons.md`](./42-login-test-account-buttons.md) | Login: test-account buttons | #521 (Refs #467) | light grey buttons with an icon and "Fill" instead of bordered rows that looked like inputs; blue panel kept as it is |
-| 43 | [`43-affected-bookings-and-log-filters.md`](./43-affected-bookings-and-log-filters.md) | Affected bookings, reassignment log filters, Bookings link | #PR (Refs #467) | admin card on Incident details, Student column + Outcome filter on the log, desk links via `?userId=` |
+| 43 | [`43-affected-bookings-and-log-filters.md`](./43-affected-bookings-and-log-filters.md) | Affected bookings, reassignment log filters, Bookings link | #524 (Refs #467) | admin card on Incident details, Student column + Outcome filter on the log, desk links via `?userId=` |
 
 ---
 
