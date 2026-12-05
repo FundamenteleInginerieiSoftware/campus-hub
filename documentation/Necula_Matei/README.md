@@ -127,7 +127,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 99 | [99-demoflow-photo-step-message.md](99-demoflow-photo-step-message.md) | `DemoFlowIT` step 11 failure message now names `IncidentPhotoService.attachPhoto (+ IncidentService.attachStoredPhoto)` after Stefania's #493 moved the photo upload out of the transaction; test text only |
 | 100 | [100-weekly-fold-4-dec.md](100-weekly-fold-4-dec.md) | Weekly fold of 4 Dec: 23 status notes (Matei 8, Liviu 6, Stefania 6, Calin 3) copied into `docs/status.md` and `docs/whats-left.md`, finished rows struck, shared lines refreshed |
 | 101 | [101-desk-helper-vitest.md](101-desk-helper-vitest.md) | Vitest tests for the admin reservations desk helpers (Bucharest "today", `timeOf`/`dayOf`, subject, tab queries, Student ID parsing, camera messages); helpers moved into `reservationsDeskHelpers.ts`, behaviour unchanged (#471 item 10) |
-| 106 | [106-desk-and-projects-ux-fixes.md](106-desk-and-projects-ux-fixes.md) | Desk & Projects UX fixes: fetch all 3 desk tab counts + clear stale counts on filter changes, keep Check out / Return disabled while reloading, cap Projects search at 200 chars, reconcile expired 30-min project slots and show notice on rollover | |
+| 106 | [106-desk-and-projects-ux-fixes.md](106-desk-and-projects-ux-fixes.md) | Desk & Projects UX fixes: fetch all 3 desk tab counts + clear stale counts on filter changes, keep Check out / Return disabled while reloading, cap Projects search at 200 chars, reconcile expired 30-min project slots and show notice on rollover | | #508 |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
