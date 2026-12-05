@@ -2,6 +2,7 @@ package com.campus.user.service;
 
 import com.campus.common.audit.AuditService;
 import com.campus.common.error.BadRequestException;
+import com.campus.user.api.UserTokensRevokedEvent;
 import com.campus.user.domain.PasswordResetToken;
 import com.campus.user.domain.User;
 import com.campus.user.repository.PasswordResetTokenRepository;
@@ -116,6 +117,9 @@ public class PasswordResetService {
             tokenRepository.markUnusedAsUsed(userId, now);
             // Never record the token or the password: admins read the audit log.
             auditService.record(userId, "USER_PASSWORD_RESET", "USER", userId, "Password reset with an e-mail link");
+            // Bug fixed: bumping token_version left already-open SSE streams receiving events until
+            // timeout. Fix: publish UserTokensRevokedEvent so listeners can close them AFTER_COMMIT.
+            events.publishEvent(new UserTokensRevokedEvent(userId));
         });
     }
 
