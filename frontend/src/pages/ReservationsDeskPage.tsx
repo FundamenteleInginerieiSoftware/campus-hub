@@ -15,6 +15,7 @@ import {
 import { useMediaQuery } from '@mantine/hooks'
 import { IconAlertTriangle, IconCheck, IconCircleCheckFilled, IconQrcode, IconRefresh } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { fetchAdminUser, type AdminUser } from '../api/adminUsers.ts'
 import { errorMessage } from '../api/errorMessages.ts'
 import { checkOutReservation, returnReservation, searchReservations } from '../api/reservationDesk.ts'
@@ -31,6 +32,7 @@ import { VerifiedMark, VerifyStudentDialog } from './ReservationsDeskParts.tsx'
 import {
   dayOf,
   defaultContactSubject,
+  parsePositiveUserId,
   searchFor,
   TAB_STATUS,
   timeOf,
@@ -71,8 +73,16 @@ export default function ReservationsDeskPage() {
   // Students whose pickup code was checked at the desk, by user id (kept until the page is left).
   const [verified, setVerified] = useState<Record<number, VerifiedStudent>>({})
   const [verifyTarget, setVerifyTarget] = useState<VerifyDialogTarget | null>(null)
-  // Set after a top-bar "Scan student pass" succeeds: narrows both the table and the three tab counts.
-  const [filteredStudent, setFilteredStudent] = useState<VerifiedStudent | null>(null)
+  // Stefania's Users page links here with /admin/reservations?userId=N.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [urlUserId] = useState(() => parsePositiveUserId(searchParams.get('userId') ?? ''))
+
+  // Set after a top-bar "Scan student pass" succeeds, or by ?userId=N in the URL: narrows both the table
+  // and the three tab counts. From the URL we only know the id, so it starts as a placeholder (the first
+  // load is already filtered) and the effect below fills in the name and email for the banner.
+  const [filteredStudent, setFilteredStudent] = useState<VerifiedStudent | null>(() =>
+    urlUserId ? { userId: urlUserId, fullName: 'this student', email: '' } : null,
+  )
   const filteredUserId = filteredStudent?.userId
 
   // Adding 1 re-runs both effects below (after an action or a click on "Refresh").
@@ -80,6 +90,18 @@ export default function ReservationsDeskPage() {
 
   // Below Mantine's "sm" breakpoint (48em = 768px) the 5 columns don't fit: show one card per booking.
   const isPhone = useMediaQuery('(max-width: 48em)')
+
+  useEffect(() => {
+    if (!urlUserId) return
+    // Same admin lookup the table uses for student names; if it fails the banner stays generic.
+    fetchAdminUser(urlUserId)
+      .then((u) =>
+        setFilteredStudent((cur) =>
+          cur?.userId === u.id ? { userId: u.id, fullName: u.fullName, email: u.email } : cur,
+        ),
+      )
+      .catch(() => {})
+  }, [urlUserId])
 
   // The rows of the open tab.
   useEffect(() => {
@@ -253,9 +275,23 @@ export default function ReservationsDeskPage() {
     setReloadToken((t) => t + 1)
   }
 
+  // The param is removed whenever the filter changes, so a reload or the back button doesn't silently
+  // re-apply a filter the admin has already cleared or replaced.
+  function dropUserIdParam() {
+    if (!searchParams.has('userId')) return
+    setSearchParams(
+      (prev) => {
+        prev.delete('userId')
+        return prev
+      },
+      { replace: true },
+    )
+  }
+
   function handleVerified(student: VerifiedStudent, filterToStudent: boolean) {
     setVerified((prev) => ({ ...prev, [student.userId]: student }))
     if (!filterToStudent) return
+    dropUserIdParam()
 
     const sameStudent = filteredStudent?.userId === student.userId
     setFilteredStudent(student)
@@ -274,6 +310,7 @@ export default function ReservationsDeskPage() {
 
   function clearStudentFilter() {
     if (!filteredStudent) return
+    dropUserIdParam()
     setFilteredStudent(null)
     setCounts({ pickup: null, out: null, overdue: null })
     setPageNumber(0)
@@ -538,7 +575,7 @@ export default function ReservationsDeskPage() {
               <Text span fw={600}>
                 {filteredStudent.fullName}
               </Text>{' '}
-              ({filteredStudent.email}) · #{filteredStudent.userId}
+              {filteredStudent.email && `(${filteredStudent.email}) · `}#{filteredStudent.userId}
             </Text>
             <Button size="xs" variant="light" color="teal" onClick={clearStudentFilter}>
               Show all students

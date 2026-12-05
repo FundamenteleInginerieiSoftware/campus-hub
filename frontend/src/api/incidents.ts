@@ -104,10 +104,22 @@ export function fetchIncidentPhoto(incidentId: number) {
 // ---- admin (Incident queue) ----------------------------------------------------------------
 
 /** Every incident, newest first; status is optional (GET /api/v1/admin/incidents). */
-export function fetchAdminIncidents(status: IncidentStatus | null, page = 0, size = 10) {
+/**
+ * Admin queue (GET /api/v1/admin/incidents). OPEN and IN_REPAIR come most urgent first (CRITICAL to LOW, then the
+ * oldest), the other tabs newest first. reporterId: only that user's reports (link from the Users page).
+ */
+export function fetchAdminIncidents(
+  status: IncidentStatus | null,
+  page = 0,
+  size = 10,
+  reporterId: number | null = null,
+) {
   const params = new URLSearchParams({ page: String(page), size: String(size) })
   if (status) {
     params.set('status', status)
+  }
+  if (reporterId !== null) {
+    params.set('reporterId', String(reporterId))
   }
   return apiFetch<PageResponse<Incident>>(`/api/v1/admin/incidents?${params.toString()}`)
 }

@@ -2,6 +2,7 @@ package com.campus.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.validation.constraints.Min;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -116,6 +117,28 @@ class AuthRateLimiterTest {
         assertThat(limiter.tryPasswordCheck("login", IP).waitSeconds())
                 .as("the reset limits must not block login for the same IP; see AuthRateLimiter.tryPasswordCheck")
                 .isZero();
+    }
+
+    @Test
+    void maxTrackedClientsMinimumAllowsOneClientsSevenKeysWithoutSelfEviction() throws Exception {
+        Min min = AuthRateLimitProperties.class
+                .getDeclaredField("maxTrackedClients")
+                .getAnnotation(Min.class);
+        assertThat(min)
+                .as("maxTrackedClients must enforce a @Min constraint; see AuthRateLimitProperties")
+                .isNotNull();
+        assertThat(min.value())
+                .as("maxTrackedClients must be at least 7 so tryPasswordCheck keys cannot evict each other; "
+                        + "see AuthRateLimitProperties.maxTrackedClients")
+                .isGreaterThanOrEqualTo(7);
+
+        limits.setMaxTrackedClients((int) min.value());
+        for (int i = 0; i < 3; i++) {
+            assertThat(limiter.tryPasswordCheck("login", IP).waitSeconds()).isZero();
+        }
+        assertThat(limiter.tryPasswordCheck("login", IP).waitSeconds())
+                .as("at minimum maxTrackedClients, 4th failed login must be rate limited; see AuthRateLimiter")
+                .isEqualTo(60);
     }
 
     @Test

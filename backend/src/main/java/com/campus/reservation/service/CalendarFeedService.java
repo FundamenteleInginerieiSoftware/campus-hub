@@ -11,11 +11,10 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,13 +57,18 @@ public class CalendarFeedService {
 
         List<Reservation> reservations = reservationRepository.findByUserIdOverlappingRange(userId, from, to);
 
-        Map<Long, Optional<AssetSummary>> assetCache = new HashMap<>();
-        ZoneId campusZone = clock.getZone();
-
-        List<CalendarEvent> events = reservations.stream()
+        List<Reservation> visible = reservations.stream()
                 // An event that leaves the feed is removed by the calendar app, which is what a
                 // cancellation or no-show should look like.
                 .filter(r -> SHOWN_STATUSES.contains(r.getStatus()))
+                .toList();
+
+        // Batch-load all distinct asset summaries in one query instead of calling catalogApi.getAsset per booking.
+        Set<Long> assetIds = visible.stream().map(Reservation::getAssetId).collect(Collectors.toSet());
+        Map<Long, AssetSummary> assetCache = assetIds.isEmpty() ? Map.of() : catalogApi.findAssetsByIds(assetIds);
+        ZoneId campusZone = clock.getZone();
+
+        List<CalendarEvent> events = visible.stream()
                 .map(r -> toCalendarEvent(r, campusZone, assetCache))
                 .toList();
 
@@ -72,12 +76,12 @@ public class CalendarFeedService {
     }
 
     private CalendarEvent toCalendarEvent(
-            Reservation reservation, ZoneId campusZone, Map<Long, Optional<AssetSummary>> assetCache) {
+            Reservation reservation, ZoneId campusZone, Map<Long, AssetSummary> assetCache) {
         Long assetId = reservation.getAssetId();
-        Optional<AssetSummary> asset = assetCache.computeIfAbsent(assetId, this::loadAssetSafely);
+        AssetSummary asset = assetCache.get(assetId);
 
-        String assetName = asset.map(AssetSummary::name).orElse("Equipment #" + assetId);
-        String assetModel = asset.map(AssetSummary::model).orElse("Unknown");
+        String assetName = asset != null ? asset.name() : "Equipment #" + assetId;
+        String assetModel = asset != null ? asset.model() : "Unknown";
 
         // Bookings are stored as campus local time (Europe/Bucharest); convert via the shared
         // Clock's zone so IcsWriter emits accurate UTC timestamps across winter and summer time.
@@ -94,13 +98,5 @@ public class CalendarFeedService {
 
         return new CalendarEvent(
                 "reservation-" + reservation.getId() + "@campus-hub", start, end, summary, description);
-    }
-
-    private Optional<AssetSummary> loadAssetSafely(Long assetId) {
-        try {
-            return Optional.of(catalogApi.getAsset(assetId));
-        } catch (NotFoundException ex) {
-            return Optional.empty();
-        }
     }
 }

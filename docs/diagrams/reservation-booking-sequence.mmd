@@ -10,8 +10,9 @@ sequenceDiagram
     participant Audit as AuditService (Liviu)
     participant DB as PostgreSQL 18
 
-    User->>Ctrl: POST /api/v1/reservations (assetId, startTime, endTime)
+    User->>Ctrl: POST /api/v1/reservations (assetId, startTime, endTime, opt. Idempotency-Key)
     activate Ctrl
+    Note over Ctrl: Optional Idempotency-Key (ReservationController -> IdempotencyService):<br/>matching replay returns cached 201 + Idempotency-Replayed: true;<br/>changed body returns 400 IDEMPOTENCY_KEY_PAYLOAD_MISMATCH; in-flight returns 409
     Ctrl->>Res: createReservation(request)
     activate Res
 
@@ -45,12 +46,14 @@ sequenceDiagram
     Cat-->>Res: void
     deactivate Cat
 
-    Note over Res: 3. Operational Status Check
-    Res->>Cat: isBookable(assetId)
+    Note over Res: 3. Operational Status & Anti-Probing Check (after #515; REST path uses hideRetired=true, bookBundle facade uses hideRetired=false -> 409)
+    Res->>Cat: getAsset(assetId)
     activate Cat
-    Cat-->>Res: boolean isBookable
+    Cat-->>Res: AssetSummary
     deactivate Cat
-    alt Asset not operational
+    alt RETIRED and student on REST endpoint (#515)
+        Res-->>Ctrl: 404 Not Found (ASSET_NOT_FOUND)
+    else UNDER_MAINTENANCE (or RETIRED for admin / bookBundle facade)
         Res-->>Ctrl: 409 Conflict (ASSET_NOT_BOOKABLE)
     end
 

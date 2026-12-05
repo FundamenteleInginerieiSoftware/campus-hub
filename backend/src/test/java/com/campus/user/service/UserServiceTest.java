@@ -19,6 +19,7 @@ import com.campus.common.error.UnauthorizedException;
 import com.campus.common.security.CurrentUser;
 import com.campus.user.api.Role;
 import com.campus.user.api.UserSummary;
+import com.campus.user.api.UserTokensRevokedEvent;
 import com.campus.user.domain.User;
 import com.campus.user.repository.ActiveAccount;
 import com.campus.user.repository.PasswordResetTokenRepository;
@@ -41,6 +42,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -75,6 +77,9 @@ class UserServiceTest {
     // Forgot-password links (#430): a password change ends the user's unused ones.
     @Mock
     private PasswordResetTokenRepository resetTokenRepository;
+
+    @Mock
+    private ApplicationEventPublisher events;
 
     // A fixed campus clock: "now" is 1 Dec 2026, 10:00 in Bucharest.
     @Spy
@@ -185,6 +190,7 @@ class UserServiceTest {
                 .isEqualTo("{bcrypt}new-hash");
         verify(passwordEncoder).encode("newPass123");
         verify(auditService).record(1L, "USER_PASSWORD_CHANGED", "USER", 1L, "Password changed");
+        verify(events).publishEvent(new UserTokensRevokedEvent(1L));
         assertThat(user.getTokenVersion())
                 .as(
                         "a password change must raise the token version (0 -> 1) so older tokens stop working; see User.changePassword")
@@ -260,6 +266,11 @@ class UserServiceTest {
     void changePasswordRefusesAnAccountDisabledBeforeTheLock() {
         User user = studentWithId(1L, "{bcrypt}old-hash");
         user.disable();
+        int versionAfterDisable = user.getTokenVersion();
+        assertThat(versionAfterDisable)
+                .as(
+                        "disable() must bump tokenVersion so pre-disable JWTs stay invalid after re-enable; see User.disable")
+                .isEqualTo(1);
         when(currentUser.id()).thenReturn(1L);
         when(userRepository.findPasswordHashById(1L)).thenReturn(Optional.of("{bcrypt}old-hash"));
         when(passwordEncoder.matches("oldPass123", "{bcrypt}old-hash")).thenReturn(true);
@@ -276,9 +287,9 @@ class UserServiceTest {
                 .as("a refused change must keep the old hash; see UserService.changePassword")
                 .isEqualTo("{bcrypt}old-hash");
         assertThat(user.getTokenVersion())
-                .as("a refused change must not raise the token version; see UserService.changePassword")
-                .isZero();
-        verifyNoInteractions(auditService, authService);
+                .as("a refused change must not raise the token version further; see UserService.changePassword")
+                .isEqualTo(versionAfterDisable);
+        verifyNoInteractions(auditService, authService, events);
     }
 
     // BCrypt runs before the lock. If another change committed in between, the password we checked is

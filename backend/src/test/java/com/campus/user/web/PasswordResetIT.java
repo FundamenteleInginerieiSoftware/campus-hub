@@ -485,6 +485,55 @@ class PasswordResetIT {
                 .isEqualTo(5);
     }
 
+    @Test
+    void disablingAndReEnablingKeepsPreDisableJwtAndResetLinkInvalid() throws Exception {
+        TestUser admin = register("adminPass123");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", admin.id());
+        String adminJwt = login(admin, "adminPass123");
+
+        TestUser user = register("oldPass123");
+        String preDisableJwt = login(user, "oldPass123");
+        String preDisableToken = requestLink(user);
+        int versionBeforeDisable = versionOf(user);
+
+        MockHttpServletResponse disabled = mockMvc.perform(post("/api/v1/admin/users/{id}/disable", user.id())
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andReturn()
+                .getResponse();
+        assertThat(disabled.getStatus())
+                .as("setup: admin disable must return 200 (body: %s)", disabled.getContentAsString())
+                .isEqualTo(200);
+        assertThat(versionOf(user))
+                .as("disabling must bump token_version so pre-disable JWTs never revive; see User.disable")
+                .isEqualTo(versionBeforeDisable + 1);
+
+        MockHttpServletResponse enabled = mockMvc.perform(post("/api/v1/admin/users/{id}/enable", user.id())
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andReturn()
+                .getResponse();
+        assertThat(enabled.getStatus())
+                .as("setup: admin enable must return 200 (body: %s)", enabled.getContentAsString())
+                .isEqualTo(200);
+
+        assertThat(meStatus(preDisableJwt))
+                .as("pre-disable JWT must stay 401 even after the account is re-enabled; see User.disable")
+                .isEqualTo(401);
+
+        MockHttpServletResponse replayReset = reset(preDisableToken, "hijackedPass123");
+        assertThat(replayReset.getStatus())
+                .as(
+                        "pre-disable reset link must stay 400 after re-enable (body: %s); see UserDisabledResetTokenListener",
+                        replayReset.getContentAsString())
+                .isEqualTo(400);
+        assertThat(codeOf(replayReset))
+                .as("revoked reset link must return INVALID_RESET_TOKEN; see UserDisabledResetTokenListener")
+                .isEqualTo("INVALID_RESET_TOKEN");
+
+        assertThat(loginStatus(user, "oldPass123"))
+                .as("re-enabled user can still log in fresh with their real password")
+                .isEqualTo(200);
+    }
+
     // ---- helpers --------------------------------------------------------------------------------
 
     private record TestUser(long id, String email) {}

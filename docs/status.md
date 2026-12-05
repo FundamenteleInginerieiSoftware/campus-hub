@@ -23,6 +23,7 @@ One line per PR, copied from the status notes by the weekly fold (newest at the 
 - dropped the open weekly meeting row from docs/decisions.md, no open decisions left (#487)
 - DemoFlowIT step 11 message names IncidentPhotoService after #493 (#498)
 - desk scanner "not a pickup pass" hint uses the theme error colour, passes WCAG AA contrast (#497)
+- Vitest tests for the desk helpers (#501)
 
 ### Liviu Nedelcu
 
@@ -41,13 +42,15 @@ One line per PR, copied from the status notes by the weekly fold (newest at the 
 
 ### Stefania
 
----
 - "Contact" button for the reporter in the admin Incident queue, with Liviu's ContactUserModal (#432), and the notification bell mounted in the top bar (#411) (#489)
 - #467 PR C (items 12–20): announced photo errors and AA error red, windows locked while sending, no hover-only text, full-screen phone windows, phone layout of Incident details and Users, named filter and pagination, `PlaceholderPage` removed; axe scan of my pages at 0 violations in light, dark and phone, with 6 more fixes (named window X, darker light-badge text, lighter dark-mode links) (#478)
 - "Was it working?" after a return: `return_feedback` table, `POST /api/v1/incidents/return-feedback` + `GET .../me`, `ReturnFeedbackPrompt` component, and "Complaints per 100 h" on Equipment health (#490, Refs #409)
 - Vitest for the pure frontend helpers: `npm test`, a "Test frontend" step in `ci`, first tests for `photoProblem` and `errorMessage` (#491, Refs #397)
 - Swagger 400/404/409 codes on every user-admin endpoint, and the `enabled` search filter tested; `com.campus.user.admin` at 100% lines (#492, Refs #364, #467 P2-7, P2-8)
 - incident photo upload outside the DB transaction: `IncidentPhotoService` checks, stores, then `IncidentService.attachStoredPhoto` saves the key in a short transaction; file cleanup on every failure path (#493, Refs #364, #467 P2-6)
+- review follow-ups of #493 and #492: photo rollback cleanup registered before the first query, an IT that fails if the photo is ever stored inside a transaction, 404/missing/query-failure rollback tests, rule messages; user-admin filter test split in two, 400 INVALID_PARAMETER on disable/enable/role in api-contract (#500, Refs #364, #467)
+- #500 review nits: rollback test expects the exact error per case (and the 404 code), an unknown case name fails, Javadoc links fixed, boundary IT expects 200 first (#502, Refs #467)
+- use case diagram rendered as `docs/diagrams/use-case.png`, with the three use cases added on 4 Dec (contact a student, notification inbox, "Was it working?") (#503, Refs #467 P2-9)
 
 ## On `main` until 4 Dec 2026, by module
 
@@ -258,7 +261,7 @@ One line per PR, copied from the status notes by the weekly fold (newest at the 
 
 ## Tables, AWS, open PRs and issues, milestones, demo
 
-- **Tables on `main`:** `users`, `categories`, `lab_rooms`, `assets`, `reservations`, `incident_reports`, `reassignment_log`, `audit_logs`, `reservation_transfers`, `reservation_holds` (`reservations` also has `bundle_id`).
+- **Tables on `main` (16 tables, 26 Flyway migrations):** `users`, `categories`, `lab_rooms`, `assets`, `reservations`, `incident_reports`, `reassignment_log`, `audit_logs`, `reservation_transfers`, `reservation_holds`, `idempotency_records`, `calendar_feeds`, `waitlist_entries`, `password_reset_tokens`, `notifications`, `return_feedback` (`reservations` also has `bundle_id`).
 - **AWS (Matei):**
   - Terraform in `infra/`, applied: state bucket, VPC, public subnet, 2 private DB subnets, security groups (#249)
   - private photo bucket, ECR repo `campus-hub`, log group, EC2 instance role, SSM `/campus/*` parameters (#250)
@@ -268,8 +271,8 @@ One line per PR, copied from the status notes by the weekly fold (newest at the 
   - graceful shutdown fits the deploy stop window (#387)
   - deploy role can read its own ECR images (`ecr:BatchGetImage`), first live `deploy.yml` run green (#434)
   - W10 ops on AWS: load smoke test, 429/origin-header checks, graceful stop, RDS restore drill, cost check, demo data loaded (#437).
-- **Open PRs** (4 Dec): Liviu #479, #453, #424, #390; Stefania #478. Live list: `gh pr list`. Closed without merging: Calin's off-plan #255, #256, #258, #260, #265; his drafts #58, #59, #61 came back as new PRs (decided 20 Nov, #321, #323) and are merged.
-- **Open issues** (4 Dec): #471 Matei, #469 Calin, #468 Liviu, #467 Stefania (everything left before M2: 3 Dec audit + open items); feature issues #432 (admin contact), #411 (notification inbox), #409 ("Was it working?"), #404 (free-in-slot filter), #403 (QR label), closed by their PRs. Live list: `gh issue list`.
+- **Open PRs** (5 Dec): Stefania #505; Calin #506; Matei #507–#511. Live list: `gh pr list`. Closed without merging: Calin's off-plan #255, #256, #258, #260, #265; his drafts #58, #59, #61 came back as new PRs (decided 20 Nov, #321, #323) and are merged.
+- **Open issues** (5 Dec): #471 Matei, #469 Calin, #468 Liviu, #467 Stefania (everything left before M2: 3 Dec audit + open items), plus #411 (notification inbox, Liviu — code on `main`, awaiting AWS bell check) and #409 ("Was it working?", Stefania — code on `main`, ready to close). Live list: `gh issue list`.
 - **M1 ✅:** the full M1 flow was run on a fresh database (API + browser) and `v0.1.0` is tagged on `b81e400` (11 Nov). Next milestone: **M2 `v0.2.0` by Sun 6 Dec**, everything also on AWS. Details per member: `docs/whats-left.md`.
 - **Next for Matei:** M2 `v0.2.0` by Sun 6 Dec (final AWS rehearsal); teacher demo + feature freeze Mon 7 Dec; his checklist #471; weekly fold of the status notes; demo video.
 - **Prototype demo:**
