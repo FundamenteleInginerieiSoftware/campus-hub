@@ -1,0 +1,14 @@
+/*
+ * Colour rule 4 (5 Dec 2026, docs/modules/frontend.md): in dark mode a status badge is a tinted chip, not a
+ * saturated block. Mantine's filled badges (bright orange, green, red, near-black gray for "Low") shouted on the navy
+ * page, and gray filled was almost invisible. Every filled badge, whatever colour a page picks, becomes its own colour
+ * at 22% over the card surface, with the text a light tint of the same colour: 7.6:1 to 8.3:1 on a card and at least
+ * 6.7:1 on a striped row for all Mantine colours (WCAG AA needs 4.5:1). Light mode keeps the filled badges.
+ * Pages don't need to change: they keep `color="orange"` and the default variant.
+ */
+/* The default variant is filled and has no data-variant attribute, so both forms are matched. */
+:root[data-mantine-color-scheme='dark'] .mantine-Badge-root:not([data-variant]),
+:root[data-mantine-color-scheme='dark'] .mantine-Badge-root[data-variant='filled'] {
+  background: color-mix(in srgb, var(--badge-bg) 22%, var(--mantine-color-dark-7));
+  color: color-mix(in srgb, var(--badge-bg) 40%, #ffffff);
+}

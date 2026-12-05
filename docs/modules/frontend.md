@@ -76,6 +76,17 @@ Shared files are changed in their own small PR, so everyone notices.
 
 The frontend hides admin pages from students, but the real protection is the backend: `/api/v1/admin/**` answers 403.
 
+## Colour rules (agreed 5 Dec 2026)
+
+Every colour lives in `src/theme.ts` (palettes and CSS variables) and `src/theme.css` (the one global rule below). Pages pick a Mantine colour name (`color="orange"`), never a hex value or a raw grey.
+
+1. **Dark mode has one family of surfaces, all navy** (the `dark` palette in `theme.ts`, hue ~220): page `#0d1320` (dark.9) · cards, menu, windows, dropdowns `#141c2b` (dark.7, `--app-surface`) · inputs, default buttons, striped rows `#1c2639` (dark.6) · hover `#2a3650` (dark.5) · borders `#36435e` (dark.4). No neutral greys (`#2e2e2e`, `#424242`, Mantine's old dark palette) and no `bg="dark.x"` in pages: use `var(--app-surface)` or let Mantine pick.
+2. **Three text levels**, all AA on a card: main `#dce3ef` (dark.0, 13:1) · secondary `#b8c3d6` (dark.1, 9.6:1) · dimmed `#9aa4b2` (`c="dimmed"`, 6.8:1). Light mode: Mantine black, and dimmed `#59636e` (5.65:1).
+3. **One accent blue**: `#1f5fd0` (campus.6) for buttons, selection and focus in both modes; links `#7aa3ec` in dark mode. No other blue for actions.
+4. **Status colours mean the same everywhere**: green = working, done, active · yellow / orange = attention, open, waiting · red = blocked, critical, overdue · blue = in progress · gray = neutral, closed. In dark mode every filled badge is shown as a tinted chip (its colour at 22% over the card, text a light tint of it: 7.6–8.3:1); `theme.css` does it for every page, so keep `color="…"` and the default variant. Gray light chips use the navy hover step (9.3:1).
+5. **Colour is never the only signal**: every status has its word (badge text, label), every icon-only button an `aria-label`.
+6. **Every new colour is checked**: text 4.5:1, important borders and focus 3:1, in light and dark mode (axe in DevTools, or the contrast line in the colour picker). Add it to `theme.ts`, with the ratio in a comment.
+
 ## Rules
 
 | Rule | Why |
