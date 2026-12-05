@@ -40,6 +40,7 @@ import com.campus.reservation.domain.TransferStatus;
 import com.campus.reservation.repository.ReservationHoldRepository;
 import com.campus.reservation.repository.ReservationRepository;
 import com.campus.reservation.repository.ReservationTransferRepository;
+import com.campus.reservation.repository.WaitlistEntryRepository;
 import com.campus.reservation.web.AvailabilityResponse;
 import com.campus.reservation.web.CreateMultiAssetReservationRequest;
 import com.campus.reservation.web.CreateReservationRequest;
@@ -115,6 +116,9 @@ class ReservationServiceTest {
     private ReservationHoldRepository reservationHoldRepository;
 
     @Mock
+    private WaitlistEntryRepository waitlistEntryRepository;
+
+    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     private TransferService transferService;
@@ -133,6 +137,7 @@ class ReservationServiceTest {
                 auditService,
                 notificationService,
                 userApi,
+                waitlistEntryRepository,
                 clock);
         reservationQueryService = new ReservationQueryService(
                 reservationRepository, reservationHoldRepository, catalogApi, currentUser, clock);
@@ -143,6 +148,7 @@ class ReservationServiceTest {
                 currentUser,
                 auditService,
                 transferService,
+                userApi,
                 eventPublisher,
                 clock);
         transitionService = new ReservationLifecycleTransitionService(
@@ -169,6 +175,14 @@ class ReservationServiceTest {
         }
     }
 
+    private static AssetSummary availableAsset(Long id) {
+        return new AssetSummary(id, "Asset #" + id, "Model-" + id, 1L, 1L, AssetStatus.AVAILABLE);
+    }
+
+    private static AssetSummary assetWithStatus(Long id, AssetStatus status) {
+        return new AssetSummary(id, "Asset #" + id, "Model-" + id, 1L, 1L, status);
+    }
+
     @Nested
     @DisplayName("Single reservations, slot validation & holds")
     class SingleReservationsAndSlotRules {
@@ -181,7 +195,7 @@ class ReservationServiceTest {
             CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
@@ -201,7 +215,7 @@ class ReservationServiceTest {
             inOrder.verify(reservationRepository).lockUserQuota(USER_ID);
             inOrder.verify(userApi).findActiveRole(USER_ID);
             inOrder.verify(catalogApi).lockForBooking(ASSET_ID);
-            inOrder.verify(catalogApi).isBookable(ASSET_ID);
+            inOrder.verify(catalogApi).getAsset(ASSET_ID);
             inOrder.verify(reservationRepository).existsOverlap(ASSET_ID, start, end, -1L);
             inOrder.verify(reservationRepository)
                     .countBookingSessionsByUserIdAndStatusIn(USER_ID, ReservationStatus.ACTIVE_STATUSES);
@@ -219,7 +233,7 @@ class ReservationServiceTest {
 
             when(currentUser.id()).thenReturn(USER_ID);
             when(userApi.findActiveRole(USER_ID)).thenReturn(Optional.of(Role.ADMIN));
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -313,7 +327,7 @@ class ReservationServiceTest {
             CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
@@ -334,7 +348,7 @@ class ReservationServiceTest {
             CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
@@ -355,7 +369,7 @@ class ReservationServiceTest {
             CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
@@ -375,7 +389,7 @@ class ReservationServiceTest {
             CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
@@ -424,7 +438,7 @@ class ReservationServiceTest {
             CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
@@ -519,7 +533,44 @@ class ReservationServiceTest {
 
             assertThatThrownBy(() -> reservationService.createReservation(req)).isInstanceOf(NotFoundException.class);
 
-            verify(catalogApi, never()).isBookable(anyLong());
+            verify(catalogApi, never()).getAsset(anyLong());
+            verify(reservationRepository, never()).existsOverlap(anyLong(), any(), any(), anyLong());
+        }
+
+        @Test
+        @DisplayName("Student receives 404 ASSET_NOT_FOUND when asset is RETIRED (anti-probing)")
+        void createReservation_studentOnRetiredAssetThrows404AssetNotFound() {
+            LocalDateTime start = LocalDateTime.of(2026, 11, 2, 14, 0);
+            LocalDateTime end = LocalDateTime.of(2026, 11, 2, 16, 0);
+            CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
+
+            when(currentUser.id()).thenReturn(USER_ID);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(assetWithStatus(ASSET_ID, AssetStatus.RETIRED));
+
+            assertThatThrownBy(() -> reservationService.createReservation(req))
+                    .as(
+                            "anti-probing: students must receive 404 ASSET_NOT_FOUND on RETIRED assets in createReservation; see ReservationSlotValidator.ensureBookableForNewSlot")
+                    .isInstanceOf(NotFoundException.class)
+                    .hasFieldOrPropertyWithValue("code", "ASSET_NOT_FOUND");
+            verify(reservationRepository, never()).existsOverlap(anyLong(), any(), any(), anyLong());
+        }
+
+        @Test
+        @DisplayName("Admin receives 409 ASSET_NOT_BOOKABLE when asset is RETIRED")
+        void createReservation_adminOnRetiredAssetThrows409AssetNotBookable() {
+            LocalDateTime start = LocalDateTime.of(2026, 11, 2, 14, 0);
+            LocalDateTime end = LocalDateTime.of(2026, 11, 2, 16, 0);
+            CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
+
+            when(currentUser.id()).thenReturn(USER_ID);
+            when(userApi.findActiveRole(USER_ID)).thenReturn(Optional.of(Role.ADMIN));
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(assetWithStatus(ASSET_ID, AssetStatus.RETIRED));
+
+            assertThatThrownBy(() -> reservationService.createReservation(req))
+                    .as(
+                            "admin operational check: admins receive 409 ASSET_NOT_BOOKABLE for RETIRED assets; see ReservationSlotValidator.ensureBookableForNewSlot")
+                    .isInstanceOf(ConflictException.class)
+                    .hasFieldOrPropertyWithValue("code", "ASSET_NOT_BOOKABLE");
             verify(reservationRepository, never()).existsOverlap(anyLong(), any(), any(), anyLong());
         }
 
@@ -531,7 +582,7 @@ class ReservationServiceTest {
             CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(false);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(assetWithStatus(ASSET_ID, AssetStatus.UNDER_MAINTENANCE));
 
             assertThatThrownBy(() -> reservationService.createReservation(req))
                     .isInstanceOf(ConflictException.class)
@@ -548,7 +599,7 @@ class ReservationServiceTest {
             CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(true);
 
             assertThatThrownBy(() -> reservationService.createReservation(req))
@@ -566,7 +617,7 @@ class ReservationServiceTest {
             CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
@@ -587,7 +638,7 @@ class ReservationServiceTest {
             CreateReservationRequest req = new CreateReservationRequest(ASSET_ID, start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationHoldRepository.existsActiveOverlap(
                             eq(ASSET_ID), eq(start), eq(end), any(), any(), eq(USER_ID)))
@@ -615,7 +666,7 @@ class ReservationServiceTest {
             ReflectionTestUtils.setField(hold, "id", 77L);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationHoldRepository.existsActiveOverlap(
                             eq(ASSET_ID), eq(start), eq(end), any(), any(), eq(USER_ID)))
@@ -658,7 +709,7 @@ class ReservationServiceTest {
             ReflectionTestUtils.setField(partialHold, "id", 78L);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationHoldRepository.existsActiveOverlap(
                             eq(ASSET_ID), eq(start), eq(end), any(), any(), eq(USER_ID)))
@@ -712,7 +763,7 @@ class ReservationServiceTest {
             ReflectionTestUtils.setField(differentSlotHold, "id", 89L);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(ASSET_ID, start, end, -1L)).thenReturn(false);
             when(reservationHoldRepository.existsActiveOverlap(
                             eq(ASSET_ID), eq(start), eq(end), any(), any(), eq(USER_ID)))
@@ -785,8 +836,8 @@ class ReservationServiceTest {
                     new CreateMultiAssetReservationRequest(List.of(20L, 10L), start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(10L)).thenReturn(true);
-            when(catalogApi.isBookable(20L)).thenReturn(true);
+            when(catalogApi.getAsset(10L)).thenReturn(availableAsset(10L));
+            when(catalogApi.getAsset(20L)).thenReturn(availableAsset(20L));
             when(reservationRepository.existsOverlap(anyLong(), eq(start), eq(end), eq(-1L)))
                     .thenReturn(false);
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
@@ -825,8 +876,8 @@ class ReservationServiceTest {
                     new CreateMultiAssetReservationRequest(List.of(10L, 20L), start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(10L)).thenReturn(true);
-            when(catalogApi.isBookable(20L)).thenReturn(true);
+            when(catalogApi.getAsset(10L)).thenReturn(availableAsset(10L));
+            when(catalogApi.getAsset(20L)).thenReturn(availableAsset(20L));
             when(reservationRepository.existsOverlap(eq(10L), eq(start), eq(end), eq(-1L)))
                     .thenReturn(false);
             when(reservationRepository.existsOverlap(eq(20L), eq(start), eq(end), eq(-1L)))
@@ -938,7 +989,7 @@ class ReservationServiceTest {
                     new CreateMultiAssetReservationRequest(List.of(10L, 20L, 30L), start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(anyLong())).thenReturn(true);
+            when(catalogApi.getAsset(anyLong())).thenAnswer(inv -> availableAsset(inv.getArgument(0)));
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
                     .thenReturn(2L); // Already at limit of 2
@@ -946,6 +997,41 @@ class ReservationServiceTest {
             assertThatThrownBy(() -> reservationService.createMultiAssetReservation(req))
                     .isInstanceOf(ConflictException.class)
                     .hasMessageContaining("cannot have more than 2 active reservations");
+        }
+
+        @Test
+        @DisplayName("Bundle: student receives 404 ASSET_NOT_FOUND when any kit asset is RETIRED")
+        void createMultiAssetReservation_studentOnRetiredAssetThrows404AssetNotFound() {
+            LocalDateTime start = LocalDateTime.of(2026, 11, 2, 14, 0);
+            LocalDateTime end = LocalDateTime.of(2026, 11, 2, 16, 0);
+            CreateMultiAssetReservationRequest req =
+                    new CreateMultiAssetReservationRequest(List.of(10L, 20L), start, end);
+
+            when(currentUser.id()).thenReturn(USER_ID);
+            when(catalogApi.getAsset(10L)).thenReturn(availableAsset(10L));
+            when(catalogApi.getAsset(20L)).thenReturn(assetWithStatus(20L, AssetStatus.RETIRED));
+
+            assertThatThrownBy(() -> reservationService.createMultiAssetReservation(req))
+                    .as(
+                            "anti-probing: bundle booking must throw 404 ASSET_NOT_FOUND to students when an asset is RETIRED; see ReservationService.executeBundleBooking")
+                    .isInstanceOf(NotFoundException.class)
+                    .hasFieldOrPropertyWithValue("code", "ASSET_NOT_FOUND");
+        }
+
+        @Test
+        @DisplayName("bookBundle facade: student receives 409 ASSET_NOT_BOOKABLE when kit asset is RETIRED")
+        void bookBundle_studentOnRetiredAssetThrows409AssetNotBookable() {
+            LocalDateTime start = LocalDateTime.of(2026, 11, 2, 14, 0);
+            LocalDateTime end = LocalDateTime.of(2026, 11, 2, 16, 0);
+
+            when(catalogApi.getAsset(10L)).thenReturn(availableAsset(10L));
+            when(catalogApi.getAsset(20L)).thenReturn(assetWithStatus(20L, AssetStatus.RETIRED));
+
+            assertThatThrownBy(() -> reservationService.bookBundle(USER_ID, List.of(10L, 20L), start, end))
+                    .as(
+                            "projects facade contract: bookBundle must throw 409 ASSET_NOT_BOOKABLE for a retired asset even for students; see ReservationService.bookBundle")
+                    .isInstanceOf(ConflictException.class)
+                    .hasFieldOrPropertyWithValue("code", "ASSET_NOT_BOOKABLE");
         }
 
         @Test
@@ -957,7 +1043,7 @@ class ReservationServiceTest {
                     new CreateMultiAssetReservationRequest(List.of(10L, 20L, 30L, 40L, 50L), start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(anyLong())).thenReturn(true);
+            when(catalogApi.getAsset(anyLong())).thenAnswer(inv -> availableAsset(inv.getArgument(0)));
             when(reservationRepository.existsOverlap(anyLong(), eq(start), eq(end), eq(-1L)))
                     .thenReturn(false);
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
@@ -979,8 +1065,8 @@ class ReservationServiceTest {
             LocalDateTime end = LocalDateTime.of(2026, 11, 2, 16, 0);
             List<Long> assetIds = List.of(20L, 10L);
 
-            when(catalogApi.isBookable(10L)).thenReturn(true);
-            when(catalogApi.isBookable(20L)).thenReturn(true);
+            when(catalogApi.getAsset(10L)).thenReturn(availableAsset(10L));
+            when(catalogApi.getAsset(20L)).thenReturn(availableAsset(20L));
             when(reservationRepository.existsOverlap(anyLong(), eq(start), eq(end), eq(-1L)))
                     .thenReturn(false);
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
@@ -1015,7 +1101,7 @@ class ReservationServiceTest {
             LocalDateTime end = LocalDateTime.of(2026, 11, 2, 16, 0);
             List<Long> assetIds = List.of(10L);
 
-            when(catalogApi.isBookable(10L)).thenReturn(true);
+            when(catalogApi.getAsset(10L)).thenReturn(availableAsset(10L));
             when(reservationRepository.existsOverlap(anyLong(), eq(start), eq(end), eq(-1L)))
                     .thenReturn(false);
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
@@ -1094,7 +1180,7 @@ class ReservationServiceTest {
             LocalDateTime end = start.plusHours(2);
             List<Long> fiveAssets = List.of(1L, 2L, 3L, 4L, 5L);
 
-            when(catalogApi.isBookable(anyLong())).thenReturn(true);
+            when(catalogApi.getAsset(anyLong())).thenAnswer(inv -> availableAsset(inv.getArgument(0)));
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
                     .thenReturn(0L);
@@ -1118,7 +1204,7 @@ class ReservationServiceTest {
             List<Long> assetIds = List.of(10L, 20L);
 
             when(userApi.findActiveRole(USER_ID)).thenReturn(Optional.of(Role.ADMIN));
-            when(catalogApi.isBookable(anyLong())).thenReturn(true);
+            when(catalogApi.getAsset(anyLong())).thenAnswer(inv -> availableAsset(inv.getArgument(0)));
             when(reservationRepository.existsOverlap(anyLong(), eq(start), eq(end), eq(-1L)))
                     .thenReturn(false);
             when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -1144,7 +1230,7 @@ class ReservationServiceTest {
             List<Long> assetIds = List.of(10L, 20L);
 
             when(userApi.findActiveRole(USER_ID)).thenReturn(Optional.of(Role.STUDENT));
-            when(catalogApi.isBookable(anyLong())).thenReturn(true);
+            when(catalogApi.getAsset(anyLong())).thenAnswer(inv -> availableAsset(inv.getArgument(0)));
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
                     .thenReturn(2L);
@@ -1164,7 +1250,7 @@ class ReservationServiceTest {
             List<Long> assetIds = List.of(10L, 20L);
 
             when(userApi.findActiveRole(999L)).thenReturn(Optional.of(Role.ADMIN));
-            when(catalogApi.isBookable(anyLong())).thenReturn(true);
+            when(catalogApi.getAsset(anyLong())).thenAnswer(inv -> availableAsset(inv.getArgument(0)));
             when(reservationRepository.existsOverlap(anyLong(), eq(start), eq(end), eq(-1L)))
                     .thenReturn(false);
             when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -1185,7 +1271,7 @@ class ReservationServiceTest {
                     new CreateMultiAssetReservationRequest(List.of(10L, 20L), start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(anyLong())).thenReturn(true);
+            when(catalogApi.getAsset(anyLong())).thenAnswer(inv -> availableAsset(inv.getArgument(0)));
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
                     .thenReturn(1L); // Boundary: 1 active reservation (1 + 1 <= 2) -> allowed!
@@ -1209,7 +1295,7 @@ class ReservationServiceTest {
                     new CreateMultiAssetReservationRequest(List.of(10L, 20L), start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(anyLong())).thenReturn(true);
+            when(catalogApi.getAsset(anyLong())).thenAnswer(inv -> availableAsset(inv.getArgument(0)));
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
                     .thenReturn(2L); // Boundary: 2 active reservations -> (2 + 1 > 2) rejects!
@@ -1592,8 +1678,8 @@ class ReservationServiceTest {
                     new CreateMultiAssetReservationRequest(List.of(10L, 20L), start, end);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(10L)).thenReturn(true);
-            when(catalogApi.isBookable(20L)).thenReturn(true);
+            when(catalogApi.getAsset(10L)).thenReturn(availableAsset(10L));
+            when(catalogApi.getAsset(20L)).thenReturn(availableAsset(20L));
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
                     .thenReturn(0L);
@@ -1634,8 +1720,8 @@ class ReservationServiceTest {
             ReflectionTestUtils.setField(unrelatedHold, "id", 702L);
 
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(10L)).thenReturn(true);
-            when(catalogApi.isBookable(20L)).thenReturn(true);
+            when(catalogApi.getAsset(10L)).thenReturn(availableAsset(10L));
+            when(catalogApi.getAsset(20L)).thenReturn(availableAsset(20L));
             when(reservationRepository.existsOverlap(eq(10L), eq(start), eq(end), eq(-1L)))
                     .thenReturn(false);
             when(reservationRepository.existsOverlap(eq(20L), eq(start), eq(end), eq(-1L)))
@@ -1745,7 +1831,7 @@ class ReservationServiceTest {
                 "Quota: student with bundle of 2 items can still book a single item (1 bundle + 1 single = 2 sessions <= 2) (#240 point 1)")
         void quota_bundleCountsAsOneSessionForNextBooking() {
             when(currentUser.id()).thenReturn(USER_ID);
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(reservationRepository.existsOverlap(eq(ASSET_ID), any(), any(), eq(-1L)))
                     .thenReturn(false);
             // Student already has 1 active booking session (e.g. a bundle of 2 items).
@@ -1898,7 +1984,7 @@ class ReservationServiceTest {
                     now.plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
             LocalDateTime end = start.plusHours(2);
 
-            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
             when(userApi.findActiveRole(USER_ID)).thenReturn(Optional.of(Role.STUDENT));
             when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                             USER_ID, ReservationStatus.ACTIVE_STATUSES))
@@ -3105,6 +3191,44 @@ class ReservationServiceTest {
         }
 
         @Test
+        @DisplayName("extendReservation: auto-confirms owner's overlapping active hold on extension window")
+        void extendReservation_autoConfirmsOwnersOverlappingHold() {
+            LocalDateTime now = LocalDateTime.now(clock);
+            LocalDateTime oldStart =
+                    now.plusDays(1).withHour(14).withMinute(0).withSecond(0).withNano(0);
+            LocalDateTime oldEnd = oldStart.plusHours(2);
+            LocalDateTime newEnd = oldStart.plusHours(3);
+
+            Reservation r = new Reservation(USER_ID, ASSET_ID, oldStart, oldEnd, now.minusHours(2));
+            ReflectionTestUtils.setField(r, "id", 100L);
+
+            ReservationHold extensionHold =
+                    new ReservationHold(ASSET_ID, USER_ID, oldEnd, newEnd, now.plusMinutes(1), now);
+            ReflectionTestUtils.setField(extensionHold, "id", 81L);
+
+            when(currentUser.id()).thenReturn(USER_ID);
+            when(reservationRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(r));
+            when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
+            when(reservationRepository.existsOverlap(ASSET_ID, oldEnd, newEnd, 100L))
+                    .thenReturn(false);
+            when(reservationHoldRepository.existsActiveOverlap(
+                            eq(ASSET_ID), eq(oldEnd), eq(newEnd), any(), isNull(), eq(USER_ID)))
+                    .thenReturn(false);
+            when(reservationHoldRepository.findActiveOverlappingForUserAndAssetsForUpdate(
+                            eq(USER_ID), eq(List.of(ASSET_ID)), eq(oldEnd), eq(newEnd), any()))
+                    .thenReturn(List.of(extensionHold));
+            when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            reservationService.extendReservation(100L, new ExtendReservationRequest(newEnd));
+
+            assertThat(extensionHold.getStatus())
+                    .as(
+                            "hold handoff: extending into the student's own active hold must confirm the hold so it no longer blocks ACTIVE_HOLD_LIMIT_REACHED; see ReservationService.extendReservation")
+                    .isEqualTo(HoldStatus.CONFIRMED);
+            verify(reservationHoldRepository).save(extensionHold);
+        }
+
+        @Test
         @DisplayName("extendReservation: cancels pending transfer offer upon extension (#240 point 6)")
         void extendReservation_cancelsPendingTransferOffer() {
             LocalDateTime now = LocalDateTime.now(clock);
@@ -4021,6 +4145,7 @@ class ReservationServiceTest {
                     currentUser,
                     auditService,
                     transferService,
+                    userApi,
                     eventPublisher,
                     oneSecondBeforeEnd);
 
@@ -4043,6 +4168,28 @@ class ReservationServiceTest {
                     .as("check-out 1 second before endTime of a 30-minute slot must succeed; "
                             + "see ReservationDeskService.checkOutReservation")
                     .isEqualTo(ReservationStatus.CHECKED_OUT);
+        }
+
+        @Test
+        @DisplayName(
+                "checkOutReservation: rejects disabled booking owner under row lock with 409 BOOKING_OWNER_DISABLED")
+        void checkOutReservation_rejectsDisabledBookingOwnerWith409BookingOwnerDisabled() {
+            Reservation confirmed = new Reservation(
+                    USER_ID,
+                    ASSET_ID,
+                    LocalDateTime.of(2026, 11, 2, 10, 0),
+                    LocalDateTime.of(2026, 11, 2, 12, 0),
+                    LocalDateTime.of(2026, 11, 1, 10, 0));
+            ReflectionTestUtils.setField(confirmed, "id", 111L);
+            when(reservationRepository.findByIdForUpdate(111L)).thenReturn(Optional.of(confirmed));
+            when(userApi.findActiveRole(USER_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> reservationDeskService.checkOutReservation(111L))
+                    .as(
+                            "account disable guard: checking out a reservation whose owner was disabled must throw 409 BOOKING_OWNER_DISABLED under lock; see ReservationDeskService.checkOutReservation")
+                    .isInstanceOf(ConflictException.class)
+                    .hasFieldOrPropertyWithValue("code", "BOOKING_OWNER_DISABLED");
+            verify(catalogApi, never()).lockForBooking(anyLong());
         }
     }
 
@@ -4092,6 +4239,51 @@ class ReservationServiceTest {
         }
 
         @Test
+        @DisplayName(
+                "markOverdue: skips transition under lock if reservation endTime is not before now (extended concurrently)")
+        void markOverdue_skipsIfEndTimeExtendedConcurrently() {
+            // Clock is 10:00 Europe/Bucharest; booking endTime extended to 11:00 is no longer overdue.
+            Reservation extended = new Reservation(
+                    USER_ID,
+                    ASSET_ID,
+                    LocalDateTime.of(2026, 11, 2, 8, 0),
+                    LocalDateTime.of(2026, 11, 2, 11, 0),
+                    LocalDateTime.of(2026, 11, 1, 12, 0));
+            ReflectionTestUtils.setField(extended, "id", 12L);
+            extended.checkOut(LocalDateTime.of(2026, 11, 2, 8, 5));
+            when(reservationRepository.findByIdForUpdate(12L)).thenReturn(Optional.of(extended));
+
+            assertThat(transitionService.markOverdue(12L))
+                    .as(
+                            "TOCTOU guard: markOverdue must skip when endTime was extended past now; see ReservationLifecycleTransitionService.markOverdue")
+                    .isFalse();
+            assertThat(extended.getStatus()).isEqualTo(ReservationStatus.CHECKED_OUT);
+            verify(catalogApi, never()).lockForBooking(anyLong());
+            verify(auditService, never()).record(any(), any(), any(), anyLong(), any());
+        }
+
+        @Test
+        @DisplayName("markNoShow: skips transition under lock if startTime is still within 30m check-out grace")
+        void markNoShow_skipsIfStartTimeNotBeforeCutoff() {
+            // Clock is 10:00 Europe/Bucharest -> cutoff is 09:30; exact 09:30 startTime is NOT strictly before cutoff.
+            Reservation withinGrace = new Reservation(
+                    USER_ID,
+                    ASSET_ID,
+                    LocalDateTime.of(2026, 11, 2, 9, 30),
+                    LocalDateTime.of(2026, 11, 2, 11, 0),
+                    LocalDateTime.of(2026, 11, 1, 12, 0));
+            ReflectionTestUtils.setField(withinGrace, "id", 13L);
+            when(reservationRepository.findByIdForUpdate(13L)).thenReturn(Optional.of(withinGrace));
+
+            assertThat(transitionService.markNoShow(13L))
+                    .as(
+                            "TOCTOU guard: markNoShow must skip when startTime >= now - 30m grace; see ReservationLifecycleTransitionService.markNoShow")
+                    .isEmpty();
+            assertThat(withinGrace.getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
+            verify(auditService, never()).record(any(), any(), any(), anyLong(), any());
+        }
+
+        @Test
         @DisplayName("markOverdue: returns false when reservation does not exist (#270 review 1)")
         void markOverdue_returnsFalseWhenNotFound() {
             when(reservationRepository.findByIdForUpdate(999L)).thenReturn(Optional.empty());
@@ -4106,16 +4298,17 @@ class ReservationServiceTest {
         @Test
         @DisplayName("markNoShow: auto-cancels pending transfer offer (#228 point 6)")
         void markNoShow_autoCancelsPendingTransfer() {
+            // clock is 2026-11-02T10:00:00 Europe/Bucharest; 09:00 is past the 30-min check-out cutoff (09:30).
             Reservation r = new Reservation(
                     USER_ID,
                     ASSET_ID,
-                    LocalDateTime.of(2026, 11, 2, 14, 0),
-                    LocalDateTime.of(2026, 11, 2, 16, 0),
-                    LocalDateTime.of(2026, 11, 2, 10, 0));
+                    LocalDateTime.of(2026, 11, 2, 9, 0),
+                    LocalDateTime.of(2026, 11, 2, 11, 0),
+                    LocalDateTime.of(2026, 11, 1, 10, 0));
             ReflectionTestUtils.setField(r, "id", 100L);
 
             ReservationTransfer transfer =
-                    new ReservationTransfer(100L, USER_ID, 99L, LocalDateTime.of(2026, 11, 2, 11, 0));
+                    new ReservationTransfer(100L, USER_ID, 99L, LocalDateTime.of(2026, 11, 2, 8, 0));
             ReflectionTestUtils.setField(transfer, "id", 500L);
 
             when(reservationRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(r));
