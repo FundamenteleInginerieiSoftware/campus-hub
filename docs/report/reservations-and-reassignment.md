@@ -1,6 +1,6 @@
 # Reservations, Auto-Reassignment & Quality Assurance (Călin Murariu)
 
-**Author:** Călin Murariu (Member 3: reservations, reassignment engine, SQA test lead) · **State of the code:** `main` (November 2026)  
+**Author:** Călin Murariu (Member 3: reservations, reassignment engine, SQA test lead) · **State of the code:** `main` + pre-freeze polish `#506`/`#515` (December 2026)  
 **Scope:** Equipment booking lifecycle, mathematical overlap prevention, pessimistic concurrency control, automated no-show/overdue jobs, autonomous reassignment engine (GoF Strategy & Observer patterns with `REQUIRES_NEW` transaction isolation), ArchUnit architecture guardrails, and PIT mutation testing lead report.
 
 Everything below was verified directly against the production code and tests on `main`.
@@ -90,7 +90,7 @@ stateDiagram-v2
    - Guarded by `BusinessRuleException(CHECKOUT_WINDOW_CLOSED)`.
 
 2. **Autonomous Background Lifecycle Jobs (`ReservationLifecycleService`):**
-   - `runLifecycleSweep()` runs autonomously via `@Scheduled(fixedDelayString = "${app.reservation.lifecycle-sweep-ms:300000}", initialDelayString = "${app.reservation.lifecycle-initial-delay-ms:60000}")` (default 5 minutes in production, also callable on demand by admins via `POST /api/v1/admin/reservations/lifecycle-sweep`):
+   - `runLifecycleSweep()` runs autonomously via `@Scheduled(fixedDelayString = "${app.reservation.lifecycle-sweep-ms:300000}", initialDelayString = "${app.reservation.lifecycle-initial-delay-ms:60000}")` (default 5 minutes in production, also callable on demand by admins via `POST /api/v1/admin/reservations/jobs/run-lifecycle`):
      - **No-Show Expiration:** Identifies `CONFIRMED` reservations where `startTime + 30 minutes < now(clock)`. Transitions them to `NO_SHOW`, emits an audit record, and frees the asset for immediate on-demand use.
      - **Overdue Detection & Preventive Cascade:** Identifies `CHECKED_OUT` reservations where `endTime < now(clock)`, marks them `OVERDUE`, alerts lab staff via `AuditService`, and proactively looks up the next student's imminent reservation on the unreturned asset (starting within 60 minutes) to move it to a free substitute before they arrive at the lab.
 
@@ -232,26 +232,26 @@ Automated architectural tests (`ModuleBoundaryArchitectureTest` and `CodingConve
 - **Entity Leakage Prevention:** `@Entity` domain classes are prohibited from being accepted or returned by `@RestController` classes; all APIs use immutable `record` DTOs.
 - **Modern Spring Boot 4 Idioms:** Forbids obsolete `javax.*` packages, deprecated security adapters, and outdated Jackson packages.
 
-### PIT Mutation Testing & JaCoCo Coverage (Updated 3 Dec 2026)
+### PIT Mutation Testing & JaCoCo Coverage (Updated 6 Dec 2026)
 
 Traditional code coverage (JaCoCo) only measures which instructions are executed, not whether the assertions actually verify business invariants. PIT Mutation Testing injects synthetic bytecode faults ("mutants")—such as negating conditionals, substituting return values with null, or deleting void calls—and verifies that the test suite fails (kills the mutant).
 
-Following the M2 feature wave (`#349`–`#354`, `#311`, `#289`, `#370`–`#373`, `#444`–`#450`), `#475` (`ReservationApi.findById`), and `#469` code-quality refactoring, our measured quality metrics (4 Dec 2026, on `refactor/reservation-reassignment-audit`: **1,727 executed JUnit test cases** including parameterized invocations across **159 JUnit suites** / `TEST-*.xml` including `@Nested` classes) are:
+Following the M2 feature wave (`#349`–`#354`, `#311`, `#289`, `#370`–`#373`, `#444`–`#450`), `#475` (`ReservationApi.findById`), `#494` (`ReturnFeedbackPrompt`), `#495` (Vitest frontend helper tests), `#496` (`PageRequests.validatePageBounds`), and the `#469` code-quality & pre-freeze bug-hunt PRs (`#506`, `#515`), our measured backend metrics (**1,791 executed JUnit test cases** including parameterized invocations across **166 JUnit suites** / `TEST-*.xml` including `@Nested` classes) plus frontend **66 Vitest unit tests** (`9` test files, up from `52` prior to `#506`) are:
 
-- **JaCoCo Global Backend:** **98.4% line** (`4,353 / 4,425`), **93.5% branch** (`1,611 / 1,723`).
-- **`com.campus.reservation.service`:** **98.2% line** (`1,532 / 1,560`), **94.6% branch** (`661 / 699`).
-- **`com.campus.reassignment.service`:** **100.0% line** (`243 / 243`), **97.7% branch** (`86 / 88`).
-- **PITest Global Backend (`./gradlew pitest`):** **98% mutation coverage** (`1,928 / 1,966` killed, **99% test strength**).
-- **PITest Calin's Modules (`reservation`, `reassignment`, `common.time`):** **98.3% mutation coverage** (**947 / 963 killed**, **0 `NO_COVERAGE`**; all 16 remaining survivors are equivalent/logging/sleep-math mutants).
+- **JaCoCo Global Backend (`#515`):** **98.3% line** (`4,515 / 4,592`), **93.4% branch** (`1,665 / 1,782`).
+- **`com.campus.reservation.service`:** **98.2% line** (`1,556 / 1,584`), **94.3% branch** (`682 / 723`).
+- **`com.campus.reassignment.service`:** **98.8% line** (`249 / 252`), **95.7% branch** (`90 / 94`).
+- **PITest Baseline (4 Dec 2026 on `refactor/reservation-reassignment-audit`):** Global backend **98% mutation coverage** (`1,928 / 1,966` killed, **99% test strength**); Calin's modules (`reservation`, `reassignment`, `common.time`) **98.3% mutation coverage** (**947 / 963 killed**, **0 `NO_COVERAGE`**; all 16 remaining survivors are equivalent/logging/sleep-math mutants).
 - **End-to-End Integration Verification:** `ReassignmentFullFlowIT` (`#383`, expanded 3 Dec) verifies booking, next-free-slots (`#353`), maintenance simulator dry-run (`#351`) vs real incident reassignment, live SSE push notifications (`#290`/`#449`), `/reservations/me` & `/reservations/me/summary` (`#444`/`#448`), and cancel → FIFO waitlist auto-promotion (`#349`, `#350`) in one continuous HTTP + PostgreSQL 18 flow.
 
 ---
 
 ## 6. M2 Capabilities & Frontend Experience
 
-Beyond core CRUD and the reassignment engine, the reservation and reassignment modules deliver five additional user-facing capabilities:
+Beyond core CRUD and the reassignment engine, the reservation and reassignment modules deliver additional user-facing and hardening capabilities:
 - **Pre-Pickup & Pre-Return Reminders (`#446`) & `ReservationLifecycleTransitionService`:** Scheduled reminder sweep stamps `pickup_reminded_at` / `return_reminded_at` under `FOR UPDATE` locks (with a `catalogApi.getAsset` fallback if moved right before locking) and notifies students once per booking.
-- **Modular Service & Frontend Architecture (`#469`):** `ReservationService` delegates read/availability/usage queries to `ReservationQueryService`, desk check-out/return to `ReservationDeskService`, and sweep transitions to `ReservationLifecycleTransitionService`, paired with `ReassignmentBookingProcessor` helper methods (`tryMoveWithRetry`, `tryMove`, `forceCancel`) and modular frontend components (`CalendarWeekGrid`, `BookingConfirmationPanel`, `HoldCountdown`, `useMyReservationsState`, `ReservationQueueBanners`, `ReservationSummaryCards`, `reservationColumns`).
+- **Modular Service, Shared Bounds & Frontend Architecture (`#469`, `#496`, `#506`, `#515`):** `ReservationService` delegates read/availability/usage queries to `ReservationQueryService`, desk check-out/return to `ReservationDeskService`, and sweep transitions to `ReservationLifecycleTransitionService`, paired with shared pagination validation (`PageRequests.validatePageBounds`, `#496`), `ReassignmentBookingProcessor` helper methods (`tryMoveWithRetry`, `tryMove`, `forceCancel`), and modular frontend components (`CalendarWeekGrid`, `BookingConfirmationPanel`, `HoldCountdown`, `PhoneReservationList`, `useMyReservationsState`, `ReservationQueueBanners`, `ReservationSummaryCards`, `reservationColumns`).
+- **Return Feedback & Vitest Helper Coverage (`#494`, `#495`, `#506`):** `MyReservationsPage` mounts `ReturnFeedbackPrompt` on `RETURNED` rows (pre-filtered against answered bookings, `#494`), while frontend calendar/booking/alert/simulator rules are unit-tested via `vitest run` (`#495`, `#506`).
 - **Interactive Calendar, Holds & Substitutes (`CalendarBookingView.tsx` + `components/reservation/`):** Week/day timelines over 08:00–20:00 (`Europe/Bucharest`) with roving-tabindex keyboard navigation, 1-minute slot holds (`useSlotHold`, `HoldCountdown`), same-model substitute suggestions (`#286`), and **Next free slots on this unit** recommendations (`#353`, `#354`, `GET /api/v1/reservations/next-free-slots`).
 - **FIFO Waitlist & Auto-Promotion (`#349`, `#350`):** Students join a FIFO waitlist (`POST /api/v1/reservations/waitlist`, max 5 active entries) on occupied slots; `SlotFreedEvent` (`AFTER_COMMIT`) + `WaitlistPromotionListener` automatically promotes the first eligible waiter in `REQUIRES_NEW` transactions on cancel, return, no-show, or hold expiry.
 - **Maintenance Impact Simulator (`#351`, `#352`, `#373`):** Admin read-only dry-run (`POST /api/v1/admin/reassignments/simulate` + `/admin/maintenance-simulator`) reusing the live `SubstituteStrategy` chain with virtual in-memory allocations to preview reassignments, force-cancels, and weighted disruption score (`1 × reassigned + 3 × force-cancelled`) with zero DB writes.
