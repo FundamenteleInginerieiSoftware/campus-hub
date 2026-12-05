@@ -266,4 +266,15 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long>,
         order by count(r) desc, r.assetId asc
         """)
     List<Object[]> findMostBookedAssetsByUserId(@Param("userId") Long userId, Pageable pageable);
+
+    /** Lightweight scalar projection mapping reservation IDs to their owner user IDs. */
+    interface ReservationOwnerProjection {
+        Long getId();
+
+        Long getUserId();
+    }
+
+    @Query("SELECT r.id AS id, r.userId AS userId FROM Reservation r WHERE r.id IN :reservationIds")
+    List<ReservationOwnerProjection> findOwnerIdsByReservationIds(
+            @Param("reservationIds") Collection<Long> reservationIds);
 }

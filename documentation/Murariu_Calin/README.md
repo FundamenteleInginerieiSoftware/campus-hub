@@ -102,6 +102,7 @@ Each document is structured in two parts:
 | 83 | [`83-shared-page-requests-validation.md`](./83-shared-page-requests-validation.md) | Shared `PageRequests` Pagination Validation (#467 Audit) | Replaced duplicated pagination bounds checks in `ReassignmentService` and `ReservationServiceSupport` with `PageRequests.validatePageBounds` |
 | 84 | [`84-design-review-fixes-05-dec.md`](./84-design-review-fixes-05-dec.md) | 5 Dec Design Review Fixes (#469) | Top moved/cancelled alerts (F4), phone-first reservation cards (F2), phone slot picker + sticky bar (F31), no default pre-selected slot (F11), same-model repair alternative (F13), 24 h simulator selects (F24), legend/copy/colour polish (F9, F32, F42, F43) |
 | 85 | [`85-pre-freeze-bug-hunt-and-archunit.md`](./85-pre-freeze-bug-hunt-and-archunit.md) | Pre-Freeze Backend Bug Hunt, Incident FK & ArchUnit Hardening (#469) | Resolved `#469` backend bug-hunt items 1–5, 7, 9, 12–14 (lock-time TOCTOU & disable checks, anti-probing `404`, hold confirm on extend, waitlist cleanup on transfer accept, batch/cached queries, `fk_reassignment_log_incident`, ArchUnit blind spots, Swagger/`api-contract.md` sync) |
+| 86 | [`86-reassignment-log-filters-and-owner.md`](./86-reassignment-log-filters-and-owner.md) | Reassignment Log Filters & Batch Owner Resolution (#469) | Optional `incidentId`/`outcome` filters via `Specification` and batch-resolved `userId` via `ReservationApi.findOwnerIdsByReservationIds` on `GET /api/v1/admin/reassignments`, plus manual Windows Narrator check-off in `docs/whats-left.md` |
 
 
 

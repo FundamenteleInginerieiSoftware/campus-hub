@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -349,5 +350,20 @@ public class ReservationQueryService {
                 PageRequest.of(page, size, Sort.by(direction, "startTime").and(Sort.by(direction, "id")));
         Page<Reservation> reservationPage = reservationRepository.findAll(spec, pageable);
         return PageResponse.from(reservationPage, ReservationResponse::from);
+    }
+
+    /**
+     * Batch-loads owner user IDs for the given reservation IDs in one scalar query.
+     */
+    public Map<Long, Long> findOwnerIdsByReservationIds(Collection<Long> reservationIds) {
+        if (reservationIds == null || reservationIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> owners = new HashMap<>();
+        for (ReservationRepository.ReservationOwnerProjection row :
+                reservationRepository.findOwnerIdsByReservationIds(reservationIds)) {
+            owners.put(row.getId(), row.getUserId());
+        }
+        return owners;
     }
 }

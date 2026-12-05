@@ -1,6 +1,7 @@
 package com.campus.reassignment.web;
 
 import com.campus.common.paging.PageResponse;
+import com.campus.reassignment.domain.ReassignmentOutcome;
 import com.campus.reassignment.service.MaintenanceImpactSimulator;
 import com.campus.reassignment.service.ReassignmentService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,20 +37,23 @@ public class AdminReassignmentController {
     @GetMapping
     @Operation(
             summary = "Get paginated reassignment logs",
-            description = "Retrieves audit logs of automated reassignments and force-cancellations, newest first.")
+            description =
+                    "Retrieves audit logs of automated reassignments and force-cancellations filtered optionally by incidentId and outcome, newest first.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Reassignment audit logs retrieved"),
         @ApiResponse(
                 responseCode = "400",
                 description =
-                        "Validation failed on query parameters (VALIDATION_FAILED, page < 0, size outside 1-100)"),
+                        "Validation failed on query parameters (VALIDATION_FAILED on incidentId < 1, page < 0, size outside 1-100; INVALID_PARAMETER on invalid outcome)"),
         @ApiResponse(responseCode = "401", description = "Unauthorized"),
         @ApiResponse(responseCode = "403", description = "Forbidden (requires ADMIN role)")
     })
     public ResponseEntity<PageResponse<ReassignmentLogResponse>> getLogs(
+            @RequestParam(required = false) @Min(1) Long incidentId,
+            @RequestParam(required = false) ReassignmentOutcome outcome,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return ResponseEntity.ok(reassignmentService.getLogs(page, size));
+        return ResponseEntity.ok(reassignmentService.getLogs(incidentId, outcome, page, size));
     }
 
     @PostMapping("/simulate")
