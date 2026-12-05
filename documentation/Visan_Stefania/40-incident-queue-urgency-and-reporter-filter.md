@@ -3,7 +3,7 @@
 **Role:** Member 4 (incidents, user admin, frontend lead)
 **Date:** 2026-12-06
 **Files:** `backend/.../incident/repository/IncidentSpecifications.java` (new), `IncidentReportRepository.java`, `service/IncidentService.java`, `web/AdminIncidentController.java`, `IncidentServiceTest`, `AdminIncidentControllerTest`, `IncidentFlowIT`, `frontend/src/api/incidents.ts`, `frontend/src/pages/IncidentQueuePage.tsx`, `frontend/src/pages/AdminUsersPage.tsx`, `docs/api-contract.md`, `docs/modules/frontend.md` (two colour-rule exceptions), `docs/status-notes/Visan_Stefania/fix-frontend-queue-severity-and-reporter.md`, this folder's README
-**PR:** #PR (Refs #467; 5 Dec Impeccable critique, findings F16 and F23)
+**PR:** #514 (Refs #467; 5 Dec Impeccable critique, findings F16 and F23)
 
 ---
 

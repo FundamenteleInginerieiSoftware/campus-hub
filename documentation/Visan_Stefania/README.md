@@ -58,7 +58,7 @@ Every document has two parts:
 | 36 | [`36-review-followups-photo-and-user-admin.md`](./36-review-followups-photo-and-user-admin.md) | Review follow-ups: photo upload and user admin | #500 (Refs #364, #467) | rollback cleanup first, transaction-boundary IT, 4 rollback cases, one-rule user-search tests, contract 400s |
 | 37 | [`37-photo-review-nits.md`](./37-photo-review-nits.md) | Photo upload: last review nits | #502 (Refs #467) | exact error per rollback case, unknown case name fails, Javadoc links, boundary IT expects 200 |
 | 38 | [`38-dark-mode-colour-rules.md`](./38-dark-mode-colour-rules.md) | Dark mode colour rules | #504 (Refs #467) | navy `dark` palette for every Mantine surface, tinted badges in dark mode, gray chips visible, six team colour rules |
-| 40 | [`40-incident-queue-urgency-and-reporter-filter.md`](./40-incident-queue-urgency-and-reporter-filter.md) | Incident queue: most urgent first, reports per user | #PR (Refs #467) | Open / In repair sorted Critical to Low then oldest, `reporterId` filter + Users "Reports" link, colour-rule exceptions |
+| 40 | [`40-incident-queue-urgency-and-reporter-filter.md`](./40-incident-queue-urgency-and-reporter-filter.md) | Incident queue: most urgent first, reports per user | #514 (Refs #467) | Open / In repair sorted Critical to Low then oldest, `reporterId` filter + Users "Reports" link, colour-rule exceptions |
 
 ---
 
