@@ -22,8 +22,11 @@ import com.campus.reservation.api.ReservationStatus;
 import com.campus.reservation.domain.Reservation;
 import com.campus.reservation.domain.ReservationTransfer;
 import com.campus.reservation.domain.TransferStatus;
+import com.campus.reservation.domain.WaitlistEntry;
+import com.campus.reservation.domain.WaitlistStatus;
 import com.campus.reservation.repository.ReservationRepository;
 import com.campus.reservation.repository.ReservationTransferRepository;
+import com.campus.reservation.repository.WaitlistEntryRepository;
 import com.campus.reservation.web.InitiateTransferRequest;
 import com.campus.reservation.web.ReservationTransferResponse;
 import com.campus.user.api.Role;
@@ -78,6 +81,9 @@ class TransferServiceTest {
     @Mock
     private UserApi userApi;
 
+    @Mock
+    private WaitlistEntryRepository waitlistEntryRepository;
+
     private TransferService transferService;
 
     @BeforeEach
@@ -90,6 +96,7 @@ class TransferServiceTest {
                 auditService,
                 notificationService,
                 userApi,
+                waitlistEntryRepository,
                 clock);
     }
 
@@ -281,6 +288,53 @@ class TransferServiceTest {
         verify(notificationService).notifyUser(eq(USER_ID), eq("Reservation Transfer Accepted"), any());
         verify(auditService)
                 .record(eq(recipientId), eq("TRANSFER_ACCEPTED"), eq("ReservationTransfer"), eq(500L), any());
+    }
+
+    @Test
+    @DisplayName("acceptTransfer: cancels recipient's overlapping WAITING waitlist entries on the same asset")
+    void acceptTransfer_cancelsRecipientOverlappingWaitingWaitlistEntries() {
+        Long recipientId = 99L;
+        Reservation r = new Reservation(USER_ID, ASSET_ID, slotStart, slotEnd, now);
+        ReflectionTestUtils.setField(r, "id", 100L);
+
+        ReservationTransfer transfer = new ReservationTransfer(100L, USER_ID, recipientId, requestedAt);
+        ReflectionTestUtils.setField(transfer, "id", 500L);
+
+        WaitlistEntry overlappingWait = new WaitlistEntry(ASSET_ID, recipientId, slotStart, slotEnd, requestedAt);
+        ReflectionTestUtils.setField(overlappingWait, "id", 701L);
+        WaitlistEntry otherAssetWait = new WaitlistEntry(999L, recipientId, slotStart, slotEnd, requestedAt);
+        ReflectionTestUtils.setField(otherAssetWait, "id", 702L);
+        WaitlistEntry laterNonOverlappingWait =
+                new WaitlistEntry(ASSET_ID, recipientId, slotEnd, slotEnd.plusHours(1), requestedAt);
+        ReflectionTestUtils.setField(laterNonOverlappingWait, "id", 703L);
+
+        when(currentUser.id()).thenReturn(recipientId);
+        when(userApi.findActiveRole(recipientId)).thenReturn(Optional.of(Role.STUDENT));
+        when(userApi.findActiveRole(USER_ID)).thenReturn(Optional.of(Role.STUDENT));
+        when(reservationTransferRepository.findReservationIdById(500L)).thenReturn(Optional.of(100L));
+        when(reservationTransferRepository.findByIdForUpdate(500L)).thenReturn(Optional.of(transfer));
+        when(reservationRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(r));
+        when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
+                        recipientId, ReservationStatus.ACTIVE_STATUSES))
+                .thenReturn(0L);
+        when(waitlistEntryRepository.findByUserIdAndStatusForUpdate(recipientId, WaitlistStatus.WAITING))
+                .thenReturn(List.of(overlappingWait, otherAssetWait, laterNonOverlappingWait));
+
+        transferService.acceptTransfer(500L);
+
+        assertThat(overlappingWait.getStatus())
+                .as(
+                        "waitlist cleanup: accepting a transfer must cancel recipient's overlapping WAITING entry on the same asset; see TransferService.acceptTransfer")
+                .isEqualTo(WaitlistStatus.CANCELLED);
+        assertThat(otherAssetWait.getStatus())
+                .as(
+                        "waitlist scope: WAITING entry on a different asset must remain WAITING; see TransferService.acceptTransfer")
+                .isEqualTo(WaitlistStatus.WAITING);
+        assertThat(laterNonOverlappingWait.getStatus())
+                .as(
+                        "waitlist scope: non-overlapping WAITING entry on the same asset must remain WAITING; see TransferService.acceptTransfer")
+                .isEqualTo(WaitlistStatus.WAITING);
+        verify(waitlistEntryRepository).save(overlappingWait);
     }
 
     @Test
