@@ -116,17 +116,25 @@ export default function AdminReliabilityPage() {
       ),
     },
     { header: 'Hours used', render: (r) => oneDecimal(r.usageHours) },
-    { header: 'Per 100 h', render: (r) => oneDecimal(r.failuresPer100h) },
+    // 5 Dec critique, F29: a unit used for 0.0 hours showed "10.0" failures per 100 h, which looked like a bug. It is
+    // the 10-hour floor of ReliabilityCalculator (one incident after 1 hour is not "100 per 100 h"), explained only in
+    // the closed "How is this calculated?" panel. Now the cell says so with an asterisk, and the legend explains it.
+    {
+      header: 'Per 100 h',
+      render: (r) => (r.usageHours < 10 ? `${oneDecimal(r.failuresPer100h)}*` : oneDecimal(r.failuresPer100h)),
+    },
     // #409: students' thumbs down after a return. Shown next to the failures, but only incidents decide the level.
     {
-      header: 'Complaints per 100 h',
+      header: 'Complaints / 100 h',
       render: (r) => (r.complaints === 0 ? '–' : `${oneDecimal(r.complaintsPer100h)} (${r.complaints})`),
     },
     { header: 'Vs. model', render: (r) => oneDecimal(r.vsModel, '×') },
     {
       header: 'Why',
       render: (r) => (
-        <Text size="sm" miw={220} maw="40ch">
+        // 5 Dec critique, F28: with nine columns the table was 1052 px in a 1003 px card at 1280 px and "Why" spilled
+        // past the card edge. A narrower minimum lets it wrap; PagedTable's scroll container handles smaller screens.
+        <Text size="sm" miw={160} maw="32ch">
           {r.reason}
         </Text>
       ),
@@ -201,10 +209,13 @@ export default function AdminReliabilityPage() {
       <ErrorAlert error={error} />
       {/* The meaning of the two levels used to be only in a tooltip, which touch and keyboard users never see
           (#467 item 14). Same numbers as ReliabilityCalculator. */}
-      <Text size="sm" c="dimmed" mb="sm">
+      {/* maw 70ch: the legend ran to about 119 characters per line (detector, 5 Dec critique F46). */}
+      <Text size="sm" c="dimmed" mb="sm" maw="70ch">
         <b>Inspect</b> = send the unit for inspection (3 or more failures, or 2 or more and failing at least 2x as
         often as its model). <b>Watch</b> = keep an eye on it (at least 1 failure). <b>Complaints</b> = students who
-        answered &quot;No&quot; to &quot;Was it working?&quot; after a return; shown, but they don't change the level.
+        answered &quot;No&quot; to &quot;Was it working?&quot; after a return; shown, but they don't change the level.{' '}
+        <b>*</b> = used for less than 10 hours, so counted as 10 hours (one early failure is not &quot;100 per 100
+        h&quot;).
       </Text>
       {/* On an error the table is hidden, so "Every unit is healthy" is never shown for a report that failed. */}
       {!error && (
