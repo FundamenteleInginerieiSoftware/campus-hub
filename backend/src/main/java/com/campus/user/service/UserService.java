@@ -9,6 +9,7 @@ import com.campus.common.security.CurrentUser;
 import com.campus.user.api.Role;
 import com.campus.user.api.UserApi;
 import com.campus.user.api.UserSummary;
+import com.campus.user.api.UserTokensRevokedEvent;
 import com.campus.user.domain.User;
 import com.campus.user.repository.ActiveAccount;
 import com.campus.user.repository.PasswordResetTokenRepository;
@@ -24,6 +25,7 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +47,7 @@ public class UserService implements UserApi {
     private final AuthService authService;
     private final TransactionTemplate transaction; // Spring Boot's default one (REQUIRED)
     private final PasswordResetTokenRepository resetTokenRepository;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     // The entity is turned into a UserSummary inside the transaction: open-in-view is off, so the
@@ -206,6 +209,10 @@ public class UserService implements UserApi {
             resetTokenRepository.markUnusedAsUsed(id, LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS));
             // Never record passwords or hashes in details: admins can read the audit log.
             auditService.record(id, "USER_PASSWORD_CHANGED", "USER", id, "Password changed");
+            // Bug fixed: bumping token_version stopped future REST calls, but long-lived SSE streams
+            // stayed open until their 10-minute timeout. Fix: publish UserTokensRevokedEvent inside the
+            // transaction so Liviu's notification listener can close existing streams AFTER_COMMIT.
+            events.publishEvent(new UserTokensRevokedEvent(id));
             // The token carries the raised version. The commit happens when execute returns, before
             // the controller sends the answer, so a failed commit never hands out a token.
             return authService.loginResponse(user);
