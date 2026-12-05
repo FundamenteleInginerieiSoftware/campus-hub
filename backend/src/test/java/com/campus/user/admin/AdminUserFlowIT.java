@@ -81,16 +81,25 @@ class AdminUserFlowIT {
         assertThat(body(byName)).doesNotContain("passwordHash").doesNotContain("password_hash");
     }
 
+    // One rule per test (AGENTS §5, #492 review): role here, enabled below.
     @Test
-    void searchFiltersByRoleAndEnabled() throws Exception {
+    void searchFiltersByRole() throws Exception {
         MvcResult admins = getAs(admin, "/api/v1/admin/users?q=uadmflow&role=ADMIN&size=100");
         MvcResult students = getAs(admin, "/api/v1/admin/users?q=uadmflow&role=STUDENT&size=100");
 
-        assertThat(ids(admins)).containsExactlyInAnyOrder(adminId, otherAdminId);
-        assertThat(ids(students)).containsExactly(studentId);
+        assertThat(ids(admins))
+                .as("role=ADMIN lists only the admins; see AdminUserService.search (role predicate)")
+                .containsExactlyInAnyOrder(adminId, otherAdminId);
+        assertThat(ids(students))
+                .as("role=STUDENT lists only the student; see AdminUserService.search (role predicate)")
+                .containsExactly(studentId);
+    }
 
-        // The enabled filter was named in this test but never checked (JaCoCo showed the branch as missed, #467 P2-8).
+    // The enabled filter used to be named in the role test but never checked (JaCoCo, #467 P2-8).
+    @Test
+    void searchFiltersByEnabled() throws Exception {
         postAs(admin, "/api/v1/admin/users/" + studentId + "/disable");
+
         MvcResult disabled = getAs(admin, "/api/v1/admin/users?q=uadmflow&enabled=false&size=100");
         MvcResult enabled = getAs(admin, "/api/v1/admin/users?q=uadmflow&enabled=true&size=100");
 

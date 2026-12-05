@@ -258,26 +258,22 @@ public class IncidentService {
      * outside any transaction; this short transaction only checks the incident again and saves the key. For its
      * reporter or an admin (anyone else: 404, like a missing id); only while OPEN or IN_REPAIR.
      *
-     * <p>The cleanup is registered first, so every way this transaction can end is covered: after a commit the
-     * replaced photo is deleted, after a rollback (a failed check here included) the new file is deleted, and an
-     * unknown outcome keeps both (see {@link #cleanUpFilesAfterTransaction}).
+     * <p>Bug fixed (#493 review): the cleanup was registered after the first query, so if that query itself
+     * failed (dropped connection, RDS failover) nothing deleted the new file. Fix: "delete the new file on
+     * rollback" is now the very first line, before anything can fail; "delete the replaced photo after the
+     * commit" is registered only once the new key is saved, because only then is the old file really replaced.
      */
     @Transactional
     public IncidentResponse attachStoredPhoto(
             Long incidentId, String newKey, Long requesterId, boolean requesterIsAdmin) {
-        IncidentReport report = incidentReportRepository
-                .findById(incidentId)
-                .filter(r -> requesterIsAdmin || r.getReportedById().equals(requesterId))
-                .orElse(null);
-        String oldKey = report == null ? null : report.getPhotoKey();
-        cleanUpFilesAfterTransaction(oldKey, newKey);
-        if (report == null) {
-            throw notFound(incidentId);
-        }
+        deleteNewPhotoOnRollback(newKey);
+        IncidentReport report = findVisibleOrThrow(incidentId, requesterId, requesterIsAdmin);
         report.checkPhotoCanChange();
 
+        String oldKey = report.getPhotoKey();
         report.attachPhoto(newKey);
         IncidentReport saved = incidentReportRepository.save(report);
+        deleteOldPhotoAfterCommit(oldKey);
         audit(requesterId, oldKey == null ? "INCIDENT_PHOTO_ADDED" : "INCIDENT_PHOTO_REPLACED", saved, null);
         return toResponse(saved);
     }
@@ -327,8 +323,8 @@ public class IncidentService {
     /**
      * Bug fixed (#171): files are not part of the database transaction. Before, a rollback after
      * StorageService.store left a file that no row pointed to. Now the cleanup runs once the transaction
-     * is over: after a commit the replaced photo is deleted; after a rollback the new file is deleted.
-     * Without a transaction (plain unit tests) the old photo is deleted straight away.
+     * is over: after a rollback the new file is deleted (this method); after a commit the replaced photo is
+     * deleted ({@link #deleteOldPhotoAfterCommit}).
      *
      * <p>Bug fixed (#269 point 4): Spring can also report STATUS_UNKNOWN, when the connection breaks during the
      * commit and nobody knows if the row was saved. Before, that case counted as a rollback and the new file
@@ -336,23 +332,39 @@ public class IncidentService {
      * existed. Now both files are kept and only a warning is logged: a spare file wastes a little space, a
      * missing one breaks the incident.
      */
-    private void cleanUpFilesAfterTransaction(String oldKey, String newKey) {
+    private void deleteNewPhotoOnRollback(String newKey) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    deleteQuietly(newKey);
+                } else if (status == STATUS_UNKNOWN) {
+                    log.warn("Photo transaction ended with unknown status; keeping the new file {}", newKey);
+                }
+            }
+        });
+    }
+
+    /**
+     * The other half of the cleanup above (#493 review). Only a commit deletes the replaced photo; after a rollback
+     * or an unknown outcome the row may still point to it, so it stays. Without a transaction (plain unit tests) the
+     * old photo is deleted straight away.
+     */
+    private void deleteOldPhotoAfterCommit(String oldKey) {
+        if (oldKey == null) {
+            return;
+        }
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             deleteQuietly(oldKey);
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
-            public void afterCompletion(int status) {
-                switch (status) {
-                    case STATUS_COMMITTED -> deleteQuietly(oldKey);
-                    case STATUS_ROLLED_BACK -> deleteQuietly(newKey);
-                    default ->
-                        log.warn(
-                                "Photo transaction ended with unknown status; keeping both files (old {}, new {})",
-                                oldKey == null ? "none, first photo" : oldKey,
-                                newKey);
-                }
+            public void afterCommit() {
+                deleteQuietly(oldKey);
             }
         });
     }
@@ -380,7 +392,7 @@ public class IncidentService {
      * #395: tells the student who reported the problem how it ended. In dev it shows up as a live toast
      * (Liviu's LoggingNotificationService), in prod also as an e-mail unless the user turned e-mails off.
      *
-     * <p>Sent only after the commit, with the same pattern as {@link #cleanUpFilesAfterTransaction}: a
+     * <p>Sent only after the commit, with the same pattern as {@link #deleteOldPhotoAfterCommit}: a
      * rolled-back resolve must not tell anyone "fixed". A failing notification is only logged, so it can never
      * turn an already committed resolve into a 500. An admin closing a report they made themselves (e.g. from
      * the reservations desk) gets nothing: they already know. The early return for a repeated resolve or

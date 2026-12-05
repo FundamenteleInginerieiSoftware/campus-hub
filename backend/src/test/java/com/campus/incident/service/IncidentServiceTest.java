@@ -2,10 +2,12 @@ package com.campus.incident.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.description;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -58,6 +60,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -1127,7 +1130,7 @@ class IncidentServiceTest {
             try {
                 photoService.attachPhoto(1L, content, 3, "image/png", reporterId, false);
                 verify(storageService, never()).delete(any());
-                TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCompletion(status));
+                endTransaction(status);
             } finally {
                 TransactionSynchronizationManager.clearSynchronization();
             }
@@ -1145,27 +1148,75 @@ class IncidentServiceTest {
             }
         }
 
-        // #467 P2-6: the file is stored before the transaction, so a check that fails inside it (the incident was
-        // closed or is someone else's) must still remove the new file once the transaction has rolled back.
-        @Test
-        void aFailedCheckInsideTheTransaction_deletesTheNewFileAfterTheRollback() {
-            givenIncident(incident(1L, IncidentStatus.RESOLVED));
+        // #467 P2-6 + #493 review: the file is stored before the transaction, so anything that fails inside it
+        // (the incident was closed meanwhile, it is someone else's or gone, or the very first query fails) must
+        // still remove the new file once the transaction has rolled back.
+        @ParameterizedTest(name = "{0}")
+        @CsvSource({"CLOSED", "OTHER_STUDENT", "MISSING", "QUERY_FAILS"})
+        void anyFailureInsideTheTransaction_deletesTheNewFileAfterTheRollback(String failure) {
+            long requester = reporterId;
+            // The exact error per case (#500 review): a 403 instead of the 404 for someone else's incident would
+            // reveal which ids exist, and "any RuntimeException" would not notice.
+            Class<? extends RuntimeException> expected;
+            switch (failure) {
+                case "CLOSED" -> {
+                    givenIncident(incident(1L, IncidentStatus.RESOLVED));
+                    expected = InvalidStateTransitionException.class;
+                }
+                case "OTHER_STUDENT" -> {
+                    givenIncident(incident(1L, IncidentStatus.OPEN));
+                    requester = 7L;
+                    expected = NotFoundException.class;
+                }
+                case "MISSING" -> {
+                    when(incidentReportRepository.findById(1L)).thenReturn(Optional.empty());
+                    expected = NotFoundException.class;
+                }
+                case "QUERY_FAILS" -> {
+                    when(incidentReportRepository.findById(1L))
+                            .thenThrow(new DataAccessResourceFailureException("connection reset"));
+                    expected = DataAccessResourceFailureException.class;
+                }
+                // A typo in @CsvSource must fail, not silently run another case (#500 review).
+                default -> throw new IllegalArgumentException("Unknown failure case: " + failure);
+            }
+            long who = requester;
 
             TransactionSynchronizationManager.initSynchronization();
             try {
-                assertThatThrownBy(() -> incidentService.attachStoredPhoto(1L, NEW_KEY, reporterId, false))
-                        .as(
-                                "a closed incident is refused inside the transaction; see IncidentService.attachStoredPhoto")
-                        .isInstanceOf(InvalidStateTransitionException.class);
-                verify(storageService, never()).delete(any());
-                TransactionSynchronizationManager.getSynchronizations()
-                        .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+                Throwable thrown = catchThrowable(() -> incidentService.attachStoredPhoto(1L, NEW_KEY, who, false));
+                assertThat(thrown)
+                        .as(failure + " must fail inside the transaction with " + expected.getSimpleName()
+                                + "; see IncidentService.attachStoredPhoto")
+                        .isInstanceOf(expected);
+                if (expected == NotFoundException.class) {
+                    assertThat(thrown)
+                            .as(failure + ": someone else's or a missing incident is the same 404, so ids stay hidden")
+                            .extracting("code")
+                            .isEqualTo("INCIDENT_NOT_FOUND");
+                }
+                verify(storageService, never().description("nothing is deleted before the transaction ends"))
+                        .delete(any());
+                endTransaction(TransactionSynchronization.STATUS_ROLLED_BACK);
             } finally {
                 TransactionSynchronizationManager.clearSynchronization();
             }
 
-            verify(storageService).delete(NEW_KEY);
+            verify(
+                            storageService,
+                            description(failure + ": the new file must be deleted after the rollback (#493 review); "
+                                    + "see IncidentService.deleteNewPhotoOnRollback"))
+                    .delete(NEW_KEY);
             verify(incidentReportRepository, never()).save(any());
+        }
+
+        // What Spring does when a transaction ends: afterCommit only on a commit, then afterCompletion always.
+        private void endTransaction(int status) {
+            List<TransactionSynchronization> syncs = TransactionSynchronizationManager.getSynchronizations();
+            if (status == TransactionSynchronization.STATUS_COMMITTED) {
+                syncs.forEach(TransactionSynchronization::afterCommit);
+            }
+            syncs.forEach(sync -> sync.afterCompletion(status));
         }
 
         @Test
