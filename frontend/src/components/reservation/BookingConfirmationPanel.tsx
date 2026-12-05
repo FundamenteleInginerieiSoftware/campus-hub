@@ -349,7 +349,7 @@ export default function BookingConfirmationPanel({
           </Group>
         </Stack>
 
-        <ErrorAlert error={holdError || bookingError} />
+        <ErrorAlert error={holdError} />
 
         {/* Kept mounted outside HoldCountdown so expiry stays announced even after the banner closes. */}
         <VisuallyHidden aria-live="polite" role="status">

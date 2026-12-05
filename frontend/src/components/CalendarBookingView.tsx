@@ -42,7 +42,7 @@ import {
   toSlotDate,
 } from './reservation/calendarScheduleUtils.ts'
 import { formatSlotDate } from './reservation/reservationFormatters.ts'
-import { useSlotHold } from './reservation/useSlotHold.ts'
+import { isStaleHoldError, useSlotHold } from './reservation/useSlotHold.ts'
 
 type Props = {
   asset: AssetSummary
@@ -189,6 +189,7 @@ export default function CalendarBookingView({
     handleReleaseHold,
     discardActiveHold,
     clearActiveHold,
+    clearHoldError,
   } = useSlotHold({ assetId: asset.id, startIso, endIso })
 
   const handleHoldExpire = useCallback(() => {
@@ -305,10 +306,19 @@ export default function CalendarBookingView({
     }
   }
 
+  async function handleReleaseHoldWithRefresh() {
+    const cleared = await handleReleaseHold()
+    if (cleared && hasSelectedSlot) {
+      setAvailability((prev) => ({ ...prev, checking: true, error: null }))
+      setAvailabilityTick((t) => t + 1)
+    }
+  }
+
   async function handleConfirmBooking() {
     if (!startIso || !endIso) return
     setBookingLoading(true)
     setBookingError(null)
+    clearHoldError()
     try {
       const res = activeHold
         ? await confirmHold(activeHold.id)
@@ -320,6 +330,13 @@ export default function CalendarBookingView({
         navigate('/reservations', { state: { bookedId: res.id } })
       }
     } catch (err) {
+      if (activeHold && isStaleHoldError(err)) {
+        // Hold expired right before confirm (RTT) or was consumed elsewhere; clear banner and refresh slot state.
+        clearActiveHold()
+        setHoldExpiredNotice(err instanceof ApiError && err.code === 'HOLD_EXPIRED')
+        setAvailability((prev) => ({ ...prev, checking: true, error: null }))
+        setAvailabilityTick((t) => t + 1)
+      }
       setBookingError(err)
     } finally {
       setBookingLoading(false)
@@ -521,7 +538,7 @@ export default function CalendarBookingView({
               setHoldExpiredNotice(false)
               void handleAcquireHold()
             }}
-            onReleaseHold={handleReleaseHold}
+            onReleaseHold={() => void handleReleaseHoldWithRefresh()}
             onConfirmBooking={handleConfirmBooking}
           />
         </Grid.Col>

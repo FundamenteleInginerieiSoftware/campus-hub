@@ -168,6 +168,7 @@ export default function ReservationQueueBanners({
                     size="xs"
                     color="teal"
                     loading={transferRespondingId === t.id}
+                    disabled={transferRespondingId !== null && transferRespondingId !== t.id}
                     onClick={() => onAcceptTransfer(t.id)}
                   >
                     Accept
@@ -175,7 +176,7 @@ export default function ReservationQueueBanners({
                   <Button
                     size="xs"
                     variant="default"
-                    disabled={transferRespondingId === t.id}
+                    disabled={transferRespondingId !== null}
                     onClick={() => onRejectTransfer(t.id)}
                   >
                     Decline

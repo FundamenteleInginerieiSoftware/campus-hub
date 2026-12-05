@@ -7,6 +7,15 @@ import {
 } from '../../api/reservations.ts'
 import { HOLD_DURATION_SECONDS } from './bookingRules.ts'
 
+export function isStaleHoldError(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    (err.code === 'HOLD_EXPIRED' ||
+      err.code === 'INVALID_HOLD_STATUS_TRANSITION' ||
+      err.code === 'HOLD_NOT_FOUND')
+  )
+}
+
 type UseSlotHoldParams = {
   assetId: number
   startIso: string
@@ -51,6 +60,10 @@ export function useSlotHold({ assetId, startIso, endIso }: UseSlotHoldParams) {
     activeHoldRef.current = null
     setActiveHold(null)
     setHoldDeadline(0)
+  }, [])
+
+  const clearHoldError = useCallback(() => {
+    setHoldError(null)
   }, [])
 
   const discardActiveHold = useCallback(() => {
@@ -109,14 +122,21 @@ export function useSlotHold({ assetId, startIso, endIso }: UseSlotHoldParams) {
     }
   }
 
-  async function handleReleaseHold() {
-    if (!activeHold) return
+  async function handleReleaseHold(): Promise<boolean> {
+    if (!activeHold) return false
     setHoldLoading(true)
     try {
       await releaseHold(activeHold.id)
       clearActiveHold()
+      return true
     } catch (err) {
+      if (isStaleHoldError(err)) {
+        // Hold already expired or was consumed in another tab; clear the banner instead of trapping the UI.
+        clearActiveHold()
+        return true
+      }
       setHoldError(err)
+      return false
     } finally {
       setHoldLoading(false)
     }
@@ -131,5 +151,6 @@ export function useSlotHold({ assetId, startIso, endIso }: UseSlotHoldParams) {
     handleReleaseHold,
     discardActiveHold,
     clearActiveHold,
+    clearHoldError,
   }
 }
