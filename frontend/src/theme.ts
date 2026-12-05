@@ -17,9 +17,29 @@ const campus: MantineColorsTuple = [
   '#10306d',
 ]
 
+// Dark mode surfaces, borders and text (5 Dec 2026 colour rules, docs/modules/frontend.md). Mantine's own `dark`
+// palette is a neutral grey (#2e2e2e inputs and stripes, #424242 borders, #c9c9c9 text); on our navy page and cards
+// it looked muddy, almost brown, and every Mantine part (inputs, borders, striped rows, menus, windows) used it.
+// This is the same ten steps tinted to the page's navy (hue ~220), so all of them match without touching any page.
+// Mantine uses: 0 text, 2-3 dimmed and placeholder text, 4 borders, 5 hover, 6 inputs / default buttons / stripes,
+// 7 windows and menus (= --app-surface), 9 = page (--mantine-color-body). Light mode never reads this palette.
+// Text on a card (#141c2b): 0 = 13.2:1, 1 = 9.6:1, 2 = 6.5:1, 3 = 4.9:1 (WCAG AA needs 4.5:1).
+const dark: MantineColorsTuple = [
+  '#dce3ef',
+  '#b8c3d6',
+  '#93a0b8',
+  '#7c89a3',
+  '#36435e',
+  '#2a3650',
+  '#1c2639',
+  '#141c2b',
+  '#101726',
+  '#0d1320',
+]
+
 export const theme = createTheme({
   primaryColor: 'campus',
-  colors: { campus },
+  colors: { campus, dark },
   // The prototype's blue (#1f5fd0, index 6) in both modes. Mantine's default uses the darker index 8 for buttons
   // in dark mode; the team preferred the lighter blue. White text on it is 5.82:1, above WCAG AA (4.5:1).
   primaryShade: { light: 6, dark: 6 },
@@ -52,8 +72,36 @@ export const theme = createTheme({
   },
 })
 
+// Colour rule 4 (5 Dec 2026): in dark mode Mantine builds the "light" variant (light buttons such as Start repair /
+// Resolve, light badges, light alerts) from a colour's darkest shade, so Start repair (#081837) was darker than the
+// card and Resolve (#16451f) a muddy green. Instead: the colour's base shade (6) at 28% over the card, hover at 36%,
+// text its light shade 2: 6.7:1 to 8.4:1 for every colour. Gray keeps the navy steps set below.
+function mixHex(color: string, base: string, amount: number): string {
+  const channel = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16)
+  return (
+    '#' +
+    [0, 1, 2]
+      .map((i) => Math.round(channel(color, i) * amount + channel(base, i) * (1 - amount)))
+      .map((v) => v.toString(16).padStart(2, '0'))
+      .join('')
+  )
+}
+
+const DARK_SURFACE = '#141c2b'
+
+function darkLightVariants(colors: Record<string, MantineColorsTuple>): Record<string, string> {
+  const vars: Record<string, string> = {}
+  for (const [name, shades] of Object.entries(colors)) {
+    if (name === 'dark' || name === 'gray') continue
+    vars[`--mantine-color-${name}-light`] = mixHex(shades[6], DARK_SURFACE, 0.28)
+    vars[`--mantine-color-${name}-light-hover`] = mixHex(shades[6], DARK_SURFACE, 0.36)
+    vars[`--mantine-color-${name}-light-color`] = shades[2]
+  }
+  return vars
+}
+
 // Page background and surfaces from the prototype, for light and dark mode.
-export const cssVariablesResolver: CSSVariablesResolver = () => ({
+export const cssVariablesResolver: CSSVariablesResolver = (theme) => ({
   variables: {},
   light: {
     '--mantine-color-body': '#f4f6fa',
@@ -77,6 +125,7 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     '--mantine-color-error': '#c92a2a',
   },
   dark: {
+    ...darkLightVariants(theme.colors),
     '--mantine-color-body': '#0d1320',
     '--app-surface': '#141c2b',
     // Dark mode had the same problem (4.44:1 on dark cards); this grey gives 6.77:1.
@@ -85,5 +134,10 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     // Bug fixed (#467 item 20, found by axe): links in dark mode (campus.4 #5487e2) were 3.84:1 on the grey
     // striped table rows. Fix: campus.3, 5.35:1 on striped rows and 6.73:1 on cards.
     '--mantine-color-anchor': '#7aa3ec',
+    // Colour rule 4: Mantine's light gray in dark mode (used by "Low", "Rejected", neutral chips) is rgba(17,19,21),
+    // an almost black chip that vanished on the navy cards. Fix: the navy hover step with secondary text (7.9:1).
+    '--mantine-color-gray-light': '#2a3650',
+    '--mantine-color-gray-light-hover': '#36435e',
+    '--mantine-color-gray-light-color': '#dce3ef',
   },
 })
