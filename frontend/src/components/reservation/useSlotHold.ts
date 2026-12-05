@@ -16,6 +16,49 @@ export function isStaleHoldError(err: unknown): boolean {
   )
 }
 
+export async function confirmSlotWithHoldRecovery<T>(params: {
+  action: () => Promise<T>
+  hasActiveHold: boolean
+  onClearActiveHold: () => void
+  onStaleHold: (expiredNotice: boolean) => void
+  onError: (err: unknown) => void
+}): Promise<T | null> {
+  try {
+    const result = await params.action()
+    params.onClearActiveHold()
+    return result
+  } catch (err) {
+    if (params.hasActiveHold && isStaleHoldError(err)) {
+      // Hold expired right before confirm (RTT) or was consumed elsewhere; clear banner and refresh slot state.
+      params.onClearActiveHold()
+      params.onStaleHold(err instanceof ApiError && err.code === 'HOLD_EXPIRED')
+    }
+    params.onError(err)
+    return null
+  }
+}
+
+export async function releaseSlotHoldWithRecovery(params: {
+  holdId: number
+  releaseFn: (id: number) => Promise<unknown>
+  onClearActiveHold: () => void
+  onError: (err: unknown) => void
+}): Promise<boolean> {
+  try {
+    await params.releaseFn(params.holdId)
+    params.onClearActiveHold()
+    return true
+  } catch (err) {
+    if (isStaleHoldError(err)) {
+      // Hold already expired or was consumed in another tab; clear the banner instead of trapping the UI.
+      params.onClearActiveHold()
+      return true
+    }
+    params.onError(err)
+    return false
+  }
+}
+
 type UseSlotHoldParams = {
   assetId: number
   startIso: string
@@ -126,17 +169,12 @@ export function useSlotHold({ assetId, startIso, endIso }: UseSlotHoldParams) {
     if (!activeHold) return false
     setHoldLoading(true)
     try {
-      await releaseHold(activeHold.id)
-      clearActiveHold()
-      return true
-    } catch (err) {
-      if (isStaleHoldError(err)) {
-        // Hold already expired or was consumed in another tab; clear the banner instead of trapping the UI.
-        clearActiveHold()
-        return true
-      }
-      setHoldError(err)
-      return false
+      return await releaseSlotHoldWithRecovery({
+        holdId: activeHold.id,
+        releaseFn: releaseHold,
+        onClearActiveHold: clearActiveHold,
+        onError: setHoldError,
+      })
     } finally {
       setHoldLoading(false)
     }

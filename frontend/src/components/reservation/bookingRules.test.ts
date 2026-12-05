@@ -52,13 +52,10 @@ describe('bookingRules (bookingRules.ts): shared campus reservation constraints'
   })
 
   it('aligns EXTENSION_STEP_MINUTES with 30-minute increments up to 210 min (30 min + 210 min = 4 h max)', () => {
-    expect(EXTENSION_STEP_MINUTES[0], 'smallest extension step is 30 min; see EXTENSION_STEP_MINUTES').toBe(
-      SLOT_STEP_MINUTES,
-    )
     expect(
-      EXTENSION_STEP_MINUTES[EXTENSION_STEP_MINUTES.length - 1],
-      '30 min initial + 210 min max extension = 240 min (4 h max); see EXTENSION_STEP_MINUTES',
-    ).toBe(210)
+      EXTENSION_STEP_MINUTES,
+      'extension steps must cover every 30-minute increment from 30 to 210 min; see EXTENSION_STEP_MINUTES',
+    ).toEqual([30, 60, 90, 120, 150, 180, 210])
   })
 
   it('enforces 14-day horizon, 2-active quota, 60s hold, and 30-min check-out grace', () => {

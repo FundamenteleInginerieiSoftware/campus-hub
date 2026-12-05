@@ -127,7 +127,7 @@ export default function ReservationQueueBanners({
                       ) : (
                         <Button
                           component={Link}
-                          to={cachedAsset ? `/catalog?search=${encodeURIComponent(cachedAsset.model)}` : '/catalog'}
+                          to="/catalog"
                           size="xs"
                           variant="light"
                           color="campus"
@@ -239,7 +239,7 @@ export default function ReservationQueueBanners({
                         {formatSlotDate(w.startTime)} • {formatSlotTime(w.startTime, w.endTime)}
                       </Text>
                       {w.promotedReservationId && (
-                        <Text size="xs" c="var(--mantine-color-teal-light-color)">
+                        <Text size="xs" c="teal">
                           → Reservation #{w.promotedReservationId}
                         </Text>
                       )}

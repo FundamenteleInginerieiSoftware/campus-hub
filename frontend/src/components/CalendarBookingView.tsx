@@ -4,6 +4,7 @@ import { IconArrowLeft } from '@tabler/icons-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError } from '../api/client.ts'
+import { errorMessage } from '../api/errorMessages.ts'
 import './CalendarBookingView.css'
 import {
   checkAvailability,
@@ -42,7 +43,7 @@ import {
   toSlotDate,
 } from './reservation/calendarScheduleUtils.ts'
 import { formatSlotDate } from './reservation/reservationFormatters.ts'
-import { isStaleHoldError, useSlotHold } from './reservation/useSlotHold.ts'
+import { confirmSlotWithHoldRecovery, useSlotHold } from './reservation/useSlotHold.ts'
 
 type Props = {
   asset: AssetSummary
@@ -320,24 +321,27 @@ export default function CalendarBookingView({
     setBookingError(null)
     clearHoldError()
     try {
-      const res = activeHold
-        ? await confirmHold(activeHold.id)
-        : await createReservation({ assetId: asset.id, startTime: startIso, endTime: endIso })
-      clearActiveHold()
-      if (onSuccess) {
-        onSuccess(res)
-      } else {
-        navigate('/reservations', { state: { bookedId: res.id } })
+      const res = await confirmSlotWithHoldRecovery({
+        action: () =>
+          activeHold
+            ? confirmHold(activeHold.id)
+            : createReservation({ assetId: asset.id, startTime: startIso, endTime: endIso }),
+        hasActiveHold: Boolean(activeHold),
+        onClearActiveHold: clearActiveHold,
+        onStaleHold: (expired) => {
+          setHoldExpiredNotice(expired)
+          setAvailability((prev) => ({ ...prev, checking: true, error: null }))
+          setAvailabilityTick((t) => t + 1)
+        },
+        onError: setBookingError,
+      })
+      if (res) {
+        if (onSuccess) {
+          onSuccess(res)
+        } else {
+          navigate('/reservations', { state: { bookedId: res.id } })
+        }
       }
-    } catch (err) {
-      if (activeHold && isStaleHoldError(err)) {
-        // Hold expired right before confirm (RTT) or was consumed elsewhere; clear banner and refresh slot state.
-        clearActiveHold()
-        setHoldExpiredNotice(err instanceof ApiError && err.code === 'HOLD_EXPIRED')
-        setAvailability((prev) => ({ ...prev, checking: true, error: null }))
-        setAvailabilityTick((t) => t + 1)
-      }
-      setBookingError(err)
     } finally {
       setBookingLoading(false)
     }
@@ -570,6 +574,11 @@ export default function CalendarBookingView({
                       ? 'Available to book'
                       : 'Unavailable — see alternatives above'}
               </Text>
+              {bookingError != null && (
+                <Text size="xs" c="red" fw={500} role="alert" mt={2}>
+                  {errorMessage(bookingError)}
+                </Text>
+              )}
             </div>
             <Button
               color="campus"

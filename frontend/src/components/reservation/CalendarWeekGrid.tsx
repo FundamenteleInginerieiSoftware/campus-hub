@@ -118,13 +118,14 @@ export default function CalendarWeekGrid({
     [weekDays, today, maxBookingDate],
   )
 
-  // On phone (F31), pick which day's start times to show: selectedDay if in this week, else user override, else first enabled day.
+  // On phone (F31), check the user's explicit phone day tap before selectedDay so tapping another day
+  // after picking a time switches the displayed start-time list instead of staying stuck on selectedDay.
   const activePhoneDayKey = useMemo(() => {
-    if (selectedDay && dayMeta.some((d) => d.dayKey === selectedDay && !d.isHeaderDisabled)) {
-      return selectedDay
-    }
     if (phoneDayOverride && dayMeta.some((d) => d.dayKey === phoneDayOverride && !d.isHeaderDisabled)) {
       return phoneDayOverride
+    }
+    if (selectedDay && dayMeta.some((d) => d.dayKey === selectedDay && !d.isHeaderDisabled)) {
+      return selectedDay
     }
     return dayMeta.find((d) => !d.isHeaderDisabled)?.dayKey ?? dayMeta[0]?.dayKey ?? ''
   }, [dayMeta, selectedDay, phoneDayOverride])
@@ -143,19 +144,33 @@ export default function CalendarWeekGrid({
           <ActionIcon
             variant="default"
             size="lg"
-            onClick={onPrevWeek}
+            onClick={() => {
+              setPhoneDayOverride(null)
+              onPrevWeek()
+            }}
             disabled={isPrevWeekDisabled || busy}
             aria-label="Previous week"
           >
             <IconChevronLeft size={18} />
           </ActionIcon>
-          <Button variant="default" size="xs" onClick={onToday} disabled={busy}>
+          <Button
+            variant="default"
+            size="xs"
+            onClick={() => {
+              setPhoneDayOverride(null)
+              onToday()
+            }}
+            disabled={busy}
+          >
             Today
           </Button>
           <ActionIcon
             variant="default"
             size="lg"
-            onClick={onNextWeek}
+            onClick={() => {
+              setPhoneDayOverride(null)
+              onNextWeek()
+            }}
             disabled={isNextWeekDisabled || busy}
             aria-label="Next week"
           >
@@ -191,7 +206,7 @@ export default function CalendarWeekGrid({
                   <span style={{ display: 'inline-block', cursor: isDisabled ? 'not-allowed' : undefined }}>
                     <Button
                       size="xs"
-                      variant={isSelected ? 'filled' : 'default'}
+                      variant={isSelected ? 'light' : 'default'}
                       color={isSelected ? 'campus' : undefined}
                       disabled={isDisabled}
                       onClick={() => onDurationChange(dur.value)}
@@ -220,7 +235,7 @@ export default function CalendarWeekGrid({
                 <Button
                   key={d.dayKey}
                   size="xs"
-                  variant={isViewed ? 'filled' : 'default'}
+                  variant={isViewed ? 'light' : 'default'}
                   color={isViewed ? 'campus' : undefined}
                   disabled={d.isHeaderDisabled || busy}
                   aria-pressed={isViewed}
@@ -256,13 +271,14 @@ export default function CalendarWeekGrid({
                   <Button
                     key={stepTime}
                     size="sm"
-                    variant={isSelected ? 'filled' : 'default'}
+                    variant={isSelected ? 'light' : 'default'}
                     color={isSelected ? 'campus' : undefined}
                     disabled={busy}
                     aria-pressed={isSelected}
                     leftSection={isSelected ? <IconCheck size={14} aria-hidden="true" /> : undefined}
                     onClick={() => {
                       if (activePhoneDay) {
+                        setPhoneDayOverride(activePhoneDay.dayKey)
                         onSelectSlot(activePhoneDay.dayKey, stepTime)
                       }
                     }}
@@ -346,6 +362,7 @@ export default function CalendarWeekGrid({
                           newTime = OPENING_TIME
                         }
                         setFocusedKey(null)
+                        setPhoneDayOverride(d.dayKey)
                         onSelectSlot(d.dayKey, newTime)
                       }
                     }}
@@ -453,6 +470,7 @@ export default function CalendarWeekGrid({
                           onClick={() => {
                             if (!isCellDisabled) {
                               setFocusedKey(null)
+                              setPhoneDayOverride(d.dayKey)
                               onSelectSlot(d.dayKey, stepTime)
                             }
                           }}

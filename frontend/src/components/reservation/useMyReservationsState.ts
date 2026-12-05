@@ -215,14 +215,26 @@ export function useMyReservationsState() {
       .catch(() => {})
 
     // Fetch moved active bookings and recent force-cancelled bookings for the top alerts (5 Dec design review, F4).
+    // GET /reservations/me sorts startTime ASC, so if > 50 FORCE_CANCELLED exist, fetch the tail page(s) too.
     Promise.all([
       fetchMyReservations(0, 20, ACTIVE_STATUSES),
-      fetchMyReservations(0, 10, ['FORCE_CANCELLED']),
+      fetchMyReservations(0, 50, ['FORCE_CANCELLED']),
     ])
       .then(async ([activePage, cancelledPage]) => {
         if (ignore) return
         const active = activePage.content
-        const forceCancelled = cancelledPage.content
+        let forceCancelled = cancelledPage.content
+        if (cancelledPage.totalPages > 1) {
+          const lastIdx = cancelledPage.totalPages - 1
+          const [lastPage, prevPage] = await Promise.all([
+            fetchMyReservations(lastIdx, 50, ['FORCE_CANCELLED']),
+            cancelledPage.totalPages === 2
+              ? Promise.resolve(cancelledPage)
+              : fetchMyReservations(lastIdx - 1, 50, ['FORCE_CANCELLED']),
+          ])
+          if (ignore) return
+          forceCancelled = [...prevPage.content, ...lastPage.content]
+        }
         setReassignmentCandidates({ active, forceCancelled })
         await cacheAssetsForIds(
           [...active, ...forceCancelled].flatMap((r) => [r.assetId, r.originalAssetId]),

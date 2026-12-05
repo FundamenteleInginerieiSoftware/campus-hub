@@ -6,11 +6,9 @@ import MyUsageCard from './MyUsageCard.tsx'
 
 export default function ReservationSummaryCards({
   summary,
-  showUsageCard = true,
   compactUsage = false,
 }: {
   summary: ReservationSummary
-  showUsageCard?: boolean
   compactUsage?: boolean
 }) {
   return (
@@ -85,7 +83,7 @@ export default function ReservationSummaryCards({
         </Card>
       </SimpleGrid>
 
-      {showUsageCard && <MyUsageCard summary={summary} compact={compactUsage} />}
+      <MyUsageCard summary={summary} compact={compactUsage} />
     </>
   )
 }

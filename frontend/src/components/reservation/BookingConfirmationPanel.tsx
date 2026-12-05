@@ -212,7 +212,7 @@ export default function BookingConfirmationPanel({
           <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-teal-light)">
             <Stack gap={6}>
               <Group justify="space-between" gap="xs">
-                <Text size="xs" fw={700} c="var(--mantine-color-teal-light-color)">
+                <Text size="xs" fw={700} c="teal">
                   Free units of model {asset.model} for this slot:
                 </Text>
                 <Badge size="xs" color="teal" variant="light">
@@ -270,7 +270,7 @@ export default function BookingConfirmationPanel({
         {hasSlotSelection && !availability.checking && hasSlotConflict && nextFreeSlots.length > 0 && (
           <Paper withBorder p="xs" radius="sm" bg="var(--mantine-color-blue-light)">
             <Stack gap={6}>
-              <Text size="xs" fw={700} c="var(--mantine-color-blue-light-color)">
+              <Text size="xs" fw={700} c="blue">
                 Next free slots on this unit:
               </Text>
               {nextFreeSlots.map((slot) => (
