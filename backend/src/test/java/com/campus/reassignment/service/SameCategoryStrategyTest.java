@@ -165,4 +165,22 @@ class SameCategoryStrategyTest {
         assertThat(result).isNotEmpty();
         assertThat(result.getFirst().id()).isEqualTo(20L);
     }
+
+    @Test
+    @DisplayName("orderedPool skips same-model assets already evaluated by SameModelStrategy")
+    void orderedPool_excludesDamagedModelCoveredBySameModelStrategy() {
+        AssetSummary sameModel = new AssetSummary(20L, "Scope Same Model", "DS1054Z", 5L, 100L, AssetStatus.AVAILABLE);
+        AssetSummary diffModel =
+                new AssetSummary(30L, "Scope Different Model", "DS2000", 5L, 200L, AssetStatus.AVAILABLE);
+
+        when(catalogApi.findAvailableByCategory(5L, 10L)).thenReturn(List.of(sameModel, diffModel));
+
+        List<AssetSummary> pool = strategy.orderedPool(damaged);
+
+        assertThat(pool)
+                .as(
+                        "deduplication: same-model candidates are already checked by SameModelStrategy and excluded from SameCategoryStrategy; see SameCategoryStrategy.orderedPool")
+                .extracting(AssetSummary::id)
+                .containsExactly(30L);
+    }
 }

@@ -42,13 +42,17 @@ public class ReservationLifecycleTransitionService {
     @Transactional
     public Optional<Long> markNoShow(Long reservationId) {
         Reservation r = reservationRepository.findByIdForUpdate(reservationId).orElse(null);
-        if (r == null || r.getStatus() != ReservationStatus.CONFIRMED) {
+        LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
+        LocalDateTime cutoff = now.minusMinutes(ReservationSlotValidator.CHECKOUT_GRACE_MINUTES);
+        if (r == null
+                || r.getStatus() != ReservationStatus.CONFIRMED
+                || !r.getStartTime().isBefore(cutoff)) {
             return Optional.empty();
         }
         r.markNoShow();
         transferService.cancelPendingTransferIfExists(
                 reservationId,
-                ReservationServiceSupport.truncatedNow(clock),
+                now,
                 null,
                 "Auto-cancelled due to no-show",
                 "The transfer offer for reservation #" + reservationId + " was cancelled due to no-show.");
@@ -63,7 +67,12 @@ public class ReservationLifecycleTransitionService {
     @Transactional
     public boolean markOverdue(Long reservationId) {
         Reservation r = reservationRepository.findByIdForUpdate(reservationId).orElse(null);
-        if (r == null || r.getStatus() != ReservationStatus.CHECKED_OUT) {
+        LocalDateTime now = ReservationServiceSupport.truncatedNow(clock);
+        // Re-check endTime under FOR UPDATE so a concurrent extendReservation committed before the lock
+        // cannot be falsely marked OVERDUE (TOCTOU race fix).
+        if (r == null
+                || r.getStatus() != ReservationStatus.CHECKED_OUT
+                || !r.getEndTime().isBefore(now)) {
             return false;
         }
         catalogApi.lockForBooking(r.getAssetId());

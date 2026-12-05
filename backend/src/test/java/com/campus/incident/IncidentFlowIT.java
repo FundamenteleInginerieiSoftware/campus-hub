@@ -236,6 +236,46 @@ class IncidentFlowIT {
         assertThat(ids.stream().map(Number::longValue).toList()).contains(open).doesNotContain(closed);
     }
 
+    // 5 Dec critique F16: the open queue is the admin's to-do list, so the worst problem comes first.
+    @Test
+    void adminQueue_openTab_isMostUrgentFirst_thenOldestFirst() throws Exception {
+        long low = report(studentA, "Loose knob", "LOW");
+        long critical = report(studentB, "Smoke", "CRITICAL");
+        long mediumOlder = report(studentA, "Flickers", "MEDIUM");
+        long high = report(studentB, "No signal", "HIGH");
+        long mediumNewer = report(studentA, "Flickers again", "MEDIUM");
+
+        MvcResult result = getAs(admin, "/api/v1/admin/incidents?status=OPEN&size=100");
+
+        List<Long> ids = JsonPath.<List<Number>>read(body(result), "$.content[*].id").stream()
+                .map(Number::longValue)
+                .filter(List.of(low, critical, mediumOlder, high, mediumNewer)::contains)
+                .toList();
+        assertThat(ids)
+                .as("OPEN queue order CRITICAL, HIGH, MEDIUM (oldest first), LOW; see "
+                        + "IncidentSpecifications.mostUrgentFirst")
+                .containsExactly(critical, high, mediumOlder, mediumNewer, low);
+        assertThat(JsonPath.<Integer>read(body(result), "$.totalElements"))
+                .as("the count query must not break on the CASE order")
+                .isGreaterThanOrEqualTo(5);
+    }
+
+    // Users page link "Reports": one student's reports only.
+    @Test
+    void adminQueue_filtersByReporter() throws Exception {
+        long mine = report(studentA, "Mine");
+        long theirs = report(studentB, "Theirs");
+        long studentAId = ((Number) JsonPath.read(body(getAs(studentA, "/api/v1/users/me")), "$.id")).longValue();
+
+        MvcResult result = getAs(admin, "/api/v1/admin/incidents?reporterId=" + studentAId + "&size=100");
+
+        List<Number> ids = JsonPath.read(body(result), "$.content[*].id");
+        assertThat(ids.stream().map(Number::longValue).toList())
+                .as("reporterId keeps only that user's reports; see IncidentSpecifications.adminQueue")
+                .containsExactly(mine)
+                .doesNotContain(theirs);
+    }
+
     // #146, #164: a huge page used to be a 500 from Hibernate.
     @Test
     void aHugePage_isA400_notA500() throws Exception {

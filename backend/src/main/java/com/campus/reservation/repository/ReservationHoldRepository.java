@@ -99,13 +99,22 @@ public interface ReservationHoldRepository extends JpaRepository<ReservationHold
     """)
     List<Long> findExpiredActiveHoldAssetIds(@Param("now") LocalDateTime now);
 
+    // Lock expired rows in deterministic id order with SKIP LOCKED so concurrent confirmOwnedHoldsForSlots
+    // locks cannot deadlock (40P01) with the expiry sweep, and increment @Version.
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("""
-        UPDATE ReservationHold h
-        SET h.status = 'EXPIRED'
-        WHERE h.status = 'ACTIVE'
-          AND h.expiresAt <= :now
-    """)
+    @Query(value = """
+                UPDATE reservation_holds
+                SET status = 'EXPIRED',
+                    version = version + 1
+                WHERE id IN (
+                    SELECT id
+                    FROM reservation_holds
+                    WHERE status = 'ACTIVE'
+                      AND expires_at <= :now
+                    ORDER BY id ASC
+                    FOR UPDATE SKIP LOCKED
+                )
+                """, nativeQuery = true)
     int expireOldHolds(@Param("now") LocalDateTime now);
 
     // Cooldown check (#240 point 4): verifies if the student recently held an overlapping window on this asset.
