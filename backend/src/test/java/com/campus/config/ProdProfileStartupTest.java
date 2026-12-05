@@ -14,6 +14,7 @@ import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -43,6 +44,9 @@ class ProdProfileStartupTest {
     NotificationService notifications;
 
     @Autowired
+    ApplicationContext applicationContext;
+
+    @Autowired
     @Qualifier("applicationTaskExecutor")
     ThreadPoolTaskExecutor applicationTaskExecutor;
 
@@ -54,8 +58,13 @@ class ProdProfileStartupTest {
     void prodUsesTheAwsAdapters() {
         assertThat(storage).isInstanceOf(S3StorageService.class);
         assertThat(notifications).isInstanceOf(SesNotificationService.class);
-        // #171: a proxy means Spring honours @Async on notifyUser, so e-mails don't block the caller.
-        assertThat(AopUtils.isAopProxy(notifications)).isTrue();
+        // Only the SES mail sender runs @Async on campus-ses- so slow SES calls never queue inbox
+        // saves or live SSE pushes; a proxy on sesEmailSender proves Spring honours @Async there.
+        Object emailSender = applicationContext.getBean("sesEmailSender");
+        assertThat(AopUtils.isAopProxy(emailSender))
+                .as("SesEmailSender must be an AOP proxy so @Async(mailTaskExecutor) runs off the caller thread; "
+                        + "see SesEmailSender")
+                .isTrue();
     }
 
     @Test
