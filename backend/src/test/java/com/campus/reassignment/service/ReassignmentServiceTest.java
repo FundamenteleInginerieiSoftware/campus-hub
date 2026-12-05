@@ -84,7 +84,7 @@ class ReassignmentServiceTest {
 
     private ReassignmentService reassignmentService;
 
-    private final AssetDamagedEvent event = new AssetDamagedEvent(INCIDENT_ID, DAMAGED_ASSET_ID, 999L, Instant.now());
+    private AssetDamagedEvent event;
     private final AssetSummary damagedAsset =
             new AssetSummary(DAMAGED_ASSET_ID, "Damaged Scope", "DS1054Z", 1L, 100L, AssetStatus.UNDER_MAINTENANCE);
     private final AssetSummary substituteAsset =
@@ -92,6 +92,7 @@ class ReassignmentServiceTest {
 
     @BeforeEach
     void setUp() {
+        event = new AssetDamagedEvent(INCIDENT_ID, DAMAGED_ASSET_ID, 999L, clock.instant());
         PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
         ReassignmentBookingProcessor bookingProcessor = new ReassignmentBookingProcessor(
                 reservationApi,

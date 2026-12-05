@@ -11,8 +11,10 @@ import com.campus.reservation.api.ReservationStatus;
 import com.campus.reservation.domain.Reservation;
 import com.campus.reservation.domain.ReservationTransfer;
 import com.campus.reservation.domain.TransferStatus;
+import com.campus.reservation.domain.WaitlistStatus;
 import com.campus.reservation.repository.ReservationRepository;
 import com.campus.reservation.repository.ReservationTransferRepository;
+import com.campus.reservation.repository.WaitlistEntryRepository;
 import com.campus.reservation.web.InitiateTransferRequest;
 import com.campus.reservation.web.ReservationTransferResponse;
 import com.campus.user.api.Role;
@@ -43,6 +45,7 @@ public class TransferService {
 
     private final NotificationService notificationService;
     private final UserApi userApi;
+    private final WaitlistEntryRepository waitlistEntryRepository;
     private final Clock clock;
 
     /**
@@ -183,6 +186,17 @@ public class TransferService {
 
         reservationTransferRepository.save(transfer);
         reservationRepository.save(reservation);
+
+        // Lock order: Quota -> Reservation -> Transfer -> Waitlist. Cancel any overlapping WAITING waitlist entry
+        // owned by the recipient on this asset so a later cancellation won't auto-promote their stale waitlist slot.
+        waitlistEntryRepository.findByUserIdAndStatusForUpdate(userId, WaitlistStatus.WAITING).stream()
+                .filter(w -> w.getAssetId().equals(reservation.getAssetId())
+                        && w.getStartTime().isBefore(reservation.getEndTime())
+                        && w.getEndTime().isAfter(reservation.getStartTime()))
+                .forEach(w -> {
+                    w.cancel(now);
+                    waitlistEntryRepository.save(w);
+                });
 
         auditService.record(
                 userId,

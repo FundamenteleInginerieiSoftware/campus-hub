@@ -76,9 +76,9 @@ class ReassignmentRollbackIT {
         }
     }
 
-    private static final Long INCIDENT_ID = 888L;
-
-    // Generated per-test IDs so concurrent or interrupted runs never collide on users_pkey (#346).
+    // Generated per-test IDs so concurrent or interrupted runs never collide on users_pkey (#346) or
+    // fk_reassignment_log_incident.
+    private Long INCIDENT_ID;
     private Long DAMAGED_ASSET_ID;
     private Long SUB_MODEL_BUSY_ID;
     private Long SUB_CAT_FREE_ID;
@@ -140,6 +140,12 @@ class ReassignmentRollbackIT {
         SUB_MODEL_BUSY_ID = insertAsset("Sub Busy " + tag, "SAME_MODEL", "SN-IT-2-" + tag);
         SUB_CAT_FREE_ID = insertAsset("Sub Cat Free " + tag, "DIFFERENT_MODEL", "SN-IT-3-" + tag);
         SUB_MODEL_SECOND_FREE_ID = insertAsset("Sub Model Free " + tag, "SAME_MODEL", "SN-IT-4-" + tag);
+        INCIDENT_ID =
+                jdbcTemplate.queryForObject("""
+            INSERT INTO incident_reports (asset_id, reported_by_id, description, severity, status, created_at)
+            VALUES (?, ?, ?, 'HIGH', 'OPEN', NOW())
+            RETURNING id
+            """, Long.class, DAMAGED_ASSET_ID, USER_ID, "IT rollback incident " + tag);
 
         when(catalogApi.isBookable(anyLong())).thenReturn(true);
     }
@@ -155,6 +161,7 @@ class ReassignmentRollbackIT {
     @AfterEach
     void tearDown() {
         reassignmentLogRepository.deleteAll();
+        jdbcTemplate.update("DELETE FROM incident_reports WHERE id = ?", INCIDENT_ID);
         reservationRepository.deleteAll();
         jdbcTemplate.update(
                 "DELETE FROM assets WHERE id IN (?, ?, ?, ?)",

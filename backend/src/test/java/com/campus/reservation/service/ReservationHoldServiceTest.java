@@ -11,6 +11,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.campus.catalog.api.AssetStatus;
+import com.campus.catalog.api.AssetSummary;
 import com.campus.catalog.api.CatalogApi;
 import com.campus.common.audit.AuditService;
 import com.campus.common.error.BusinessRuleException;
@@ -97,13 +99,17 @@ class ReservationHoldServiceTest {
                 clock,
                 eventPublisher);
         lenient().when(userApi.findActiveRole(anyLong())).thenReturn(Optional.of(Role.STUDENT));
+        lenient().when(catalogApi.getAsset(ASSET_ID)).thenReturn(availableAsset(ASSET_ID));
+    }
+
+    private static AssetSummary availableAsset(Long id) {
+        return new AssetSummary(id, "Asset #" + id, "Model-" + id, 1L, 1L, AssetStatus.AVAILABLE);
     }
 
     @Test
     @DisplayName("createHold: acquires a 1-minute hold on a free slot")
     void createHold_success() {
         when(currentUser.id()).thenReturn(USER_ID);
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationHoldRepository.existsActiveOverlap(eq(ASSET_ID), eq(START), eq(END), any(), any(), eq(USER_ID)))
                 .thenReturn(false);
@@ -151,7 +157,6 @@ class ReservationHoldServiceTest {
     @DisplayName("createHold: rejects if slot is held by another student")
     void createHold_rejectsIfHeldByAnother() {
         when(currentUser.id()).thenReturn(USER_ID);
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationHoldRepository.existsActiveOverlap(eq(ASSET_ID), eq(START), eq(END), any(), any(), eq(USER_ID)))
                 .thenReturn(true);
@@ -168,7 +173,6 @@ class ReservationHoldServiceTest {
     @DisplayName("createHold: rejects if student already has 1 active hold")
     void createHold_rejectsIfActiveHoldLimitReached() {
         when(currentUser.id()).thenReturn(USER_ID);
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationHoldRepository.existsActiveOverlap(eq(ASSET_ID), eq(START), eq(END), any(), any(), eq(USER_ID)))
                 .thenReturn(false);
@@ -206,7 +210,6 @@ class ReservationHoldServiceTest {
         when(currentUser.id()).thenReturn(USER_ID);
         stubHoldTarget(1L, ASSET_ID, USER_ID);
         when(reservationHoldRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(hold));
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(USER_ID, ReservationStatus.ACTIVE_STATUSES))
                 .thenReturn(0L);
@@ -371,7 +374,6 @@ class ReservationHoldServiceTest {
     @DisplayName("createHold: quota boundary - activeReservations == 1 allows hold creation")
     void createHold_boundaryQuota_oneActiveAllowsHold() {
         when(currentUser.id()).thenReturn(USER_ID);
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationHoldRepository.existsActiveOverlap(eq(ASSET_ID), eq(START), eq(END), any(), any(), eq(USER_ID)))
                 .thenReturn(false);
@@ -401,7 +403,6 @@ class ReservationHoldServiceTest {
     @DisplayName("createHold: quota boundary - activeReservations == 2 rejects hold creation")
     void createHold_boundaryQuota_twoActiveRejectsHold() {
         when(currentUser.id()).thenReturn(USER_ID);
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationHoldRepository.existsActiveOverlap(eq(ASSET_ID), eq(START), eq(END), any(), any(), eq(USER_ID)))
                 .thenReturn(false);
@@ -450,7 +451,6 @@ class ReservationHoldServiceTest {
         when(currentUser.id()).thenReturn(USER_ID);
         stubHoldTarget(1L, ASSET_ID, USER_ID);
         when(reservationHoldRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(hold));
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(USER_ID, ReservationStatus.ACTIVE_STATUSES))
                 .thenReturn(1L); // Boundary: 1 active reservation (limit is 2)
@@ -480,7 +480,6 @@ class ReservationHoldServiceTest {
         when(currentUser.id()).thenReturn(USER_ID);
         stubHoldTarget(1L, ASSET_ID, USER_ID);
         when(reservationHoldRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(hold));
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(USER_ID, ReservationStatus.ACTIVE_STATUSES))
                 .thenReturn(2L); // Boundary: 2 active reservations -> limit reached
@@ -503,7 +502,6 @@ class ReservationHoldServiceTest {
         when(userApi.findActiveRole(USER_ID)).thenReturn(Optional.of(Role.ADMIN));
         stubHoldTarget(1L, ASSET_ID, USER_ID);
         when(reservationHoldRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(hold));
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> {
             Reservation r = inv.getArgument(0);
@@ -555,7 +553,6 @@ class ReservationHoldServiceTest {
         when(userApi.findActiveRole(studentId)).thenReturn(Optional.of(Role.STUDENT));
         stubHoldTarget(1L, ASSET_ID, studentId);
         when(reservationHoldRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(hold));
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> {
             Reservation r = inv.getArgument(0);
@@ -585,7 +582,6 @@ class ReservationHoldServiceTest {
         when(userApi.findActiveRole(studentId)).thenReturn(Optional.of(Role.STUDENT));
         stubHoldTarget(1L, ASSET_ID, studentId);
         when(reservationHoldRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(hold));
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationRepository.countBookingSessionsByUserIdAndStatusIn(
                         studentId, ReservationStatus.ACTIVE_STATUSES))
@@ -623,7 +619,6 @@ class ReservationHoldServiceTest {
         when(userApi.findActiveRole(otherAdminId)).thenReturn(Optional.of(Role.ADMIN));
         stubHoldTarget(1L, ASSET_ID, otherAdminId);
         when(reservationHoldRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(hold));
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(ASSET_ID, START, END, -1L)).thenReturn(false);
         when(reservationRepository.save(any(Reservation.class))).thenAnswer(inv -> {
             Reservation r = inv.getArgument(0);
@@ -694,7 +689,6 @@ class ReservationHoldServiceTest {
     @DisplayName("createHold: rejects if cooldown is active for same slot (#240 point 4)")
     void createHold_rejectsIfCooldownActive() {
         when(currentUser.id()).thenReturn(USER_ID);
-        when(catalogApi.isBookable(ASSET_ID)).thenReturn(true);
         when(reservationRepository.existsOverlap(eq(ASSET_ID), any(), any(), eq(-1L)))
                 .thenReturn(false);
         when(reservationHoldRepository.existsActiveOverlap(eq(ASSET_ID), any(), any(), any(), any(), eq(USER_ID)))
@@ -779,6 +773,41 @@ class ReservationHoldServiceTest {
                 .isInstanceOf(NotFoundException.class)
                 .hasFieldOrPropertyWithValue("code", "HOLD_NOT_FOUND");
 
+        verify(reservationRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("createHold: student receives 404 ASSET_NOT_FOUND when asset is RETIRED (anti-probing)")
+    void createHold_studentOnRetiredAssetThrows404AssetNotFound() {
+        when(currentUser.id()).thenReturn(USER_ID);
+        when(catalogApi.getAsset(ASSET_ID))
+                .thenReturn(new AssetSummary(ASSET_ID, "Retired Scope", "DS1054Z", 1L, 1L, AssetStatus.RETIRED));
+
+        assertThatThrownBy(() -> holdService.createHold(new CreateHoldRequest(ASSET_ID, START, END)))
+                .as(
+                        "anti-probing: retired asset must return 404 ASSET_NOT_FOUND to students in createHold; see HoldService.createHold")
+                .isInstanceOf(NotFoundException.class)
+                .hasFieldOrPropertyWithValue("code", "ASSET_NOT_FOUND");
+        verify(reservationHoldRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("confirmHold: student receives 404 ASSET_NOT_FOUND when asset became RETIRED before confirm")
+    void confirmHold_studentOnRetiredAssetThrows404AssetNotFound() {
+        ReservationHold hold = new ReservationHold(ASSET_ID, USER_ID, START, END, NOW.plusMinutes(1), NOW);
+        ReflectionTestUtils.setField(hold, "id", 1L);
+
+        when(currentUser.id()).thenReturn(USER_ID);
+        stubHoldTarget(1L, ASSET_ID, USER_ID);
+        when(reservationHoldRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(hold));
+        when(catalogApi.getAsset(ASSET_ID))
+                .thenReturn(new AssetSummary(ASSET_ID, "Retired Scope", "DS1054Z", 1L, 1L, AssetStatus.RETIRED));
+
+        assertThatThrownBy(() -> holdService.confirmHold(1L))
+                .as(
+                        "anti-probing: retired asset must return 404 ASSET_NOT_FOUND to students in confirmHold; see HoldService.confirmHold")
+                .isInstanceOf(NotFoundException.class)
+                .hasFieldOrPropertyWithValue("code", "ASSET_NOT_FOUND");
         verify(reservationRepository, never()).save(any());
     }
 }
