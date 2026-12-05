@@ -100,6 +100,7 @@ Each document is structured in two parts:
 | 81 | [`81-return-feedback-prompt-mount.md`](./81-return-feedback-prompt-mount.md) | Return Feedback Prompt on My Reservations (#409, #469 P2-6) | Mounted `<ReturnFeedbackPrompt />` on `RETURNED` rows with `fetchAnsweredReturnFeedback()` pre-filtering and in-session thank-you preservation |
 | 82 | [`82-frontend-booking-rules-vitest.md`](./82-frontend-booking-rules-vitest.md) | Vitest Unit Tests for Reservation Rules & Calendar Helpers (#397, #469 P2-7) | 14 Vitest unit tests covering `bookingRules.ts`, `calendarScheduleUtils.ts`, and `reservationFormatters.ts` |
 | 83 | [`83-shared-page-requests-validation.md`](./83-shared-page-requests-validation.md) | Shared `PageRequests` Pagination Validation (#467 Audit) | Replaced duplicated pagination bounds checks in `ReassignmentService` and `ReservationServiceSupport` with `PageRequests.validatePageBounds` |
+| 84 | [`84-design-review-fixes-05-dec.md`](./84-design-review-fixes-05-dec.md) | 5 Dec Design Review Fixes (#469) | Top moved/cancelled alerts (F4), phone-first reservation cards (F2), phone slot picker + sticky bar (F31), no default pre-selected slot (F11), same-model repair alternative (F13), 24 h simulator selects (F24), legend/copy/colour polish (F9, F32, F42, F43) |
 
 
 
