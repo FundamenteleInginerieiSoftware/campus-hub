@@ -57,6 +57,8 @@ Every document has two parts:
 | 35 | [`35-photo-upload-outside-the-transaction.md`](./35-photo-upload-outside-the-transaction.md) | Photo upload outside the database transaction | #493 (Refs #364, #467) | `IncidentPhotoService` (no transaction) → store → short `attachStoredPhoto`; who deletes which file on each failure |
 | 36 | [`36-review-followups-photo-and-user-admin.md`](./36-review-followups-photo-and-user-admin.md) | Review follow-ups: photo upload and user admin | #500 (Refs #364, #467) | rollback cleanup first, transaction-boundary IT, 4 rollback cases, one-rule user-search tests, contract 400s |
 | 37 | [`37-photo-review-nits.md`](./37-photo-review-nits.md) | Photo upload: last review nits | #502 (Refs #467) | exact error per rollback case, unknown case name fails, Javadoc links, boundary IT expects 200 |
+| 38 | [`38-dark-mode-colour-rules.md`](./38-dark-mode-colour-rules.md) | Dark mode colour rules | #504 (Refs #467) | navy `dark` palette for every Mantine surface, tinted badges in dark mode, gray chips visible, six team colour rules |
+| 39 | [`39-phone-menu-and-copy-fixes.md`](./39-phone-menu-and-copy-fixes.md) | Phone menu, queue status, login landing and copy fixes | #505 (Refs #467) | X + Escape on the phone menu, Status only on "All", Equipment health fits its card, own empty-field errors, role-safe login landing |
 
 ---
 

@@ -45,8 +45,6 @@ const ALL_TABS: Tab[] = ['pickup', 'out', 'overdue']
 
 export default function ReservationsDeskPage() {
   const [tab, setTab] = useState<Tab>('pickup')
-  // Mirrors the active tab so the counts effect can skip it without re-running on every tab switch.
-  const activeTabRef = useRef<Tab>('pickup')
   const [date, setDate] = useState(todayInBucharest)
   const [pageNumber, setPageNumber] = useState(0)
   const [pageData, setPageData] = useState<PageResponse<Reservation> | null>(null)
@@ -183,13 +181,15 @@ export default function ReservationsDeskPage() {
     }
   }, [tab, date, filteredUserId, pageNumber, reloadToken])
 
-  // The numbers on the other two tabs: size=1 is enough, we only read totalElements.
-  // The active tab's count already comes from the list effect above, saving one request per load/refresh.
+  // The numbers on all three tabs: size=1 is enough, we only read totalElements.
+  // Bug fixed: skipping the active tab relied on the list effect above to fill counts[tab], so
+  // switching tabs while a load/filter was in flight ignored the list response and left that tab's
+  // count missing, stale, or mixed (global count next to filtered student counts). Fix: fetch all
+  // three totals here and clear stale counts whenever the date or student filter changes.
   useEffect(() => {
     let ignore = false
-    const otherTabs = ALL_TABS.filter((t) => t !== activeTabRef.current)
     Promise.all(
-      otherTabs.map((t) =>
+      ALL_TABS.map((t) =>
         searchReservations({
           status: TAB_STATUS[t],
           userId: filteredUserId,
@@ -222,7 +222,6 @@ export default function ReservationsDeskPage() {
   function changeTab(value: string) {
     if (value === tab) return
     const nextTab = value as Tab
-    activeTabRef.current = nextTab
     setLoading(true)
     setTab(nextTab)
     setPageNumber(0)
@@ -234,6 +233,7 @@ export default function ReservationsDeskPage() {
     if (!value || value === date) return
     setLoading(true)
     setDate(value)
+    setCounts((prev) => ({ ...prev, pickup: null }))
     setPageNumber(0)
     // Bug fixed (#166): the old day's rows and their Check out buttons stayed clickable while the new day
     // loaded (the table only shows its loader when there is no page). Fix: clear them, like changeTab does.
@@ -259,6 +259,7 @@ export default function ReservationsDeskPage() {
 
     const sameStudent = filteredStudent?.userId === student.userId
     setFilteredStudent(student)
+    setCounts({ pickup: null, out: null, overdue: null })
     setNotice(null)
     setActionError(null)
     setPageNumber(0)
@@ -274,6 +275,7 @@ export default function ReservationsDeskPage() {
   function clearStudentFilter() {
     if (!filteredStudent) return
     setFilteredStudent(null)
+    setCounts({ pickup: null, out: null, overdue: null })
     setPageNumber(0)
     setPageData(null)
     setLoading(true)
@@ -440,11 +442,14 @@ export default function ReservationsDeskPage() {
                   Verify
                 </Button>
               )}
+              {/* Bug fixed: runAction cleared busyId before reload() finished, leaving the acted-on row
+                  clickable and letting a second tap overwrite the success notice with a 409 error.
+                  Fix: keep Check out / Return disabled while loading is true too. */}
               <Button
                 size={actionButtonSize}
                 aria-label={`Check out ${assetName} for ${studentName}`}
                 loading={busyId === r.id}
-                disabled={busyId !== null && busyId !== r.id}
+                disabled={busyId !== null ? busyId !== r.id : loading}
                 onClick={() => runAction(r, 'checkout')}
               >
                 Check out
@@ -462,7 +467,7 @@ export default function ReservationsDeskPage() {
                 color="teal"
                 aria-label={`Return ${assetName} from ${studentName}`}
                 loading={busyId === r.id}
-                disabled={busyId !== null && busyId !== r.id}
+                disabled={busyId !== null ? busyId !== r.id : loading}
                 onClick={() => runAction(r, 'return')}
               >
                 Return

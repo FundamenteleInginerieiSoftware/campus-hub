@@ -27,7 +27,7 @@ export const BOOKING_DURATIONS = [
   { label: '4 h', value: 240 },
 ] as const
 
-export const EXTENSION_STEP_MINUTES = [30, 60, 90, 120, 150, 180] as const
+export const EXTENSION_STEP_MINUTES = [30, 60, 90, 120, 150, 180, 210] as const
 
 // 30-min steps from 08:00 to 19:30 (last start before 20:00 closing hour).
 export const TIME_STEPS: string[] = Array.from(
