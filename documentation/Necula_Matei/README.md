@@ -130,6 +130,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 102 | [102-project-reserve-fresh-read.md](102-project-reserve-fresh-read.md) | Fix: remove outer `@Transactional` on `ProjectReservationService.reserve` so Calin's `bookBundle` opens a fresh session and reads current asset status instead of a stale Hibernate L1 cache hit (`ProjectReservationFreshReadIT`) | #507 |
 | 103 | [103-revoke-tokens-on-disable-and-pw-change.md](103-revoke-tokens-on-disable-and-pw-change.md) | `User.disable()` bumps `tokenVersion` and `UserDisabledResetTokenListener` expires unused reset links inside the disable transaction (no JWT or reset-link revival on re-enable); password change/reset publish `UserTokensRevokedEvent` for Liviu's SSE streams (#468) | | #509 |
 | 106 | [106-desk-and-projects-ux-fixes.md](106-desk-and-projects-ux-fixes.md) | Desk & Projects UX fixes: fetch all 3 desk tab counts + clear stale counts on filter changes, keep Check out / Return disabled while reloading, cap Projects search at 200 chars, reconcile expired 30-min project slots and show notice on rollover | #508 |
+| 110 | [110-desk-userid-param.md](110-desk-userid-param.md) | Admin reservations desk opens already filtered to one student with `?userId=N` (same filter and banner as "Scan student pass"); invalid ids ignored; the param is removed when the filter is cleared or replaced. For the Users page link (#471, F23) | #518 |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
