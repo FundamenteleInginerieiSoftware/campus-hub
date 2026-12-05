@@ -52,7 +52,7 @@ If the repo (`README.md`, `CONTRIBUTING.md`, `CODEOWNERS`, this file, `docs/deci
 
 | # | Name | GitHub | Owns |
 |---|---|---|---|
-| 1 | Matei Necula | @matei-necula | **cloud, security, auth:** `backend/build.gradle` + `settings.gradle` + `gradle/` (sole editor), `application*.yml`, `config/` (`SecurityConfig`), `user/` (auth, JWT, `UserApi`), `messaging/` (SQS, stretch), all AWS (`infra/`, Dockerfile, `deploy.yml`, `S3StorageService`, `SesNotificationService`), `.github/CODEOWNERS`, `AGENTS.md`. Frontend: admin reservations desk page |
+| 1 | Matei Necula | @matei-necula | **cloud, security, auth:** `backend/build.gradle` + `settings.gradle` + `gradle/` (sole editor), `application*.yml`, `config/` (`SecurityConfig`), `user/` (auth, JWT, `UserApi`), `project/` (project assistant, #140), `messaging/` (SQS, stretch), all AWS (`infra/`, Dockerfile, `deploy.yml`, `S3StorageService`, `SesNotificationService`), `.github/CODEOWNERS`, `AGENTS.md`, `scripts/fold-status.py`. Frontend: admin reservations desk page |
 | 2 | Liviu Nedelcu | @NliviuN | **catalog + shared services:** `catalog/`, `common/error` (exceptions + `GlobalExceptionHandler`), `common/paging` (`PageResponse`), `common/audit`, `storage/` (interface + `LocalStorageService`), `notification/` (interface + `LoggingNotificationService`). Frontend: catalog, asset details, admin inventory, admin audit log |
 | 3 | Calin Murariu | @Swiorx | **reservations + reassignment:** `reservation/` (+ overdue/no-show jobs), `reassignment/` (engine, strategies, `reassignment_log`, local listener), `common/time` (`Clock`), ArchUnit rules (`src/test/.../architecture/`). Frontend: booking page, My reservations |
 | 4 | Stefania | @m1runa-stefan1a | **incidents, users, frontend lead, CI:** `incident/`, user admin endpoints (`user/admin/`), `common/security` (`CurrentUser`), `frontend/` (scaffold, `package.json`, API client, login, routing, incident pages, admin incident queue, reassignment log view), `.github/workflows/ci.yml` |
@@ -180,10 +180,10 @@ com/campus/<module>/
 
 **Allowed dependencies (no cycles):**
 ```
-common, config            <- everyone
-user.api                  <- reservation, incident, reassignment
+common, config            <- everyone (incl. notification -> config for AsyncConfig.MAIL_EXECUTOR)
+user.api                  <- reservation, incident, reassignment, notification, config
 catalog.api               <- reservation, incident, reassignment
-reservation.api           <- reassignment (optionally incident)
+reservation.api           <- reassignment, incident (IncidentService, ReliabilityService, ReturnFeedbackService)
 incident.api (events)     <- reassignment
 storage, notification     <- incident, reassignment, reservation
 catalog.api, reservation.api <- project   (Matei, #140; project is a leaf: nothing depends on it)
@@ -196,7 +196,7 @@ Need something not listed? **Stop and tell the user to talk to the team** (usual
 - Base path `/api/v1`; admin-only endpoints **must** be under `/api/v1/admin/**` (security protects the prefix; nobody else edits `SecurityConfig`).
 - Plural nouns; state changes as sub-resources (`POST /api/v1/reservations/{id}/cancel`). JSON camelCase, ISO-8601 local times without offset (`"2026-11-03T14:00:00"`), numeric IDs.
 - Status codes: 200, 201 (+ body), 204, 400 validation, 401, 403, 404, 409 conflict/invalid transition/limit.
-- Errors: RFC 9457 `ProblemDetail` with a `code` property, produced by **Liviu's** `GlobalExceptionHandler` (401/403 from the security filters use the same shape, written by Matei's `SecurityConfig`). **Throw** the shared exceptions from `common.error` (`NotFoundException`, `ConflictException`, `BusinessRuleException(code, msg)`, `ForbiddenException`, `InvalidStateTransitionException`); never build error responses in controllers. Error codes are listed in `docs/api-contract.md`.
+- Errors: RFC 9457 `ProblemDetail` with a `code` property, produced by **Liviu's** `GlobalExceptionHandler` (401/403 from the security filters use the same shape, written by Matei's `SecurityConfig`). **Throw** the shared exceptions from `common.error` (`BadRequestException`, `InvalidParameterException`, `UnauthorizedException`, `ForbiddenException`, `NotFoundException`, `ConflictException`, `BusinessRuleException(code, msg)`, `InvalidStateTransitionException`, `PayloadTooLargeException`); never build error responses in controllers. Error codes are listed in `docs/api-contract.md`.
 - Lists: `?page=0&size=20&sort=name,asc`, returned as `PageResponse<T>` (`content, page, size, totalElements, totalPages`), never Spring's `Page`.
 - **Ownership in the service layer:** the user ID always comes from the JWT (inject `CurrentUser`, call `currentUser.id()`), never from the body. Others' resources return **404**, not 403.
 
@@ -230,12 +230,15 @@ Need something not listed? **Stop and tell the user to talk to the team** (usual
   | `docs/status-notes/<Surname_Name>/` | One status note per open or freshly merged PR (`Done` / `Left` / `Waits on`), folded weekly |
   | `docs/whats-left.md` | What is still to do, per member. PRs add `Left` lines through their status note |
   | `docs/decisions.md` | Every team decision + date (kickoff defaults, business rule numbers, real week dates) |
-  | `docs/requirements/<module>.md` | User stories with Given/When/Then acceptance criteria, business rules, glossary |
+  | `docs/adr/` | Architecture Decision Records (`001`–`005`: local-first, AWS layout, SSM secrets, Spring events vs SQS, Free plan) |
+  | `docs/superpowers/specs/` & `plans/` | Feature design specs and implementation plans (project assistant, pickup pass, calendar feed, live notifications, reliability) |
   | `docs/api-contract.md` | Endpoints, JSON examples, error `code` values. **Update in the same PR as any API change** |
-  | `docs/diagrams/` | PlantUML (`.puml`) or Mermaid (`.mmd`) text diagrams (+ exported PNGs); draw.io only for AWS |
+  | `docs/diagrams/` | PlantUML (`.puml`) or Mermaid (`.mmd`) text diagrams (+ exported PNGs), progress SVGs; draw.io only for AWS |
   | `docs/modules/<module>.md` | Purpose, public API, how to test. Keep current (bus-factor protection) |
-  | `docs/meetings/` | 5-line notes per weekly meeting |
-  | `docs/report/` | Final FIS report |
+  | `docs/patterns/` | Design pattern write-ups (`strategy-pattern.md`, `observer-pattern.md`) |
+  | `docs/testing/` | Test plan (`test-plan.md`), manual E2E checklist (`e2e-checklist.md`), defense playbook (`defense-playbook.md`) |
+  | `docs/meetings/` | Break-it drill notes (create during W11 drill per `docs/testing/defense-playbook.md` §6; weekly meetings dropped 4 Dec) |
+  | `docs/report/` | Final FIS report chapters (plus `docs/runbook.md` and `docs/demo-script.md`) |
 
 - Docs go in their own small `docs/...` PR, or together with the feature PR they describe. Diagrams must match the final code and migrations.
 
@@ -243,7 +246,7 @@ Need something not listed? **Stop and tell the user to talk to the team** (usual
 
 ## 7. Status: in `docs/status.md`
 
-- **What is on `main`, by module and PR: [`docs/status.md`](docs/status.md)** (moved there from this section on 4 Dec 2026, word for word). **What is left for each member: [`docs/whats-left.md`](docs/whats-left.md)**: start there when proposing the next step.
+- **What is on `main`, by module and PR: [`docs/status.md`](docs/status.md)** (moved there from this section on 4 Dec 2026; last synced 5 Dec 2026, pre-M2). **What is left for each member: [`docs/whats-left.md`](docs/whats-left.md)**: start there when proposing the next step.
 - **In a PR, never edit `docs/status.md` or this section:** add your status note instead (section 4, End of every task). Matei folds the notes into `docs/status.md` and `docs/whats-left.md` once a week.
 - Ruleset `protect-main`: no direct push/force push/deletion, PR + 1 approval from any teammate, stale approvals dismissed, conversations resolved, **required checks `ci` and `docs-check`**, branch must be up to date, squash only.
 
@@ -251,7 +254,7 @@ Need something not listed? **Stop and tell the user to talk to the team** (usual
 
 ## 8. Plan by week
 
-Dates are approximate (W1 = week of 5 Oct 2026); real dates go in `docs/decisions.md`. W11-12 hit the Christmas holidays: plan the final freeze before the break. **The table is a plan, not the truth: always verify on `origin/main` (section 9).** The team is behind the plan since the skeleton was removed: catch up on W1-W3 first.
+Dates are approximate (W1 = week of 5 Oct 2026); real dates are in `docs/decisions.md` §6. W11–W12 hit the Christmas holidays: plan the final freeze before the break. **As of Sat 5 Dec 2026 (end of W9, pre-M2):** M1 (`v0.1.0`) is done (11 Nov), W9 code and most W10 test/ops/PIT hardening are already on `main`, M2 (`v0.2.0`) + AWS rehearsal are scheduled for Sun 6 Dec, and feature freeze + teacher feedback demo are Mon 7 Dec. **The table is a plan, not the truth: always verify on `origin/main` (section 9).**
 
 | Week | Team goal | Matei | Liviu | Calin | Stefania |
 |---|---|---|---|---|---|
@@ -260,13 +263,13 @@ Dates are approximate (W1 = week of 5 Oct 2026); real dates go in `docs/decision
 | W3 | **Entity freeze**, foundations | Login/register + JWT; `SecurityConfig` (+ 401/403 JSON); seeders; Swagger Authorize | **Mid-W3:** exceptions + handler, `PageResponse`, Audit/Storage/Notification stubs; catalog entities + `CatalogApi` stub | **Early W3:** `Clock`; reservation + `reassignment_log` migrations, `ReservationApi` stub | **Mid-W3:** `CurrentUser`; incident migration; frontend scaffold, login, API client; frontend job in CI |
 | W4 | Core CRUD | Terraform VPC/RDS/S3/ECR | Admin CRUD + real `AuditService` | Create/cancel + **overlap check**; ArchUnit (freeze mode) | Report incident + event; layout + routing; Postgres + JaCoCo in CI |
 | W5 | Core CRUD | Terraform IAM/SSM/budgets; reviews | Search/filter/paging, real `CatalogApi`; local storage + logging notifications | Rules, my reservations, availability, real `ReservationApi` | Photo upload/view, triage, user admin endpoints, report form |
-| W6 | **M1 walking skeleton** `v0.1.0` | Dockerfile, ECR | Seed data; catalog, asset details, inventory pages | Checkout/return; booking + My reservations pages | Wire all M1 pages; workload retro |
+| W6 | **M1 walking skeleton** `v0.1.0` (✅ tagged 11 Nov) | Dockerfile, ECR | Seed data; catalog, asset details, inventory pages | Checkout/return; booking + My reservations pages | Wire all M1 pages; workload retro |
 | W7 | Business logic | EC2 + CloudFront first deploy (ADR-002) | Retire flow; audit log endpoint + page | **Reassignment engine v1** + tests | My incidents, incident details, admin incident queue |
 | W8 | Business logic | `deploy.yml`, `S3StorageService` | Tests; help Calin with substitute queries | Reassignment log endpoint + notifications; overdue/no-show jobs; concurrency test | Reassignment log view; UI polish |
-| W9 | **M2 feature complete** `v0.2.0` | SES, secrets, **admin reservations desk page**; SQS only if ahead | Polish + docs | Full incident → reassignment flow local + AWS | Integration of all screens; prod build |
-| W10 | **Feature freeze**: tests & bugs only; everyone: tests for PIT survivors in their module | Alarms, budget, load + security smoke tests | Coverage >= 70% | Integration tests; test plan | Manual E2E checklist, UI polish |
-| W11 | Docs & demo | Deployment + component diagrams, security/AWS chapters, runbook | Final class/ER/state diagrams, module docs | State/sequence diagrams, Strategy doc, **test report** | User manual, Observer doc, demo script, 2 rehearsals, **break-it drill** (`docs/testing/defense-playbook.md` §6) |
-| W12 | Buffer + defense `v1.0.0` | Keep AWS up for demo, then tear down | Q&A prep | Q&A prep | Q&A prep |
+| W9 | **M2 feature complete** `v0.2.0` (target Sun 6 Dec; code on `main`, AWS rehearsal & tag pending) | SES, secrets, **admin reservations desk page**; SQS stretch (kept off: `app.messaging.sqs.enabled=false`) | Polish + docs | Full incident → reassignment flow local + AWS | Integration of all screens; prod build |
+| W10 | **Feature freeze & teacher demo (Mon 7 Dec)**: tests & bugs only; PIT survivors *(freeze upcoming; 70% JaCoCo gate, PIT rounds, Vitest & AWS ops checks landed ahead of freeze)* | Alarms, budget, load + security smoke tests | Coverage >= 70% | Integration tests; test plan | Manual E2E checklist, UI polish |
+| W11 | **Docs & demo (upcoming, by Fri 11 Dec)**: post-freeze doc/diagram refresh, user manual, 2nd rehearsal, video backup, break-it drill | Deployment + component diagrams, security/AWS chapters, runbook | Final class/ER/state diagrams, module docs | State/sequence diagrams, Strategy doc, **test report** | User manual, Observer doc, demo script, 2 rehearsals, **break-it drill** (`docs/testing/defense-playbook.md` §6) |
+| W12 | Buffer + defense `v1.0.0` *(upcoming)* | Keep AWS up for demo, then tear down | Q&A prep | Q&A prep | Q&A prep |
 
 **M1:** locally, a student registers, logs in, browses, books (conflicts rejected), sees "my reservations"; an admin adds assets; CI green; Swagger complete. **M2:** everything works locally and on AWS, including incident with photo -> automatic reassignment -> notification. **After feature freeze: no new features.**
 
@@ -317,34 +320,46 @@ freeze() { git grep -ohE 'CREATE TABLE (users|categories|lab_rooms|assets|reserv
 **Agreed cross-module contracts** (may be extended; never break existing signatures without telling consumers):
 ```java
 // user.api (Matei)
-interface UserApi { UserSummary getById(Long id); boolean exists(Long id); Optional<Role> findActiveRole(Long id); }  // findActiveRole: empty if deleted or disabled
+interface UserApi {
+  UserSummary getById(Long id);
+  boolean exists(Long id);
+  Optional<Role> findActiveRole(Long id);                                  // fresh scalar read; empty if deleted or disabled
+  Optional<Role> findActiveRoleForTokenVersion(Long id, int tokenVersion); // also empty if token predates a password change (SecurityConfig)
+  boolean wantsEmailNotifications(Long id);                                // false if opted out or deleted (SesNotificationService)
+}
 record UserSummary(Long id, String email, String fullName, Role role) {}
+record UserDisabledEvent(Long userId, Long adminId) {}                     // published on disable; AFTER_COMMIT (not @Async) listeners cancel bookings / close SSE
+
 // common.security (Stefania): a bean that reads the JWT of the current request. Inject it; mock it in service unit tests
-@Component class CurrentUser { Long id(); boolean isAdmin(); }   // id() = "sub" claim, isAdmin() = has ROLE_ADMIN
+@Component class CurrentUser { Long id(); boolean isAdmin(); }             // id() = "sub" claim, isAdmin() = has ROLE_ADMIN
 // common.time (Calin): one Clock bean, zone Europe/Bucharest
 @Bean Clock clock();
 // common.paging (Liviu)
 record PageResponse<T>(List<T> content, int page, int size, long totalElements, int totalPages) {}
-// common.error (Liviu)
-NotFoundException, ConflictException, BusinessRuleException(code, msg), ForbiddenException, InvalidStateTransitionException
+// common.error (Liviu): all extend AppException (InvalidParameterException extends BadRequestException)
+BadRequestException(code, msg), InvalidParameterException(msg), UnauthorizedException(msg | code, msg),
+ForbiddenException(msg | code, msg), NotFoundException(msg | code, msg), ConflictException(msg | code, msg),
+BusinessRuleException(msg | code, msg), InvalidStateTransitionException(msg | code, msg), PayloadTooLargeException(code, msg)
 
 // catalog.api (Liviu)
 interface CatalogApi {
-  AssetSummary getAsset(Long assetId);                                   // throws NotFoundException
-  boolean isBookable(Long assetId);                                      // status == AVAILABLE
+  AssetSummary getAsset(Long assetId);                                     // throws NotFoundException
+  Map<Long, AssetSummary> findAssetsByIds(Collection<Long> assetIds);      // batch lookup; missing IDs omitted
+  boolean isBookable(Long assetId);                                        // status == AVAILABLE
   List<AssetSummary> findAvailableByModel(String model, Long excludeAssetId);
   List<AssetSummary> findAvailableByCategory(Long categoryId, Long excludeAssetId);
-  void markUnderMaintenance(Long assetId);                               // idempotent
-  void markAvailable(Long assetId);                                      // idempotent
+  void markUnderMaintenance(Long assetId);                                 // idempotent
+  void markAvailable(Long assetId);                                        // idempotent
   void lockForBooking(Long assetId);    // pessimistic row lock, call inside the caller's @Transactional
 }
 record AssetSummary(Long id, String name, String model, Long categoryId, Long labRoomId, AssetStatus status) {}
+record AssetRetiredEvent(Long assetId, LocalDateTime retiredAt, Long actorId) {} // AFTER_COMMIT -> reassignment engine
 
 // reservation.api (Calin)
 interface ReservationApi {
   List<ReservationSummary> findUpcomingActiveByAsset(Long assetId, LocalDateTime from);
   boolean isAssetFree(Long assetId, LocalDateTime start, LocalDateTime end, Long ignoreReservationId);
-  Optional<Long> moveToAsset(Long reservationId, Long expectedSourceAssetId, Long newAssetId, String reason);  // re-checks conflict + lock; returns locked owner userId, or empty if no longer CONFIRMED or no longer on expectedSourceAssetId (null = no check) (#327, #333, #362)
+  Optional<Long> moveToAsset(Long reservationId, Long expectedSourceAssetId, Long newAssetId, String reason);  // re-checks conflict + lock; throws SubstituteNoLongerFreeException on conflict; returns locked owner userId, or empty if no longer CONFIRMED or no longer on expectedSourceAssetId (null = no check) (#327, #333, #362)
   Optional<Long> forceCancel(Long reservationId, Long expectedSourceAssetId, String reason);                   // idempotent; same source check; returns locked owner userId, or empty if no longer CONFIRMED (#327, #333, #362)
   Optional<ReservationSummary> findCurrentCheckout(Long assetId);
   Optional<ReservationSummary> findById(Long reservationId);  // for Stefania's #409 return feedback
@@ -358,9 +373,17 @@ record ReservationSummary(Long id, Long userId, Long assetId, LocalDateTime star
 record AssetDamagedEvent(Long incidentId, Long assetId, Long reportedById, Instant occurredAt) {}
 
 // storage, notification, common.audit (Liviu: interfaces + dev versions; Matei: S3/SES)
-interface StorageService { String store(InputStream in, long size, String contentType, String ext); Resource load(String key); void delete(String key); }
+interface StorageService {
+  String store(InputStream in, long size, String contentType, String ext);
+  Resource load(String key);
+  void delete(String key);
+  static String contentTypeForKey(String key);                             // resolves image/jpeg|png|webp from key or throws NotFoundException
+}
 interface NotificationService { void notifyUser(Long userId, String subject, String body); }
-interface AuditService { void record(Long actorId, String action, String entityType, Long entityId, String details); }
+interface AuditService {
+  void record(Long actorId, String action, String entityType, Long entityId, String details);
+  PageResponse<AuditLogResponse> search(Long actorId, String action, String entityType, Long entityId, LocalDateTime from, LocalDateTime to, int page, int size, String sort);
+}
 ```
 
 ---
