@@ -56,6 +56,7 @@ Every document has two parts:
 | 34 | [`34-user-admin-swagger-errors-and-coverage.md`](./34-user-admin-swagger-errors-and-coverage.md) | User admin: errors in Swagger and test coverage | #492 (Refs #364, #467) | `@ApiResponses` on the 5 user-admin endpoints; `enabled` search filter tested, package at 100% lines |
 | 35 | [`35-photo-upload-outside-the-transaction.md`](./35-photo-upload-outside-the-transaction.md) | Photo upload outside the database transaction | #493 (Refs #364, #467) | `IncidentPhotoService` (no transaction) → store → short `attachStoredPhoto`; who deletes which file on each failure |
 | 36 | [`36-review-followups-photo-and-user-admin.md`](./36-review-followups-photo-and-user-admin.md) | Review follow-ups: photo upload and user admin | #500 (Refs #364, #467) | rollback cleanup first, transaction-boundary IT, 4 rollback cases, one-rule user-search tests, contract 400s |
+| 37 | [`37-photo-review-nits.md`](./37-photo-review-nits.md) | Photo upload: last review nits | #502 (Refs #467) | exact error per rollback case, unknown case name fails, Javadoc links, boundary IT expects 200 |
 
 ---
 

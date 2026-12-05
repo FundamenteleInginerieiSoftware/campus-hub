@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.campus.common.security.CurrentUser;
 import com.campus.incident.service.IncidentService;
@@ -64,8 +65,10 @@ class IncidentPhotoTransactionBoundaryIT {
                     return "22222222-2222-2222-2222-222222222222.png";
                 });
 
+        // 200 first (#500 review): a 401/403 then shows as a status error, not as "store was not called".
         mockMvc.perform(multipart("/api/v1/incidents/100/photo")
-                .file(new MockMultipartFile("file", "crack.png", "image/png", new byte[] {1, 2, 3})));
+                        .file(new MockMultipartFile("file", "crack.png", "image/png", new byte[] {1, 2, 3})))
+                .andExpect(status().isOk());
 
         assertThat(transactionDuringStore.get())
                 .as("StorageService.store must have been called by the upload; see IncidentPhotoService.attachPhoto")

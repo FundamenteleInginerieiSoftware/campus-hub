@@ -2,6 +2,7 @@ package com.campus.incident.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -1154,24 +1155,46 @@ class IncidentServiceTest {
         @CsvSource({"CLOSED", "OTHER_STUDENT", "MISSING", "QUERY_FAILS"})
         void anyFailureInsideTheTransaction_deletesTheNewFileAfterTheRollback(String failure) {
             long requester = reporterId;
+            // The exact error per case (#500 review): a 403 instead of the 404 for someone else's incident would
+            // reveal which ids exist, and "any RuntimeException" would not notice.
+            Class<? extends RuntimeException> expected;
             switch (failure) {
-                case "CLOSED" -> givenIncident(incident(1L, IncidentStatus.RESOLVED));
+                case "CLOSED" -> {
+                    givenIncident(incident(1L, IncidentStatus.RESOLVED));
+                    expected = InvalidStateTransitionException.class;
+                }
                 case "OTHER_STUDENT" -> {
                     givenIncident(incident(1L, IncidentStatus.OPEN));
                     requester = 7L;
+                    expected = NotFoundException.class;
                 }
-                case "MISSING" -> when(incidentReportRepository.findById(1L)).thenReturn(Optional.empty());
-                default ->
+                case "MISSING" -> {
+                    when(incidentReportRepository.findById(1L)).thenReturn(Optional.empty());
+                    expected = NotFoundException.class;
+                }
+                case "QUERY_FAILS" -> {
                     when(incidentReportRepository.findById(1L))
                             .thenThrow(new DataAccessResourceFailureException("connection reset"));
+                    expected = DataAccessResourceFailureException.class;
+                }
+                // A typo in @CsvSource must fail, not silently run another case (#500 review).
+                default -> throw new IllegalArgumentException("Unknown failure case: " + failure);
             }
             long who = requester;
 
             TransactionSynchronizationManager.initSynchronization();
             try {
-                assertThatThrownBy(() -> incidentService.attachStoredPhoto(1L, NEW_KEY, who, false))
-                        .as(failure + " must fail inside the transaction; see IncidentService.attachStoredPhoto")
-                        .isInstanceOf(RuntimeException.class);
+                Throwable thrown = catchThrowable(() -> incidentService.attachStoredPhoto(1L, NEW_KEY, who, false));
+                assertThat(thrown)
+                        .as(failure + " must fail inside the transaction with " + expected.getSimpleName()
+                                + "; see IncidentService.attachStoredPhoto")
+                        .isInstanceOf(expected);
+                if (expected == NotFoundException.class) {
+                    assertThat(thrown)
+                            .as(failure + ": someone else's or a missing incident is the same 404, so ids stay hidden")
+                            .extracting("code")
+                            .isEqualTo("INCIDENT_NOT_FOUND");
+                }
                 verify(storageService, never().description("nothing is deleted before the transaction ends"))
                         .delete(any());
                 endTransaction(TransactionSynchronization.STATUS_ROLLED_BACK);
