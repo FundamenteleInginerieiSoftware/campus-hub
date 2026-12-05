@@ -84,13 +84,13 @@ We employ a 5-tier testing hierarchy that balances execution speed, isolation, m
 ### Tier 4: Architectural Tests (ArchUnit)
 - **Framework:** ArchUnit 1.5.1 (`com.campus.architecture.ModuleBoundaryArchitectureTest` and `CodingConventionsArchitectureTest`).
 - **Enforced Constraints:**
-- **Modular Monolith Encapsulation:** Non-`api` packages (`domain`, `repository`, `service`, `web`, `admin`) cannot be accessed from outside their owning module (`ModuleBoundaryArchitectureTest`).
-  - **Dependency Hierarchy:** `catalog` and `reservation` must never depend on `incident` or `reassignment`; `project` is a leaf module that no module (including `config` and `messaging`) may depend on.
-  - **Entity Exposure Guard:** `@RestController` public and `@*Mapping` handler methods must not return or accept JPA `@Entity` types (`controllers_must_not_expose_entities`) or `Page<T>`; public API facade methods must not expose JPA `@Entity` classes (`api_packages_must_not_expose_entities`). Persisted enum fields on `@Entity` classes must explicitly declare `@Enumerated(EnumType.STRING)` (`entities_must_not_use_ordinal_enum_mapping`).
+  - **Modular Monolith Encapsulation:** Non-`api` packages (`domain`, `repository`, `service`, `web`, and `admin` from `#515`) cannot be accessed from outside their owning module (`ModuleBoundaryArchitectureTest`).
+  - **Dependency Hierarchy:** `catalog` and `reservation` must never depend on `incident` or `reassignment`; `project` is a leaf module that no module (including `config` and `messaging` from `#515`) may depend on.
+  - **Entity Exposure Guard:** `@RestController` public (and `#515` `@*Mapping` package-private) handler methods must not return or accept JPA `@Entity` types (`controllers_must_not_expose_entities`) or `Page<T>`; public API facade methods must not expose JPA `@Entity` classes (`api_packages_must_not_expose_entities`). Persisted enum fields on `@Entity` classes must declare `@Enumerated(EnumType.STRING)` (including unannotated enum fields checked in `#515`, `entities_must_not_use_ordinal_enum_mapping`).
   - **Coding Conventions:** Entities must not define `equals`, `hashCode`, or `toString` (forbidden hand-written or via Lombok `@Data`, `@EqualsAndHashCode`, `@ToString`); `@CrossOrigin` is **forbidden** on controller classes and methods (dev proxy and CloudFront handle origin); `@Transactional` is **forbidden** on controller classes/methods and repository interfaces/methods (permitted on service methods only); constructor injection is enforced (no `@Autowired` on fields); Spring Boot 4 / Jakarta imports enforced (no `javax.*` or legacy Boot 2/3 annotations).
 
 ### Tier 5: Frontend Quality, Unit Tests & Manual E2E Verification
-- **Automated Frontend Verification:** `npm test` (Vitest unit tests for pure helpers across reservation, incident, error mapping, and desk workflows — `52` tests on `main` across 6 files prior to `#506`, `66` tests across 9 files with `#506`), `npm run lint`, and `npm run build` executed in CI to verify TypeScript types, React component signatures, and CSS styling.
+- **Automated Frontend Verification:** `npm test` (**69** Vitest unit tests across **10** `*.test.ts` files on `main` covering pure helpers across reservation, incident, error mapping, navigation, and desk workflows), `npm run lint`, and `npm run build` executed in CI to verify TypeScript types, React component signatures, and CSS styling.
 - **Manual Verification Script:** 10-step end-to-end user journey across student registration, equipment browsing, time slot booking, incident reporting with photo upload, automated substitute reassignment, and admin desk equipment checkout.
 
 ---
@@ -156,23 +156,23 @@ Every Pull Request must satisfy the following automated gates before merge:
    ```bash
    ./gradlew test
    ```
-   All unit, slice, architectural, and integration tests must pass (**1,791 executed JUnit test cases** across **166 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `#515`, 6 Dec 2026; plus **52 Vitest unit tests** on `main` / **66 Vitest tests** on `#506` via `npm test`).
+   All unit, slice, architectural, and integration tests must pass (**1,793 executed JUnit test cases** across **167 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `#515` rebased onto `main`, 6 Dec 2026; plus **69 Vitest unit tests** across **10** files on `main` via `npm test`).
 
-3. **Code Coverage (JaCoCo — Measured on `#515`, 6 Dec 2026):**
+3. **Code Coverage (JaCoCo — Measured on `#515` rebased onto `main`, 6 Dec 2026):**
    ```bash
    ./gradlew test jacocoTestReport
    ```
    - **Line Coverage Target:** ≥ 70% on `*.service.*` packages (formal W10 gate). Every service package already exceeds 88%:
-     - **Global backend:** **98.3% line** (`4,515 / 4,592`), **93.4% branch** (`1,665 / 1,782`).
+     - **Global backend:** **98.3% line** (`4,521 / 4,597`), **93.4% branch** (`1,668 / 1,786`).
 
    | Package | Line Coverage | Branch Coverage |
    |---|---|---|
    | `com.campus.project.service` | **99.2%** (`242 / 244`) | **100.0%** (`132 / 132`) |
+   | `com.campus.reassignment.service` | **99.2%** (`254 / 256`) | **94.8%** (`91 / 96`) |
    | `com.campus.catalog.service` | **99.0%** (`293 / 296`) | **94.8%** (`91 / 96`) |
-   | `com.campus.reassignment.service` | **98.8%** (`249 / 252`) | **95.7%** (`90 / 94`) |
    | `com.campus.incident.service` | **98.8%** (`337 / 341`) | **98.6%** (`136 / 138`) |
    | `com.campus.user.service` | **98.3%** (`238 / 242`) | **100.0%** (`64 / 64`) |
-   | `com.campus.reservation.service` | **98.2%** (`1,556 / 1,584`) | **94.3%** (`682 / 723`) |
+   | `com.campus.reservation.service` | **98.2%** (`1,557 / 1,585`) | **94.3%** (`684 / 725`) |
    | `com.campus.notification.service` | **98.1%** (`156 / 159`) | **90.6%** (`29 / 32`) |
    | `com.campus.storage.service` | **88.7%** (`102 / 115`) | **70.0%** (`63 / 90`) |
 

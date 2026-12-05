@@ -46,14 +46,14 @@ sequenceDiagram
     Cat-->>Res: void
     deactivate Cat
 
-    Note over Res: 3. Operational Status & Anti-Probing Check
+    Note over Res: 3. Operational Status & Anti-Probing Check (after #515; REST path uses hideRetired=true, bookBundle facade uses hideRetired=false -> 409)
     Res->>Cat: getAsset(assetId)
     activate Cat
     Cat-->>Res: AssetSummary
     deactivate Cat
-    alt RETIRED and student caller
+    alt RETIRED and student on REST endpoint (#515)
         Res-->>Ctrl: 404 Not Found (ASSET_NOT_FOUND)
-    else UNDER_MAINTENANCE (or RETIRED for admin)
+    else UNDER_MAINTENANCE (or RETIRED for admin / bookBundle facade)
         Res-->>Ctrl: 409 Conflict (ASSET_NOT_BOOKABLE)
     end
 
