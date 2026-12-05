@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -41,6 +42,9 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 // Mockito test without Spring: only the repository is mocked. The password encoder and the JWT
 // encoder are the real ones, so the test proves a real hash is stored and a real token comes out.
@@ -64,7 +68,18 @@ class AuthServiceTest {
         NimbusJwtEncoder jwtEncoder = NimbusJwtEncoder.withSecretKey(KEY)
                 .algorithm(MacAlgorithm.HS256)
                 .build();
-        authService = new AuthService(userRepository, passwordEncoder, jwtEncoder, clock, Duration.ofHours(8));
+        TransactionTemplate transaction = new TransactionTemplate(mock(PlatformTransactionManager.class));
+        authService =
+                new AuthService(userRepository, passwordEncoder, jwtEncoder, transaction, clock, Duration.ofHours(8));
+    }
+
+    @Test
+    void registerHasNoOuterTransactionSoBcryptDoesNotHoldDbConnection() throws Exception {
+        assertThat(AuthService.class
+                        .getMethod("register", RegisterRequest.class)
+                        .getAnnotation(Transactional.class))
+                .as("register must run BCrypt outside any DB transaction; see AuthService.register")
+                .isNull();
     }
 
     @Test
