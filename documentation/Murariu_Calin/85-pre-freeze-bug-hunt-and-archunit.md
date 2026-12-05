@@ -3,7 +3,7 @@
 **Role:** Member 3 (Reservations, Auto-Reassignment Engine & SQA Test Lead)  
 **Date:** 2026-12-06  
 **Files:** `backend/src/main/java/com/campus/reservation/service/ReservationLifecycleTransitionService.java`, `ReservationDeskService.java`, `TransferService.java`, `ReservationSlotValidator.java`, `ReservationService.java`, `HoldService.java`, `CalendarFeedService.java`, `backend/src/main/java/com/campus/reservation/repository/ReservationHoldRepository.java`, `backend/src/main/java/com/campus/reservation/web/CreateReservationRequest.java`, `ReservationHoldResponse.java`, `ReservationController.java`, `AdminReservationController.java`, `WaitlistController.java`, `ReservationHoldController.java`, `backend/src/main/java/com/campus/reassignment/service/SubstituteStrategy.java`, `SameModelStrategy.java`, `SameCategoryStrategy.java`, `MaintenanceImpactSimulator.java`, `ReassignmentBookingProcessor.java`, `backend/src/main/resources/db/migration/V2026_12_06_0010__reassignment_add_incident_fk.sql`, `docs/api-contract.md`, and regression/ArchUnit tests  
-**PR:** PENDING (`Refs #469`; bug-hunt items 1–5, 7, 9, 12–14)
+**PR:** #515 (`Refs #469`; bug-hunt items 1–5, 7, 9, 12–14)
 
 ---
 
