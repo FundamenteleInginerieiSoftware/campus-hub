@@ -4,7 +4,15 @@ import type { ReservationSummary } from '../../api/reservations.ts'
 import { MAX_ACTIVE_RESERVATIONS } from './bookingRules.ts'
 import MyUsageCard from './MyUsageCard.tsx'
 
-export default function ReservationSummaryCards({ summary }: { summary: ReservationSummary }) {
+export default function ReservationSummaryCards({
+  summary,
+  showUsageCard = true,
+  compactUsage = false,
+}: {
+  summary: ReservationSummary
+  showUsageCard?: boolean
+  compactUsage?: boolean
+}) {
   return (
     <>
       <SimpleGrid cols={{ base: 1, sm: 3 }} mb="lg">
@@ -66,7 +74,7 @@ export default function ReservationSummaryCards({ summary }: { summary: Reservat
                   {summary.reassignedCount}
                 </Text>
                 <Text size="xs" c="dimmed">
-                  moved by engine
+                  moved to a working unit
                 </Text>
               </Group>
             </div>
@@ -77,7 +85,7 @@ export default function ReservationSummaryCards({ summary }: { summary: Reservat
         </Card>
       </SimpleGrid>
 
-      <MyUsageCard summary={summary} />
+      {showUsageCard && <MyUsageCard summary={summary} compact={compactUsage} />}
     </>
   )
 }

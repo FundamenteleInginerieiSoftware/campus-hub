@@ -10,11 +10,10 @@ import {
   Stack,
   Table,
   Text,
-  TextInput,
   ThemeIcon,
 } from '@mantine/core'
 import { IconAlertTriangle, IconArrowsExchange, IconCalendarTime, IconCheck, IconTool } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { searchAssets, type Asset } from '../api/catalog.ts'
 import { formatCampusDateTime, takesOutOfUseAtOnce, type Incident } from '../api/incidents.ts'
@@ -23,46 +22,16 @@ import { nowInBucharest } from '../api/reservations.ts'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import ReportIncidentModal from '../components/ReportIncidentModal.tsx'
-
-const MAX_WINDOW_DAYS = 90
-const MAX_WINDOW_MS = MAX_WINDOW_DAYS * 24 * 60 * 60 * 1000
+import {
+  SIMULATOR_TIME_STEPS,
+  buildSimulatorDateOptions,
+  defaultSimulatorWindow,
+  validateMaintenanceWindow,
+} from './maintenanceSimulatorHelpers.ts'
 
 const STRATEGY_LABELS: Record<string, string> = {
   SameModelStrategy: 'Same model',
   SameCategoryStrategy: 'Same category',
-}
-
-function defaultWindowInputs(): { start: string; end: string } {
-  const d = nowInBucharest()
-  const day = d.getDay()
-  // Skip weekend days: Friday (+3) and Saturday (+2) default to Monday; Sunday (+1) -> Monday.
-  const offset = day === 5 ? 3 : day === 6 ? 2 : 1
-  d.setDate(d.getDate() + offset)
-  const yyyy = d.getFullYear()
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return {
-    start: `${yyyy}-${mm}-${dd}T08:00`,
-    end: `${yyyy}-${mm}-${dd}T20:00`,
-  }
-}
-
-function normalizeDateTimeLocal(value: string): string {
-  return value.length === 16 ? `${value}:00` : value
-}
-
-// Parse local datetime string into DST-free UTC milliseconds to match Java Duration.between(LocalDateTime).
-function parseLocalDateTimeUtcMs(value: string): number {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value)
-  if (!match) return Number.NaN
-  return Date.UTC(
-    Number(match[1]),
-    Number(match[2]) - 1,
-    Number(match[3]),
-    Number(match[4]),
-    Number(match[5]),
-    Number(match[6] ?? '0'),
-  )
 }
 
 /**
@@ -70,11 +39,16 @@ function parseLocalDateTimeUtcMs(value: string): number {
  */
 export default function MaintenanceSimulatorPage() {
   // Lazy-initialize once on mount so nowInBucharest() / Intl.DateTimeFormat isn't recreated every render (#352 nit).
-  const [initialDefaults] = useState(defaultWindowInputs)
+  const [today] = useState(() => nowInBucharest())
+  const [initialDefaults] = useState(() => defaultSimulatorWindow(today))
+  const dateOptions = useMemo(() => buildSimulatorDateOptions(today), [today])
+
   const [assets, setAssets] = useState<Asset[]>([])
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null)
-  const [windowStart, setWindowStart] = useState(initialDefaults.start)
-  const [windowEnd, setWindowEnd] = useState(initialDefaults.end)
+  const [startDate, setStartDate] = useState<string | null>(initialDefaults.startDate)
+  const [startTime, setStartTime] = useState<string | null>(initialDefaults.startTime)
+  const [endDate, setEndDate] = useState<string | null>(initialDefaults.endDate)
+  const [endTime, setEndTime] = useState<string | null>(initialDefaults.endTime)
   const [loadingAssets, setLoadingAssets] = useState(true)
   const [simulating, setSimulating] = useState(false)
   const [validationError, setValidationError] = useState<string | null>(null)
@@ -107,25 +81,20 @@ export default function MaintenanceSimulatorPage() {
     }
   }, [])
 
-  async function handleSimulate() {
-    if (!selectedAssetId) return
+  function resetSimulationState() {
     setResult(null)
     setError(null)
     setValidationError(null)
     setReportedNotice(null)
+  }
 
-    const startMs = parseLocalDateTimeUtcMs(windowStart)
-    const endMs = parseLocalDateTimeUtcMs(windowEnd)
-    if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
-      setValidationError('Enter valid maintenance window start and end times.')
-      return
-    }
-    if (endMs <= startMs) {
-      setValidationError('Maintenance window end must be after start.')
-      return
-    }
-    if (endMs - startMs > MAX_WINDOW_MS) {
-      setValidationError(`Maintenance window cannot exceed ${MAX_WINDOW_DAYS} days.`)
+  async function handleSimulate() {
+    if (!selectedAssetId) return
+    resetSimulationState()
+
+    const checked = validateMaintenanceWindow(startDate, startTime, endDate, endTime)
+    if (checked.error) {
+      setValidationError(checked.error)
       return
     }
 
@@ -133,8 +102,8 @@ export default function MaintenanceSimulatorPage() {
     try {
       const response = await simulateMaintenanceImpact({
         assetId: Number(selectedAssetId),
-        windowStart: normalizeDateTimeLocal(windowStart),
-        windowEnd: normalizeDateTimeLocal(windowEnd),
+        windowStart: checked.startIso,
+        windowEnd: checked.endIso,
       })
       setResult(response)
     } catch (err) {
@@ -171,7 +140,7 @@ export default function MaintenanceSimulatorPage() {
     <>
       <PageHeader
         title="Maintenance simulator"
-        description="Dry-run what happens to upcoming bookings if an available equipment unit (up to 100 listed) is taken offline during a planned maintenance window. No reservations are modified."
+        description="See which bookings would move if this unit is taken out for maintenance. Nothing is changed."
       />
 
       {validationError && (
@@ -186,8 +155,8 @@ export default function MaintenanceSimulatorPage() {
           <SimpleGrid cols={{ base: 1, md: 3 }}>
             <Select
               label="Equipment unit"
-              description="Available units (max 100)"
-              placeholder={loadingAssets ? 'Loading equipment...' : 'Select asset'}
+              description="Available equipment units"
+              placeholder={loadingAssets ? 'Loading equipment...' : 'Select unit'}
               searchable
               data={assets.map((a) => ({
                 value: String(a.id),
@@ -196,39 +165,61 @@ export default function MaintenanceSimulatorPage() {
               value={selectedAssetId}
               onChange={(val) => {
                 setSelectedAssetId(val)
-                setResult(null)
-                setError(null)
-                setValidationError(null)
-                setReportedNotice(null)
+                resetSimulationState()
               }}
               disabled={loadingAssets || simulating}
             />
-            <TextInput
-              label="Maintenance window start"
-              type="datetime-local"
-              value={windowStart}
-              onChange={(e) => {
-                setWindowStart(e.currentTarget.value)
-                setResult(null)
-                setError(null)
-                setValidationError(null)
-                setReportedNotice(null)
-              }}
-              disabled={simulating}
-            />
-            <TextInput
-              label="Maintenance window end"
-              type="datetime-local"
-              value={windowEnd}
-              onChange={(e) => {
-                setWindowEnd(e.currentTarget.value)
-                setResult(null)
-                setError(null)
-                setValidationError(null)
-                setReportedNotice(null)
-              }}
-              disabled={simulating}
-            />
+
+            {/* F24: Mantine 24-hour date + time selects replace native datetime-local (which shows AM/PM in some browsers). */}
+            <Group grow gap="xs" align="flex-end">
+              <Select
+                label="Start date"
+                searchable
+                data={dateOptions}
+                value={startDate}
+                onChange={(val) => {
+                  setStartDate(val)
+                  resetSimulationState()
+                }}
+                disabled={simulating}
+              />
+              <Select
+                label="Start time (24 h)"
+                searchable
+                data={SIMULATOR_TIME_STEPS}
+                value={startTime}
+                onChange={(val) => {
+                  setStartTime(val)
+                  resetSimulationState()
+                }}
+                disabled={simulating}
+              />
+            </Group>
+
+            <Group grow gap="xs" align="flex-end">
+              <Select
+                label="End date"
+                searchable
+                data={dateOptions}
+                value={endDate}
+                onChange={(val) => {
+                  setEndDate(val)
+                  resetSimulationState()
+                }}
+                disabled={simulating}
+              />
+              <Select
+                label="End time (24 h)"
+                searchable
+                data={SIMULATOR_TIME_STEPS}
+                value={endTime}
+                onChange={(val) => {
+                  setEndTime(val)
+                  resetSimulationState()
+                }}
+                disabled={simulating}
+              />
+            </Group>
           </SimpleGrid>
 
           <Group justify="flex-end">
@@ -236,13 +227,22 @@ export default function MaintenanceSimulatorPage() {
               leftSection={<IconTool size={16} />}
               onClick={() => void handleSimulate()}
               loading={simulating}
-              disabled={!selectedAssetId || !windowStart || !windowEnd}
+              disabled={!selectedAssetId || !startDate || !startTime || !endDate || !endTime}
             >
               Simulate maintenance impact
             </Button>
           </Group>
         </Stack>
       </Card>
+
+      {!result && !simulating && !error && !validationError && (
+        <Card withBorder radius="md" p="md" bg="var(--app-surface)">
+          <Text size="sm" c="dimmed">
+            Select an equipment unit and maintenance window above to preview which upcoming bookings would move to a
+            free substitute and which would be cancelled.
+          </Text>
+        </Card>
+      )}
 
       {result && (
         <Stack gap="md">
