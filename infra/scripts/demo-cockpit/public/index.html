@@ -44,8 +44,8 @@
         </div>
       </header>
 
-      <section class="banners" aria-live="polite">
-        <div class="banner banner-watch" id="banner-autocheckout" hidden>
+      <section class="banners">
+        <div class="banner banner-watch" id="banner-autocheckout" aria-live="off" hidden>
           <div class="banner-body">
             <strong class="banner-title">Auto-checkout armed</strong>
             <span id="autocheckout-detail"></span>
@@ -57,7 +57,7 @@
           </div>
         </div>
 
-        <div class="banner banner-feedback" id="banner-feedback" data-tone="info" hidden>
+        <div class="banner banner-feedback" id="banner-feedback" data-tone="info" aria-live="polite" hidden>
           <div class="banner-body">
             <span id="feedback-message"></span>
           </div>
@@ -68,7 +68,7 @@
           </div>
         </div>
 
-        <div class="banner banner-danger" id="banner-not-ready" hidden>
+        <div class="banner banner-danger" id="banner-not-ready" aria-live="polite" hidden>
           <div class="banner-body banner-body-stack">
             <strong class="banner-title">Not ready for demo</strong>
             <ul class="reasons-list" id="not-ready-reasons"></ul>
@@ -137,9 +137,9 @@
           <section class="panel" aria-label="12-step cue rail">
             <div class="panel-head">
               <h3 class="panel-title">12-step demo sequence</h3>
-              <span class="panel-note" id="rail-progress-summary">0 / 6 milestones verified</span>
+              <span class="panel-note" id="rail-progress-summary">0 / 8 milestones verified</span>
             </div>
-            <div class="cue-rail" id="cue-rail" role="list"></div>
+            <div class="cue-rail" id="cue-rail" role="group" aria-label="Demo steps"></div>
           </section>
 
           <section class="panel" aria-label="Live activity log">

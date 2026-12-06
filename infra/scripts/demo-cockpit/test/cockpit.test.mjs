@@ -3369,6 +3369,9 @@ describe('demo-cockpit public UI (DOM safety, CSP & Lab Cue Desk assets)', () =>
     assert.match(js, /protocol\s*!==\s*'http:'|protocol\s*===\s*'http:'/);
     assert.match(js, /document\.hidden/);
     assert.match(js, /visibilitychange/);
+    assert.match(js, /closest\(['"]button,\s*a\[href\],\s*summary,\s*\[role="button"\],\s*\[role="tab"\]['"]\)/);
+    assert.match(js, /pointerdown/);
+    assert.match(js, /verifiableCount\s*\|\|\s*8/);
 
     // Verify ES module syntax parses cleanly in Node 24
     await execFileAsync(process.execPath, ['--check', appJsPath]);
@@ -3397,6 +3400,12 @@ describe('demo-cockpit public UI (DOM safety, CSP & Lab Cue Desk assets)', () =>
     assert.match(html, /<link\s+rel="stylesheet"\s+href="\/styles\.css">/);
     assert.match(html, /<script\s+type="module"\s+src="\/app\.js"><\/script>/);
     assert.match(html, /<dialog\b/);
+    assert.equal(html.includes('id="cue-rail" role="list"'), false, '#cue-rail must not use role="list" for button children');
+    assert.match(html, /id="cue-rail"[^>]*role="group"/);
+    assert.match(html, /id="banner-autocheckout"[^>]*aria-live="off"/);
+    assert.match(html, /id="banner-feedback"[^>]*aria-live="polite"/);
+    assert.match(html, /id="banner-not-ready"[^>]*aria-live="polite"/);
+    assert.equal(html.includes('0 / 8 milestones verified'), true);
 
     // Every getElementById() in app.js must match a declared id in index.html
     const js = await fs.readFile(path.join(publicDir, 'app.js'), 'utf8');

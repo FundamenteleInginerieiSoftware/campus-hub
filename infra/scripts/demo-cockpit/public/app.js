@@ -707,7 +707,7 @@ function renderCueRail() {
 
   el.cueRail.replaceChildren(...buttons);
   const verifiableCount = appState.steps.filter((s) => Boolean(s.verifyKey)).length;
-  el.railProgressSummary.textContent = `${verifiedCount} / ${verifiableCount || 7} live milestones verified`;
+  el.railProgressSummary.textContent = `${verifiedCount} / ${verifiableCount || 8} live milestones verified`;
 }
 
 function renderLogs() {
@@ -1467,21 +1467,38 @@ function wireEvents() {
     clearSettingsPasswords();
     el.settingsDialog.close();
   });
-  el.settingsDialog.addEventListener('close', clearSettingsPasswords);
+  let dialogPointerDownOnBackdrop = false;
+  el.settingsDialog.addEventListener('close', () => {
+    dialogPointerDownOnBackdrop = false;
+    clearSettingsPasswords();
+  });
+  el.settingsDialog.addEventListener('pointerdown', (event) => {
+    dialogPointerDownOnBackdrop = event.target === el.settingsDialog;
+  });
   el.settingsDialog.addEventListener('click', (event) => {
-    if (event.target === el.settingsDialog) {
+    if (event.target === el.settingsDialog && dialogPointerDownOnBackdrop) {
       el.settingsDialog.close();
     }
+    dialogPointerDownOnBackdrop = false;
   });
 
   document.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (shouldIgnoreShortcut(event.target)) return;
 
-    if (event.key === 'ArrowRight' || event.code === 'Space') {
-      if (event.code === 'Space') {
-        event.preventDefault();
+    if (event.code === 'Space') {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('button, a[href], summary, [role="button"], [role="tab"]')
+      ) {
+        return;
       }
+      event.preventDefault();
+      selectStep(appState.currentStepNum + 1);
+      return;
+    }
+
+    if (event.key === 'ArrowRight') {
       selectStep(appState.currentStepNum + 1);
       return;
     }
@@ -1512,7 +1529,9 @@ function wireEvents() {
       stopCountdownTimer();
     } else if (!appState.unloaded) {
       syncCountdownTimer();
-      refreshState({ quiet: true });
+      if (appState.inFlightPosts === 0) {
+        refreshState({ quiet: true });
+      }
     }
   });
 
