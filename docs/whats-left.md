@@ -93,12 +93,12 @@ As of Sun 6 Dec 2026 (live list: `gh pr list`): **none open**; everything is mer
 **From status notes** (folded weekly; strike a line or move it into the table when it is done):
 
 - ~~demo rehearsal check (#468)~~ (✅ #405 closed) · ~~Impeccable a11y + phone audit part 1 (#468)~~ (✅ #479 and the catalog a11y PR)
-- Open from #468 Part 2: ~~P2-6 @Version on categories/lab rooms, P2-7 remove the Promise.resolve lint workaround~~ (✅ #483) · P2-10 AWS 2-tab SSE check, P2-11 demo-script check, P2-12 close completed issues (#411 still open) · plain red text in `ContactUserModal.tsx:94` (same swap as #497)
+- Open from #468 Part 2: ~~P2-6 @Version on categories/lab rooms, P2-7 remove the Promise.resolve lint workaround~~ (✅ #483) · P2-10 AWS 2-tab SSE check (dropped, Matei, 6 Dec), ~~P2-11 demo-script check~~ (✅ Matei, 6 Dec), ~~P2-12 close completed issues (#411 still open)~~ (✅ #411 closed 6 Dec) · plain red text in `ContactUserModal.tsx:94` (same swap as #497)
 - ~~`parseSseChunk` Vitest tests: Vitest is on `main` since #491, due Fri 11 Dec (#397)~~ (✅ #525)
 - ~~Waits on: Stefania's #478 (PagedTable pagination aria-labels) for 100 Lighthouse on /admin/inventory and /admin/audit-log~~ (✅ #478 merged)
-- #468 P2-10 AWS 2-tab SSE check (dropped, Matei, 6 Dec), P2-11 demo-script check, ~~P2-12 close completed issues~~ (✅ #411 closed 6 Dec)
+- #468 P2-10 AWS 2-tab SSE check (dropped, Matei, 6 Dec), ~~P2-11 demo-script check~~ (✅ done, Matei confirmed 6 Dec), ~~P2-12 close completed issues~~ (✅ #411 closed 6 Dec)
 - ~~#468 5 Dec frontend bug-hunt items (#3-#5, #7-#10, #12), 5 Dec design review P1 items, parseSseChunk Vitest tests~~ (✅ #525) · ~~W11 post-freeze docs refresh~~ (✅ #526)
-- ~~#468 W11 post-freeze docs refresh (diagrams, module docs, api-contract, report)~~ (✅ #526) · P2-10 AWS 2-tab SSE check (dropped, Matei, 6 Dec) · P2-11 demo-script check · ~~P2-12 close completed issues~~ (✅)
+- ~~#468 W11 post-freeze docs refresh (diagrams, module docs, api-contract, report)~~ (✅ #526) · P2-10 AWS 2-tab SSE check (dropped, Matei, 6 Dec) · ~~P2-11 demo-script check~~ (✅ Matei, 6 Dec) · ~~P2-12 close completed issues~~ (✅)
 
 ## 6. Calin Murariu: reservations + reassignment
 
