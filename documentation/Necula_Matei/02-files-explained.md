@@ -671,3 +671,9 @@ Result: `./gradlew build` → BUILD SUCCESSFUL, 32 tests (6 after #13, +2 for us
 | `backend/src/main/java/com/campus/user/api/UserTokensRevokedEvent.java` | Public `user.api` record `(Long userId)` published inside the transaction by `UserService.changePassword` and `PasswordResetService.resetPassword` whenever `tokenVersion` is bumped, so `AFTER_COMMIT` listeners (such as Liviu's `notification/` SSE stream manager) can close open long-lived streams. |
 | `backend/src/main/java/com/campus/user/service/UserDisabledResetTokenListener.java` | Package-private synchronous `@EventListener` on `UserDisabledEvent` that runs inside `AdminUserService.disable`'s transaction (preserving the `users -> password_reset_tokens` lock order) and calls `PasswordResetTokenRepository.markUnusedAsUsed` with the `Clock` truncated to whole seconds, so re-enabling never revives pre-disable reset links. |
 | `backend/src/test/java/com/campus/user/service/UserDisabledResetTokenListenerTest.java` | Plain Mockito unit test verifying `UserDisabledResetTokenListener.onUserDisabled` delegates `event.userId()` and the fixed `Clock` instant truncated to whole seconds to `PasswordResetTokenRepository.markUnusedAsUsed`. |
+
+## Demo prep script (`119-demo-prep-script.md`)
+
+| File | What it does |
+|---|---|
+| `infra/scripts/demo-prep.sh` | Prepares, checks and resets the teacher demo through the public API: `check` (read-only READY / NOT READY), `prep` (books A and B on Unit 1 as the demo student, checks A out when its window is open), `checkout` (desk check-out of A), `reset` (resolves incidents on the 5 demo oscilloscopes, returns and cancels the demo student's bookings on them). Units found by serial number; `--dry-run` sends nothing. Same settings and secret handling as `demo-data.sh`. |
