@@ -16,6 +16,30 @@ export const TAB_STATUS: Record<Tab, ReservationStatus> = {
   overdue: "OVERDUE",
 };
 
+const STATUS_LABELS: Record<ReservationStatus, string> = {
+  CONFIRMED: "To pick up",
+  CHECKED_OUT: "Out",
+  OVERDUE: "Overdue",
+  RETURNED: "Returned",
+  CANCELLED: "Cancelled",
+  FORCE_CANCELLED: "Auto-cancelled",
+  NO_SHOW: "No-show",
+};
+
+// Bug fixed (#471, dates & badges rule 2): StatusBadge printed raw enum names (e.g. "FORCE_CANCELLED")
+// outside the three desk tabs. Fix: map every ReservationStatus to sentence case and humanize any
+// unknown value instead of showing SCREAMING_SNAKE_CASE.
+export function statusLabel(status: ReservationStatus): string {
+  if (Object.hasOwn(STATUS_LABELS, status)) {
+    return STATUS_LABELS[status];
+  }
+  const words =
+    typeof status === "string"
+      ? status.trim().toLowerCase().replace(/_+/g, " ")
+      : "";
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Unknown";
+}
+
 const PAGE_SIZE = 20;
 
 // Today's date as "YYYY-MM-DD" in the lab's time zone, not the browser's ("en-CA" formats as YYYY-MM-DD).
