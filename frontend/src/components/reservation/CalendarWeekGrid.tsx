@@ -239,13 +239,13 @@ export default function CalendarWeekGrid({
                   color={isViewed ? 'campus' : undefined}
                   disabled={d.isHeaderDisabled || busy}
                   aria-pressed={isViewed}
-                  aria-label={`Select ${d.dayLabel}`}
                   onClick={() => setPhoneDayOverride(d.dayKey)}
                   styles={{ root: { height: 46, paddingInline: 4 }, label: { flexDirection: 'column', lineHeight: 1.15 } }}
                 >
                   <Text component="span" size="xs" fw={700}>
                     {d.weekdayLabel}
                   </Text>
+                  {' '}
                   <Text component="span" size="xs">
                     {d.date.getDate()} {MONTH_NAMES[d.date.getMonth()]}
                   </Text>

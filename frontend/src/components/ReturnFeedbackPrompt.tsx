@@ -103,7 +103,9 @@ export default function ReturnFeedbackPrompt({ reservationId, onAnswered }: Prop
             <Button size="compact-xs" variant="default" onClick={() => setNoteOpen(false)} disabled={sending}>
               Cancel
             </Button>
-            <Button size="compact-xs" color="red" onClick={() => send(false)} loading={sending}>
+            {/* Colour rule 7: sending feedback destroys nothing, so the dialog's main action is campus blue; red stays
+                on the thumbs-down above, where it means "something was wrong". */}
+            <Button size="compact-xs" onClick={() => send(false)} loading={sending}>
               Send
             </Button>
           </Group>
