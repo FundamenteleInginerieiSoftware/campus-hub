@@ -70,7 +70,7 @@ We employ a 5-tier testing hierarchy that balances execution speed, isolation, m
   PIT is executed on-demand and does not enforce a rigid failure threshold (the team decision is the ~70% JaCoCo line coverage gate in W10; there is no global 100% mutation target).
   - Baseline run (#180, on commit `99d0261`): achieved **87% overall** mutation coverage, and **92%** across reservation and reassignment.
   - W6 milestone (#191 / #201, 5 Nov 2026): reached **97.6% (164/168)** on `com.campus.reservation.service.*` and **91.3% (42/46)** on `com.campus.reassignment.service.*`.
-  - **Latest W9/M2 run (3 Dec 2026, on `main` `82596c7` + expanded `ReassignmentFullFlowIT`):** achieved **97% overall** (**1,908 / 1,968** mutants killed, **98% test strength**, 23 `NO_COVERAGE`), and **98.3% (949 / 965 killed, 0 `NO_COVERAGE`)** across `reservation`, `reassignment`, and `common.time` (all 16 remaining survivors are equivalent/logging/sleep-math mutants, including the equivalent `minutes > 0` boundary in `#448`).
+  - **Latest W9/M2 run (4 Dec 2026, on `refactor/reservation-reassignment-audit`, merged in `#506`):** achieved **98% overall** (**1,928 / 1,966** mutants killed, **99% test strength**), and **98.3% (947 / 963 killed, 0 `NO_COVERAGE`)** across `reservation`, `reassignment`, and `common.time` (all 16 remaining survivors are equivalent/logging/sleep-math mutants, including the equivalent `minutes > 0` boundary in `#448`).
   - Reports generated at `backend/build/reports/pitest/index.html`.
 - **CI Policy (Strictly Local / On-Demand):**
   > [!IMPORTANT]
