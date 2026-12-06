@@ -1,221 +1,148 @@
-# Campus Equipment & Incident Hub — Team Test Plan
+# Campus Equipment & Incident Hub — Test Plan
 
-**Document:** Software Quality Assurance & Verification Plan  
 **Author / Test Lead:** Călin Murariu ([@Swiorx](https://github.com/Swiorx))  
-**Target:** FIS Course 2026 — 12-week Modular Monolith  
-**Tech Stack:** Spring Boot 4.1.1, Java 25, PostgreSQL 18, Gradle, ArchUnit, JaCoCo, PIT Mutation Testing, React + Vite + TypeScript  
+**Scope:** Whole-project quality assurance and verification strategy for **Campus Equipment & Incident Hub** (backend modular monolith, frontend SPA, database migrations, and CI/CD gates).  
+**Suite Summary:** **1,684 backend JUnit test methods** across **150 test files** (**1,824 executed invocations** across **170 JUnit suites** when expanding `@ParameterizedTest` and `@Nested`), and **100 frontend Vitest unit tests** across **15 test files**.  
+**Companion documents:** [`defense-playbook.md`](defense-playbook.md) (how to diagnose and fix a failing test) · [`e2e-checklist.md`](e2e-checklist.md) (manual browser verification locally and on AWS).
 
 ---
 
-## 1. Objectives & Scope
+## 1. Objectives & Quality Goals
 
-The purpose of this Test Plan is to define the testing strategy, quality gates, test hierarchy, and execution guidelines for the **Campus Equipment & Incident Hub** platform.
+This document defines **how we test** and **what we test** across the entire team (authentication & security, catalog, reservations, incidents, auto-reassignment, projects, storage/notifications, and frontend).
 
-As a multi-tenant university lab management system where equipment is reserved and automatically reassigned upon equipment failure, software reliability and concurrency guarantees are critical. The testing suite must ensure that:
-1. **Overlap Prevention:** No two students can reserve the same equipment item during overlapping time windows under any circumstance, including simultaneous concurrent requests.
-2. **Transaction Isolation & Fault Tolerance:** Automatic reassignment runs in isolated per-booking transactions (`REQUIRES_NEW`) after the incident report is successfully committed, preventing rollback cascades across bookings or back to the incident.
-3. **Module Encapsulation:** Modules (`catalog`, `reservation`, `incident`, `reassignment`, `user`) communicate strictly via public `api` packages and Spring Application Events, enforced via ArchUnit.
-4. **Deterministic Time Handling:** All business logic depending on time operates via a shared `Clock` bean, guaranteeing reproducible test execution independent of execution time and timezone discrepancies.
-5. **Mutation Resilience (PIT):** Tests must assert real behavioral outcomes, not just execute lines. Mutation testing is available on demand to evaluate whether test assertions catch real faults. Developers use PIT to identify surviving mutants in service packages without enforcing a rigid global mutation threshold.
-6. **Quality Gates & Targets:** Every pull request must pass spotless formatting, ArchUnit architecture rules, and complete test execution (unit + integration), targeting ~ 70% line coverage on service packages (enforcement gate planned for W10).
+Our test suite is designed to guarantee:
+
+1. **Correctness of business rules:** State transitions, time-window constraints, quotas, role permissions, and input validation behave consistently across API endpoints and UI helpers.
+2. **Concurrency & transaction safety:** Simultaneous requests (double bookings, quota races, incident resolution, admin role changes, waitlist joins, and catalog uniqueness) are verified under real multi-threaded PostgreSQL 18 transactions, and async listeners (`AFTER_COMMIT` + `REQUIRES_NEW`) isolate failures.
+3. **Security & tenant isolation:** Every protected endpoint enforces JWT authentication, `/api/v1/admin/**` restricts access to admins, and IDOR checks return `404` for other students' resources.
+4. **Modular monolith boundaries:** Module encapsulation (`api`-only cross-module imports), acyclic dependencies, and Spring Boot 4 / JPA coding conventions are machine-enforced on every build via ArchUnit.
+5. **Deterministic execution:** Time-sensitive logic uses an injected `Clock`, and integration tests run against real PostgreSQL 18 (`campus_test`) with Flyway migrations rather than an in-memory database.
+6. **Maintainable quality gates:** Every PR must pass formatting (`spotlessCheck`), all automated backend and frontend tests, `>= 70%` JaCoCo line coverage per `*.service` package, and a clean production frontend build.
 
 ---
 
-## 2. Test Hierarchy (Testing Pyramid)
+## 2. How We Test: The Testing Pyramid
 
-We employ a 5-tier testing hierarchy that balances execution speed, isolation, mutation resilience, and end-to-end correctness.
+We organize verification into five complementary layers, from fast isolated unit tests up to full-stack integration and manual browser checks:
 
 ```
-       / \
-      / E2E\        Tier 5: Manual E2E Smoke & Workflow Checklist
-     /------\
-    /  Arch  \      Tier 4: ArchUnit Monolith Architecture Rules
-   /----------\
-  /  Mutation  \    Tier 3: PIT Mutation Testing (info.solidsoft.pitest)
- /--------------\
-/  Integration   \  Tier 2: @SpringBootTest, @WebMvcTest & @DataJpaTest (PostgreSQL 18)
-/----------------\
-/   Unit Tests    \ Tier 1: Mockito Service Tests & Domain Unit Tests (No Spring Context)
---------------------
+         / \
+        /E2E\         5. Manual Browser E2E Checklist (Local & AWS)
+       /-----\
+      / Arch  \       4. ArchUnit Monolith & Coding Rules
+     /---------\
+    / Mutation  \     3. PIT Mutation Testing (On-demand local)
+   /-------------\
+  /  Integration  \   2. @WebMvcTest, @DataJpaTest & @SpringBootTest (*IT)
+ /-----------------\
+/    Unit Tests     \ 1. JUnit 5 + Mockito (Backend) & Vitest (Frontend)
+---------------------
 ```
 
-### Tier 1: Unit Tests (Fast & Isolated)
-- **Frameworks:** JUnit Jupiter 5, AssertJ, Mockito (`@ExtendWith(MockitoExtension.class)`).
-- **Scope:** Pure business logic inside `@Service` classes, strategy implementations (`SameModelStrategy`, `SameCategoryStrategy`), entity state machines (`Reservation`, `IncidentReport`, `Asset`), and mapping records.
-- **Rule:** **No Spring ApplicationContext is booted.** Collaborator dependencies (repositories, external module API facades) are mocked with `@Mock`. This keeps individual test runs under 100 milliseconds.
-- **Clock:** Fixed clock injected via `Clock.fixed(Instant.parse("2026-11-02T10:00:00Z"), ZoneId.of("Europe/Bucharest"))`.
+### Layer 1: Unit Tests (Fast & Isolated)
+- **Backend (`*Test.java`):** JUnit Jupiter 5, AssertJ, and Mockito (`@ExtendWith(MockitoExtension.class)`). Tests pure business logic in services, domain entity state transitions, strategies, calculators, and mappers without booting a Spring `ApplicationContext`.
+- **Frontend (`*.test.ts`):** Vitest (`vitest run`) placed alongside pure TypeScript helper modules (API error mapping, reservation rules, date formatting, SSE/live helpers, incident & desk helpers) without launching a browser.
 
-### Tier 2: Slice & Integration Tests (PostgreSQL 18)
-- **Frameworks:** Spring Boot Test, `@DataJpaTest`, `@WebMvcTest`, `@SpringBootTest`.
-- **Database:** Local and CI PostgreSQL 18 instances (`campus_test`). No H2 or in-memory DB is used to guarantee identical dialect, row locking semantics, and Flyway migration behavior.
-- **Slices:**
-  1. **`@WebMvcTest`**: Validates HTTP status codes (200, 201, 204, 400, 401, 403, 404, 409), validation annotations (`@NotNull`, `@Size`), and JSON RFC 9457 `ProblemDetail` structures. Security is verified using `@WithMockUser(roles = "ADMIN")`.
-  2. **`@DataJpaTest`**: Validates SQL queries, Spring Data Specifications, and custom overlap JPQL queries (`r.startTime < :end AND r.endTime > :start`).
-  3. **`@SpringBootTest` Integration Suites (`*IT.java`)**:
-     - `ReservationConcurrencyIT`: Uses multithreaded workers (`ExecutorService` + `CountDownLatch` + `pg_stat_activity` lock polling) to verify double-booking prevention, advisory quota locks, disabled-user/disabled-admin races, transfer accept/reject races, bundle cancel locks, check-out vs no-show races, and the global lock DAG (`Quota -> Reservation -> Asset -> Transfer -> Waitlist -> Hold`).
-     - `ReassignmentRollbackIT` & `AssetRetiredReassignmentIT`: Verify per-booking `REQUIRES_NEW` isolation, concurrent substitute fallback, incident-vs-retire source-asset guards, and `AssetRetiredEvent` (`triggered_by = RETIRED`, `incident_id = NULL`).
-     - `WaitlistConcurrencyIT` & `WaitlistPromotionIT`: Verify parallel waitlist joins (unique active slot + 5-entry cap), disable-vs-promotion deadlock freedom, orphan-join draining, and `AFTER_COMMIT` `SlotFreedEvent` auto-promotion across cancels, returns, no-shows, and hold expiries.
-     - `ReassignmentFullFlowIT` (#383, expanded on 3 Dec): Runs an end-to-end M2 HTTP + PostgreSQL 18 journey linking booking, next-free-slots (#353), maintenance simulator dry-run (#351) vs real incident reassignment, live SSE push verification (`#290`/`#449`), `/reservations/me` & `/reservations/me/summary` (`#444`/`#448`), and cancel → waitlist auto-promotion (#349, #350).
-     - `UserDisabledReservationListenerIT` & `IdempotencyServiceIT`: Verify `AFTER_COMMIT` + `REQUIRES_NEW` disabled-user booking/waitlist cancellation and idempotency key replay/takeover semantics.
-     - `SecurityPassIT`: Audits all HTTP endpoints for IDOR protections (404 on other students' data) and verifies that `/api/v1/admin/**` rejects unauthenticated or student tokens with 401/403 `ProblemDetail`.
-     - `DemoFlowIT`: Runs the entire M1 demo journey through the HTTP API with `@TestMethodOrder(MethodOrderer.OrderAnnotation.class)`, isolating data with dynamic run prefixes and cleanly tearing down test records in `@AfterAll`.
-     - `IncidentFlowIT` & `LiveStreamIT`: Verify incident triage, photo lifecycle, and SSE live notification delivery.
-     - `IncidentQuotaConcurrencyIT`, `IncidentResolveConcurrencyIT`, `AdminUserConcurrencyIT`, `CatalogConcurrencyIT`: Verify incident quota/resolve locks, admin-role locks, and catalog `23505` races.
+### Layer 2: Slice & Integration Tests (PostgreSQL 18)
+- **`@WebMvcTest`:** Verifies HTTP status codes (`200`, `201`, `204`, `400`, `401`, `403`, `404`, `409`), bean validation (`jakarta.validation`), security annotations (`@WithMockUser`), and RFC 9457 `ProblemDetail` error payloads.
+- **`@DataJpaTest`:** Verifies custom JPQL queries, Spring Data `Specification` filters, Flyway schema compatibility (`ddl-auto=validate`), and optimistic locking (`@Version`) against `campus_test`.
+- **`@SpringBootTest` (`*IT.java`):** End-to-end API flows, security audits, transaction boundaries (`AFTER_COMMIT` / `REQUIRES_NEW`), and multi-threaded concurrency tests using `ExecutorService`, `CountDownLatch`/`CyclicBarrier`, and PostgreSQL `SELECT ... FOR UPDATE` / advisory locks.
 
-### Tier 3: Mutation Testing (PIT — On-Demand Local Only)
-- **Framework:** PIT Mutation Testing via the `info.solidsoft.pitest` Gradle plugin 1.19.0 (with PIT 1.30.1 and `pitest-junit5-plugin` 1.2.3, integrated in PR #180).
-- **Rationale:** Line and branch coverage only measure whether code was reached; they cannot prove that assertions would fail if business logic broke. PIT introduces synthetic bytecode faults (mutants) and verifies that test suites detect and kill them.
-- **Active Mutator Group:** `DEFAULTS` (Conditionals Boundary, Increments, Invert Negatives, Math, Negate Conditionals, Return Values, Void Method Calls). `build.gradle` defines no custom mutators, so PIT runs its standard default group.
-- **Mutation Targets & Measurement:**
-  PIT is executed on-demand and does not enforce a rigid failure threshold (the team decision is the ~70% JaCoCo line coverage gate in W10; there is no global 100% mutation target).
-  - Baseline run (#180, on commit `99d0261`): achieved **87% overall** mutation coverage, and **92%** across reservation and reassignment.
-  - W6 milestone (#191 / #201, 5 Nov 2026): reached **97.6% (164/168)** on `com.campus.reservation.service.*` and **91.3% (42/46)** on `com.campus.reassignment.service.*`.
-  - **Latest W9/M2 run (4 Dec 2026, on `refactor/reservation-reassignment-audit`, merged in `#506`):** achieved **98% overall** (**1,928 / 1,966** mutants killed, **99% test strength**), and **98.3% (947 / 963 killed, 0 `NO_COVERAGE`)** across `reservation`, `reassignment`, and `common.time` (all 16 remaining survivors are equivalent/logging/sleep-math mutants, including the equivalent `minutes > 0` boundary in `#448`).
-  - Reports generated at `backend/build/reports/pitest/index.html`.
-- **CI Policy (Strictly Local / On-Demand):**
-  > [!IMPORTANT]
-  > **PIT does NOT run in GitHub Actions CI (`.github/workflows/ci.yml`).**
-  > Mutation testing compiles and executes test suites against hundreds of synthetic bytecode variants. Running PIT in CI would unnecessarily inflate CI runtimes. A local PIT run takes about **3 minutes** (PostgreSQL running, matching `build`). To keep execution lean and fast, `build.gradle` configures `excludedTestClasses` to skip slow `*IT` integration suites, ArchUnit tests (`com.campus.architecture.*`), and context-only startup tests. Developers run PIT locally on-demand when checking business rules:
-  ```bash
-  cd backend
-  ./gradlew pitest
-  ```
+### Layer 3: Mutation Testing (PIT — On-Demand Local)
+- **Tooling:** `info.solidsoft.pitest` Gradle plugin (`./gradlew pitest`), configured in `backend/build.gradle`.
+- **Purpose:** Line coverage shows which lines ran, not whether assertions would catch a bug. PIT mutates compiled bytecode (e.g., boundary conditions, negated conditionals, removed void calls, changed return values) and checks whether our tests kill the mutant.
+- **Policy:** Run **locally on-demand** before major PRs or refactors (takes ~3 minutes with PostgreSQL running). Excluded from CI to keep PR feedback fast. `*IT` suites, ArchUnit tests, and seeders/config wiring are excluded in `build.gradle` so PIT focuses on business logic.
 
-### Tier 4: Architectural Tests (ArchUnit)
-- **Framework:** ArchUnit 1.5.1 (`com.campus.architecture.ModuleBoundaryArchitectureTest` and `CodingConventionsArchitectureTest`).
-- **Enforced Constraints:**
-  - **Modular Monolith Encapsulation:** Non-`api` packages (`domain`, `repository`, `service`, `web`, and `admin` from `#515`) cannot be accessed from outside their owning module (`ModuleBoundaryArchitectureTest`).
-  - **Dependency Hierarchy:** `catalog` and `reservation` must never depend on `incident` or `reassignment`; `project` is a leaf module that no module (including `config` and `messaging` from `#515`) may depend on.
-  - **Entity Exposure Guard:** `@RestController` public (and `#515` `@*Mapping` package-private) handler methods must not return or accept JPA `@Entity` types (`controllers_must_not_expose_entities`) or `Page<T>`; public API facade methods must not expose JPA `@Entity` classes (`api_packages_must_not_expose_entities`). Persisted enum fields on `@Entity` classes must declare `@Enumerated(EnumType.STRING)` (including unannotated enum fields checked in `#515`, `entities_must_not_use_ordinal_enum_mapping`).
-  - **Coding Conventions:** Entities must not define `equals`, `hashCode`, or `toString` (forbidden hand-written or via Lombok `@Data`, `@EqualsAndHashCode`, `@ToString`); `@CrossOrigin` is **forbidden** on controller classes and methods (dev proxy and CloudFront handle origin); `@Transactional` is **forbidden** on controller classes/methods and repository interfaces/methods (permitted on service methods only); constructor injection is enforced (no `@Autowired` on fields); Spring Boot 4 / Jakarta imports enforced (no `javax.*` or legacy Boot 2/3 annotations).
+### Layer 4: Architectural Tests (ArchUnit)
+- **Classes:** `com.campus.architecture.ModuleBoundaryArchitectureTest` and `com.campus.architecture.CodingConventionsArchitectureTest`.
+- **What they enforce:**
+  - **Encapsulation:** Cross-module imports may only target `..api..` packages (never `domain`, `repository`, `service`, `web`, or `admin`).
+  - **Dependency DAG:** `catalog` and `reservation` never depend on `incident` or `reassignment`; `project` is a leaf module that nothing else depends on.
+  - **API & JPA safety:** Controllers and `..api..` facades never expose `@Entity` types or Spring `Page<T>`; persisted enums use `@Enumerated(EnumType.STRING)`; entities never define `equals`/`hashCode`/`toString`.
+  - **Framework hygiene:** No `@CrossOrigin`, no `@Transactional` on controllers or repositories, constructor injection only (no `@Autowired` fields), no `LocalDateTime.now()`/`Instant.now()` without `Clock`, and no legacy `javax.*` / Spring Boot 2/3 imports.
 
-### Tier 5: Frontend Quality, Unit Tests & Manual E2E Verification
-- **Automated Frontend Verification:** `npm test` (**80** Vitest unit tests across **13** `*.test.ts` files on `main` covering pure helpers across reservation, incident, error mapping, navigation, live SSE, date formatting, and desk workflows), `npm run lint`, and `npm run build` executed in CI to verify TypeScript types, React component signatures, and CSS styling.
-- **Manual Verification Script:** 10-step end-to-end user journey across student registration, equipment browsing, time slot booking, incident reporting with photo upload, automated substitute reassignment, and admin desk equipment checkout.
+### Layer 5: Manual E2E Verification
+- **Checklist:** [`docs/testing/e2e-checklist.md`](e2e-checklist.md).
+- **Purpose:** Covers what automated API and unit tests cannot observe—actual browser rendering, Mantine UI states, toasts, live SSE updates across two browser windows, dark/light themes, QR camera scanning, and file/photo uploads. Run locally on a fresh DB and against AWS before demos and the defense.
 
 ---
 
-## 3. Concurrency & Transactional Verification
+## 3. What We Test: Coverage by Module & Area
 
-Special emphasis is placed on concurrency and distributed failure modes:
+Every module has its own unit, slice, and (where applicable) integration tests owned by the module's maintainer:
 
-| Test Class | Objective | Technique | Expected Outcome |
-|---|---|---|---|
-| `ReservationConcurrencyIT` | Verify pessimistic row locking on equipment during booking | 2 concurrent threads synchronized with `CountDownLatch` executing `bookReservation()` | Exactly 1 transaction commits (HTTP 201); 1 transaction fails with 409 `RESERVATION_CONFLICT` |
-| `ReassignmentRollbackIT` | Verify transaction autonomy and candidate fallback (#112/#149) | Simulate concurrent substitute contention and booking failure | Raced candidate falls back to next substitute; single booking failure is isolated while others commit |
-| `ReservationConcurrencyIT.sameStudentTwoDifferentAssetsCannotBypassActiveQuotaLimit` | Validate advisory locks on user active booking quotas | Concurrent booking requests by the same student exceeding quota limit | Exactly 2 active bookings permitted; concurrent 3rd request rejected with 409 `RESERVATION_LIMIT_REACHED` |
-| `WaitlistConcurrencyIT` | Parallel waitlist joins, 5-entry cap, disable-vs-promotion deadlock freedom & orphan-join drain (#349) | 10-thread parallel joins + `pg_stat_activity` lock-wait synchronization under the global lock DAG | Exactly 1 `WAITING` row per duplicate slot, cap ≤ 5, zero deadlocks, zero orphan `WAITING` rows for disabled users |
-| `WaitlistPromotionIT` | `AFTER_COMMIT` `SlotFreedEvent` auto-promotion on cancel, return, no-show & hold expiry (#350) | Real PostgreSQL transactions + concurrent cross-asset promotions | FIFO waiter promoted to `CONFIRMED` with post-commit notification; cross-asset promotions never deadlock |
-| `AssetRetiredReassignmentIT` | Concurrent incident + retire source-asset guard & `AssetRetiredEvent` wiring (#311, #327, #333) | `CyclicBarrier` racing `moveToAsset` / `forceCancel` on the same reservation | Exactly one trigger moves/logs/notifies; the loser sees `Optional.empty()` |
-| `CatalogConcurrencyIT` | Unique-constraint `23505` races on categories, lab rooms & assets (#374) | Parallel creates with identical names/serial numbers | Clean 409 conflict without querying an aborted PostgreSQL transaction |
-| `IncidentQuotaConcurrencyIT` | Max 3 OPEN reports per student holds under parallel reports (#229) | 2 threads, one student, two assets, start gate | Exactly 1 report saved; the other gets 409 `TOO_MANY_OPEN_INCIDENTS` |
-| `IncidentResolveConcurrencyIT` | Asset row lock in `IncidentService.releaseAssetIfNoOtherIncident` (#269) | 2 admins resolve the last two HIGH incidents of one asset; a `beforeCommit` gate holds each transaction open until the other is ready, so without the lock the race happens every time | Both resolves succeed and the asset ends `AVAILABLE` (never `UNDER_MAINTENANCE` with no active incident) |
-| `AdminUserConcurrencyIT` | `lockEnabledByRole` in `AdminUserService.changeRole` and `disable` (#269) | The only two admins demote / disable each other at once, same commit gate | 1 request succeeds, the other gets 409 `LAST_ADMIN_REQUIRED`; exactly one enabled admin is left |
-| `AssetRepositoryTest` / `AssetServiceTest` / `AssetControllerTest` (`@Version` / `STALE_VERSION`, #220, #278) | Prevent stale asset edits via optimistic locking | Conflicting updates with stale `@Version` on `Asset` | `OptimisticLockingFailureException` / stale-version guard returns HTTP 409 `STALE_VERSION` |
+| Module / Area | What Is Tested | Key Test Suites |
+|---|---|---|
+| **Auth, Users & Security** (`user`, `config`) | Registration, login, JWT issuance & revocation on password change or account disable (bypassing Hibernate L1 cache), password reset tokens, auth rate limiting, rotating QR/6-digit pickup passes, admin user management & last-admin lock, IDOR (`404`) & `/api/v1/admin/**` (`401`/`403`) enforcement, OpenAPI docs, SPA routing | `AuthServiceTest`, `UserServiceTest`, `PasswordResetServiceTest`, `PickupPassServiceTest`, `AdminUserServiceTest`, `SecurityConfigTest`, `AuthRateLimitIT`, `AuthFlowIT`, `ChangePasswordIT`, `PasswordResetIT`, `FindActiveRoleFreshReadIT`, `PasswordChangeRevokesTokensIT`, `AdminUserFlowIT`, `AdminUserConcurrencyIT`, `SecurityPassIT`, `OpenApiDocsIT` |
+| **Catalog** (`catalog`) | Categories, lab rooms, and asset CRUD/retirement, search & pagination, optimistic locking (`@Version` / `409 STALE_VERSION`), unique constraint (`23505`) concurrency races, dev seeding | `AssetServiceTest`, `CatalogServiceTest`, `CategoryServiceTest`, `LabRoomServiceTest`, `AssetRepositoryTest`, `CatalogPersistenceTest`, `AssetControllerTest`, `CategoryControllerTest`, `LabRoomControllerTest`, `CatalogConcurrencyIT` |
+| **Reservations** (`reservation`) | Time-slot rules (operating hours, half-hour grid, max duration, lead time, active quota), overlap detection, check-out / return / cancel / extend / no-show lifecycle, 1-minute slot holds, transfers, waitlists & `AFTER_COMMIT` auto-promotion, `.ics` calendar feeds, `Idempotency-Key` replay/takeover, pessimistic row & advisory locks, user-disabled cleanup | `ReservationTest`, `ReservationServiceTest`, `ReservationServiceRulesTest`, `ReservationLifecycleServiceTest`, `ReservationHoldServiceTest`, `TransferServiceTest`, `WaitlistServiceTest`, `NextFreeSlotsServiceTest`, `CalendarFeedServiceTest`, `IdempotencyServiceTest`, `ReservationRepositoryTest`, `ReservationControllerTest`, `ReservationConcurrencyIT`, `WaitlistConcurrencyIT`, `WaitlistPromotionIT`, `IdempotencyServiceIT`, `UserDisabledReservationListenerIT` |
+| **Incidents & Reliability** (`incident`) | Reporting damage, severity triage & resolution, photo upload validation & transaction boundaries, max open-incident quota race, concurrent resolve vs asset release lock, equipment reliability scoring & student return feedback | `IncidentReportTest`, `IncidentServiceTest`, `IncidentPhotoServiceTest`, `ReliabilityCalculatorTest`, `ReliabilityServiceTest`, `ReturnFeedbackServiceTest`, `IncidentControllerTest`, `AdminIncidentControllerTest`, `IncidentFlowIT`, `IncidentPhotoTransactionBoundaryIT`, `IncidentQuotaConcurrencyIT`, `IncidentResolveConcurrencyIT` |
+| **Auto-Reassignment** (`reassignment`) | `SameModelStrategy` & `SameCategoryStrategy` substitute selection, per-booking `REQUIRES_NEW` isolation & fallback on contention, force-cancel when no substitute is free, `AssetDamagedEvent` & `AssetRetiredEvent` listeners, `expectedSourceAssetId` double-move guard, 90-day maintenance impact simulator | `ReassignmentServiceTest`, `ReassignmentBookingProcessorTest`, `SameModelStrategyTest`, `SameCategoryStrategyTest`, `SubstituteStrategyTest`, `MaintenanceImpactSimulatorTest`, `LocalAssetDamagedListenerTest`, `LocalAssetRetiredListenerTest`, `AdminReassignmentControllerTest`, `ReassignmentRollbackIT`, `AssetRetiredReassignmentIT`, `ReassignmentFullFlowIT` |
+| **Projects** (`project`) | Curated project templates, bilingual search, reserving all required kit items atomically, fresh-read consistency | `ProjectServiceTest`, `ProjectReservationServiceTest`, `ProjectLibraryTest`, `ProjectSearchTest`, `ProjectControllerTest`, `ProjectFlowIT`, `ProjectReservationFreshReadIT` |
+| **Storage, Notifications & Common** (`storage`, `notification`, `common`) | Local vs S3 file storage profiles, logging vs SES email profiles, notification inbox, live SSE stream delivery & disconnect on disable/token-revoke, RFC 9457 `GlobalExceptionHandler`, `PageResponse`, database audit log, `CurrentUser`, `ClockConfig` | `LocalStorageServiceTest`, `S3StorageServiceTest`, `LoggingNotificationServiceTest`, `SesNotificationServiceTest`, `NotificationInboxServiceTest`, `LiveStreamsTest`, `LiveStreamIT`, `GlobalExceptionHandlerTest`, `DatabaseAuditServiceTest`, `CurrentUserTest`, `ClockConfigTest` |
+| **Cross-Module E2E & Architecture** | Full multi-step student + admin journey over HTTP (`DemoFlowIT`), Spring context startup (`CampusHubApplicationTests`), module boundaries & conventions | `DemoFlowIT`, `CampusHubApplicationTests`, `ModuleBoundaryArchitectureTest`, `CodingConventionsArchitectureTest` |
+| **Frontend SPA** (`frontend/`) | API client & RFC 9457 error mapping, reservation booking rules, calendar schedule & hold helpers, incident & reassignment API/helpers, date formatting, navigation, pickup pass, admin desk & simulator helpers, TypeScript compilation & `oxlint` | `client.test.ts`, `errorMessages.test.ts`, `incidents.test.ts`, `live.test.ts`, `reassignments.test.ts`, `bookingRules.test.ts`, `calendarScheduleUtils.test.ts`, `reassignmentAlerts.test.ts`, `reservationFormatters.test.ts`, `useSlotHold.test.ts`, `dates.test.ts`, `navigation.test.ts`, `pickupPassHelpers.test.ts`, `maintenanceSimulatorHelpers.test.ts`, `reservationsDeskHelpers.test.ts` |
 
 ---
 
-## 4. Deterministic Time Strategy
+## 4. Test Environment & Deterministic Time
 
-Uncontrolled system time (`LocalDateTime.now()` / `Instant.now()`) causes non-deterministic test failures (e.g., tests failing when run after 20:00 closing hours, or tests failing after midnight).
+### Database Parity (PostgreSQL 18)
+Both local runs and GitHub Actions CI run against **PostgreSQL 18** (no H2 or embedded databases), ensuring identical SQL dialect, `SELECT ... FOR UPDATE` locking, advisory locks, and Flyway migration behavior.
+- **Test database:** `campus_test` on `localhost:5432` (default credentials `campus` / `campus`, configurable via `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`).
+- **Schema management:** Flyway migrations run automatically on test startup with `spring.jpa.hibernate.ddl-auto=validate` (set in `backend/src/main/resources/application.yml` and inherited by `backend/src/test/resources/application-test.yml`).
 
-### Mandate
-- Direct calls to `LocalDateTime.now()` or `Instant.now()` are **forbidden** across all backend modules.
-- All date/time operations must use `LocalDateTime.now(clock)` or `Instant.now(clock)`.
-- The production bean `ClockConfig` supplies `Clock.system(ZoneId.of("Europe/Bucharest"))`.
+### Deterministic Time (`Clock`)
+Production code injects `Clock` (`Europe/Bucharest` via `ClockConfig`) instead of calling `LocalDateTime.now()` or `Instant.now()` directly. Tests that depend on dates or time windows provide a fixed `Clock` (e.g., `Clock.fixed(...)`) and compute test slots relative to that clock so tests never break due to weekends, after-hours checks, or midnight rollovers.
 
-### Test Configuration Pattern
-In test classes requiring time manipulation, a fixed clock is provided:
-```java
-@TestConfiguration
-static class TestClockConfig {
-    @Bean
-    @Primary
-    public Clock testClock() {
-        return Clock.fixed(
-            Instant.parse("2026-11-02T10:00:00Z"),
-            ZoneId.of("Europe/Bucharest")
-        );
-    }
-}
+---
+
+## 5. How to Run Tests & Quality Gates
+
+### Local Commands
+
+**Backend** (from `backend/`, with local PostgreSQL 18 running):
+
+```bash
+# Full build: Spotless format check + all unit/slice/ArchUnit/IT tests + JaCoCo >= 70% gate
+./gradlew build
+
+# Auto-format code before committing
+./gradlew spotlessApply
+
+# Run a single test class or package (use --rerun to bypass Gradle UP-TO-DATE cache)
+./gradlew test --tests "com.campus.DemoFlowIT" --rerun
+./gradlew test --tests "com.campus.architecture.*" --rerun
+
+# Generate JaCoCo HTML report (backend/build/reports/jacoco/test/html/index.html)
+./gradlew test jacocoTestReport
+
+# On-demand PIT mutation testing (backend/build/reports/pitest/index.html)
+./gradlew pitest
 ```
 
----
+**Frontend** (from `frontend/`):
 
-## 5. Quality Gates & Coverage Thresholds
+```bash
+npm run lint    # oxlint static checks
+npm test        # Vitest unit tests
+npm run build   # TypeScript type-check (tsc -b) + Vite production bundle
+```
 
-Every Pull Request must satisfy the following automated gates before merge:
-
-1. **Static Analysis & Formatting:**
-   ```bash
-   ./gradlew spotlessCheck
-   ```
-   Must pass with zero formatting discrepancies.
-
-2. **Automated Test Suite:**
-   ```bash
-   ./gradlew test
-   ```
-   All unit, slice, architectural, and integration tests must pass (**1,821 executed JUnit test cases** across **170 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `main` `7dcc64f1`, 6 Dec 2026; plus **80 Vitest unit tests** across **13** files on `main` via `npm test`).
-
-3. **Code Coverage (JaCoCo — Measured on `main` `7dcc64f1`, 6 Dec 2026):**
-   ```bash
-   ./gradlew test jacocoTestReport
-   ```
-   - **Line Coverage Target:** ≥ 70% on `*.service.*` packages (formal W10 gate). Every service package already exceeds 88%:
-     - **Global backend:** **98.3% line** (`4,591 / 4,670`), **93.2% branch** (`1,698 / 1,822`).
-
-   | Package | Line Coverage | Branch Coverage |
-   |---|---|---|
-   | `com.campus.reassignment.service` | **100.0%** (`270 / 270`) | **95.1%** (`97 / 102`) |
-   | `com.campus.project.service` | **99.2%** (`242 / 244`) | **100.0%** (`132 / 132`) |
-   | `com.campus.catalog.service` | **99.0%** (`290 / 293`) | **94.7%** (`89 / 94`) |
-   | `com.campus.incident.service` | **98.8%** (`343 / 347`) | **97.9%** (`143 / 146`) |
-   | `com.campus.user.service` | **98.4%** (`244 / 248`) | **100.0%** (`64 / 64`) |
-   | `com.campus.reservation.service` | **98.2%** (`1,565 / 1,593`) | **94.4%** (`690 / 731`) |
-   | `com.campus.notification.service` | **95.8%** (`161 / 168`) | **90.6%** (`29 / 32`) |
-   | `com.campus.storage.service` | **88.7%** (`102 / 115`) | **70.0%** (`63 / 90`) |
-
-   - Reports generated at `backend/build/reports/jacoco/test/html/index.html`.
-
-4. **Mutation Resilience (PIT — Local On-Demand):**
-   ```bash
-   cd backend && ./gradlew pitest
-   ```
-   - **Target:** On-demand quality tool to find and eliminate surviving mutants in critical business rules before W10. (Team policy: ~70% JaCoCo line coverage gate in W10; no mandatory global mutation threshold).
-   - **Baseline (4 Dec 2026):** Global backend **98% mutation coverage** (`1,928 / 1,966` killed, **99% test strength**); `reservation`, `reassignment`, and `common.time` **98.3% mutation coverage** (**947 / 963** killed, **0 `NO_COVERAGE`**).
-   - **CI Note:** Excluded from GitHub Actions CI to guarantee fast CI feedback. Executed locally on-demand before opening PRs on business logic.
-
-5. **Frontend Quality Check:**
-   ```bash
-   cd frontend && npm test && npm run lint && npm run build
-   ```
-   All Vitest unit tests pass, zero TypeScript errors, zero `oxlint` warnings, and the Vite production build completes cleanly.
+### CI Pipeline (`.github/workflows/ci.yml`)
+Every pull request and push to `main` spins up a `postgres:18` service container (`campus_test`) and must pass:
+1. **Backend (`./gradlew build`):** compiles Java 25, runs all JUnit 5 tests (unit, slice, ArchUnit, and `*IT` integration suites), verifies `spotlessCheck`, and enforces `jacocoTestCoverageVerification` (**minimum 70% line coverage** for every `com.campus.*.service` package). Uploads the JaCoCo report as a workflow artifact.
+2. **Frontend:** runs `npm ci`, `npm run lint`, `npm test`, and `npm run build`.
 
 ---
 
-## 6. Test Environment & Database Setup
+## 6. Conventions for Writing New Tests
 
-To maintain parity between local developer laptops and GitHub Actions CI:
-- **Engine:** PostgreSQL 18.
-- **Port:** 5432 (local default).
-- **Database Names:**
-  - `campus`: Local application runtime.
-  - `campus_test`: Dedicated integration test execution database.
-- **Credentials:** Default test environment uses `DB_USERNAME=campus`, `DB_PASSWORD=campus`.
-- **Flyway Migrations:** Applied automatically on test context startup via `ddl-auto=validate`.
-
----
-
-## 7. Test Naming & Coding Conventions
-
-- **Class Names:**
-  - Unit tests: `<ClassName>Test.java` (e.g., `ReservationServiceTest`, `SameModelStrategyTest`)
-  - Integration tests: `<ClassName>IT.java` (e.g., `ReservationConcurrencyIT`, `ReassignmentRollbackIT`, `ReassignmentFullFlowIT`, `DemoFlowIT`, `IncidentFlowIT`)
-  - Architecture tests: `*ArchitectureTest.java` (e.g., `CodingConventionsArchitectureTest`, `ModuleBoundaryArchitectureTest`)
-- **Method Names:** Follow the Given-When-Then or descriptive action format:
-  - `rejectsOverlappingReservation()`
-  - `autoCancelsWhenNoSubstituteAvailable()`
-  - `allowsCheckoutWithinGracePeriod()`
-  - `throwsNotFoundWhenAssetDoesNotExist()`
-- **Assertions:** Use AssertJ fluent assertions (`assertThat(result)...`) for readable, expressive failure messages.
+- **Naming:**
+  - Unit & slice tests: `<ClassName>Test.java` (e.g., `AssetServiceTest`, `IncidentControllerTest`)
+  - Integration tests: `<Feature>IT.java` (e.g., `AuthFlowIT`, `ReservationConcurrencyIT`)
+  - Architecture tests: `*ArchitectureTest.java`
+  - Frontend tests: `<module>.test.ts` placed next to the helper file under `frontend/src/`
+- **Clarity & Defense Readiness:** Name test methods after the rule being verified (e.g., `rejectsOverlappingReservation()`, `throwsNotFoundWhenAssetDoesNotExist()`). Use AssertJ fluent assertions with `.as(...)` messages that explain **what rule broke and which class/method owns it** (see [`defense-playbook.md`](defense-playbook.md)).
+- **Minimum bar for every PR:** New business logic or bug fixes must include tests covering the happy path and at least one failure/edge case; bug fixes should add a failing regression test first.
