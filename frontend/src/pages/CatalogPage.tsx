@@ -15,12 +15,10 @@ import {
   Text,
   TextInput,
   ThemeIcon,
-  Tooltip,
 } from '@mantine/core'
 import { useDebouncedValue, useMediaQuery } from '@mantine/hooks'
 import {
   IconAdjustmentsHorizontal,
-  IconAlertTriangle,
   IconCalendarPlus,
   IconCpu,
   IconDoor,
@@ -46,7 +44,7 @@ import type { PageResponse } from '../api/types.ts'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import { DEFAULT_DURATION_MINUTES } from '../components/reservation/bookingRules.ts'
-import { statusBadgeColor } from './catalog/assetStatus.ts'
+import { statusBadgeColor, statusLabel } from './catalog/assetStatus.ts'
 import SlotAvailabilityBar from './catalog/SlotAvailabilityBar.tsx'
 import { buildStartTimeOptions, toSlotWindow } from './catalog/slotHelpers.ts'
 
@@ -57,19 +55,6 @@ const PAGINATION_LABELS = {
   next: 'Next page',
   last: 'Last page',
 } as const
-
-function statusLabel(status: AssetStatus): string {
-  switch (status) {
-    case 'AVAILABLE':
-      return 'Available'
-    case 'UNDER_MAINTENANCE':
-      return 'Under Maintenance'
-    case 'RETIRED':
-      return 'Retired'
-    default:
-      return status
-  }
-}
 
 export default function CatalogPage() {
   const navigate = useNavigate()
@@ -279,7 +264,7 @@ export default function CatalogPage() {
 
   const statusOptions = [
     { value: 'AVAILABLE', label: 'Available' },
-    { value: 'UNDER_MAINTENANCE', label: 'Under Maintenance' },
+    { value: 'UNDER_MAINTENANCE', label: 'Under repair' },
     ...(isAdmin ? [{ value: 'RETIRED', label: 'Retired' }] : []),
   ]
 
@@ -521,22 +506,17 @@ export default function CatalogPage() {
                       S/N: {asset.serialNumber}
                     </Text>
 
-                    {isMaintenance ? (
-                      <Tooltip label="Currently undergoing repair, but details are viewable">
-                        <Button
-                          component={Link}
-                          to={`/catalog/${asset.id}`}
-                          variant="light"
-                          color="yellow"
-                          size="xs"
-                          leftSection={<IconAlertTriangle size={14} />}
-                        >
-                          Under Repair
-                        </Button>
-                      </Tooltip>
-                    ) : isRetired ? (
-                      <Button component={Link} to={`/catalog/${asset.id}`} variant="subtle" color="gray" size="xs">
-                        Retired
+                    {/* Bug fixed (5 Dec design review F33): status stays on the badge, not posing as a button; every Details link has a row-specific aria-label. */}
+                    {isMaintenance || isRetired ? (
+                      <Button
+                        component={Link}
+                        to={`/catalog/${asset.id}`}
+                        variant="subtle"
+                        color="gray"
+                        size="xs"
+                        aria-label={`Details for ${asset.name}`}
+                      >
+                        Details
                       </Button>
                     ) : (
                       <Group gap={6}>
@@ -549,7 +529,14 @@ export default function CatalogPage() {
                         >
                           Quick Book
                         </Button>
-                        <Button component={Link} to={`/catalog/${asset.id}`} variant="subtle" color="teal" size="xs">
+                        <Button
+                          component={Link}
+                          to={`/catalog/${asset.id}`}
+                          variant="subtle"
+                          color="teal"
+                          size="xs"
+                          aria-label={`Details for ${asset.name}`}
+                        >
                           Details
                         </Button>
                       </Group>
