@@ -10,7 +10,7 @@ Before the M2 defense, this docs refresh aligns Calin's report chapter, the shar
 
 | File | Change |
 |---|---|
-| `docs/report/reservations-and-reassignment.md` | Updated state-of-the-code commit/PR references (`#515`, `#520`, `#522`, `#538` merged on `main` `7dcc64f1`), synced frontend Vitest counts (`80` tests across `13` `*.test.ts` files), and added a Section 6 summary for reassignment log filters (`#520`/`#522`) and accessibility/button polish (`#538` + `100/100` Lighthouse Accessibility across all 5 owned routes) |
-| `docs/testing/test-plan.md` | Updated Tier 5 and Section 5 Vitest counts from `69` / `10` files to `80` / `13` files and marked `#515` as merged on `main` |
+| `docs/report/reservations-and-reassignment.md` | Updated state-of-the-code commit/PR references (`#515`, `#520`, `#522`, `#538` merged on `main` `7dcc64f1`), synced JUnit (`1,821` cases / `170` suites), JaCoCo (`98.3%` global, `100.0%` `reassignment.service`, `98.2%` `reservation.service`), and Vitest (`80` tests across `13` `*.test.ts` files) counts, and added a Section 6 summary for reassignment log filters (`#520`/`#522`) and accessibility/button polish (`#538` + `100/100` Lighthouse Accessibility across all 5 owned routes) |
+| `docs/testing/test-plan.md` | Updated Section 5 JUnit (`1,821` / `170` suites), JaCoCo (measured on `main` `7dcc64f1`), and Vitest (`80` / `13` files) counts, and added the 4 Dec PITest baseline (`98%` global, `98.3%` Calin's modules) |
 | `documentation/Murariu_Calin/README.md` | Indexed entries `88` and `89` and corrected the `reassignment` initial Flyway migration filename (`V2026_10_31_0100__reassignment_create_log.sql`) |
 | `docs/status-notes/Murariu_Calin/docs-reservation-reassignment-post-freeze-refresh.md` | Added status note for this docs PR |
