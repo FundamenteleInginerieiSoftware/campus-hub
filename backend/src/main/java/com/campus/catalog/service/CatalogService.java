@@ -50,10 +50,9 @@ public class CatalogService implements CatalogApi {
     @Override
     @Transactional(readOnly = true)
     public boolean isBookable(Long assetId) {
-        return assetRepository
-                .findById(assetId)
-                .map(asset -> asset.getStatus() == AssetStatus.AVAILABLE)
-                .orElse(false);
+        // Scalar JPQL query bypasses Hibernate's L1 cache so lockForBooking() + isBookable() always sees
+        // the committed DB status even if an enclosing transaction preloaded the Asset earlier.
+        return assetRepository.existsByIdAndStatus(assetId, AssetStatus.AVAILABLE);
     }
 
     @Override

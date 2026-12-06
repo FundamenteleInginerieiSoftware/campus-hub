@@ -4,6 +4,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -93,6 +94,36 @@ class LiveStreamControllerTest {
         mockMvc.perform(get("/api/v1/live/stream"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+
+        verify(liveStreams).close(12L, emitter);
+        verify(liveStreams, never()).completeAll(12L);
+    }
+
+    @Test
+    void checksTokenVersionWhenAuthenticatedWithJwt() throws Exception {
+        when(currentUser.id()).thenReturn(12L);
+        when(liveStreams.open(12L)).thenReturn(new SseEmitter(60_000L));
+        when(userApi.findActiveRoleForTokenVersion(12L, 3)).thenReturn(Optional.of(Role.STUDENT));
+
+        mockMvc.perform(get("/api/v1/live/stream")
+                        .with(jwt().jwt(j -> j.subject("12").claim("ver", 3))))
+                .andExpect(request().asyncStarted())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+
+        verify(userApi).findActiveRoleForTokenVersion(12L, 3);
+    }
+
+    @Test
+    void rejectsStreamWhenJwtTokenVersionWasRevokedMidRequest() throws Exception {
+        SseEmitter emitter = new SseEmitter(60_000L);
+        when(currentUser.id()).thenReturn(12L);
+        when(liveStreams.open(12L)).thenReturn(emitter);
+        when(userApi.findActiveRoleForTokenVersion(12L, 1)).thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/api/v1/live/stream")
+                        .with(jwt().jwt(j -> j.subject("12").claim("ver", 1))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
 
         verify(liveStreams).close(12L, emitter);
         verify(liveStreams, never()).completeAll(12L);

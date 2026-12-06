@@ -105,7 +105,16 @@ export default function SlotAvailabilityBar({
               onSlotStartTimeChange(null)
               return
             }
-            const nextValid = buildStartTimeOptions(val, slotDuration, now)
+            let nextValid = buildStartTimeOptions(val, slotDuration, now)
+            // Bug fixed (#468): between 19:00 and 19:29 on (Today), 60m has no valid slot while 30m
+            // unlocks 19:30-20:00. Auto-switch duration to 30m so the Time Slot dropdown stays usable.
+            if (nextValid.length === 0 && slotDuration > 30) {
+              const halfHourValid = buildStartTimeOptions(val, 30, now)
+              if (halfHourValid.length > 0) {
+                onSlotDurationChange(30)
+                nextValid = halfHourValid
+              }
+            }
             if (slotStartTime && nextValid.includes(slotStartTime)) {
               return
             }
@@ -144,15 +153,11 @@ export default function SlotAvailabilityBar({
           disabled={!slotDay}
         />
 
-        <Button
-          variant="subtle"
-          color="gray"
-          leftSection={<IconX size={16} />}
-          onClick={onClearSlot}
-          disabled={!slotDay && !slotStartTime}
-        >
-          Clear Slot
-        </Button>
+        {slotDay || slotStartTime ? (
+          <Button variant="subtle" color="gray" leftSection={<IconX size={16} />} onClick={onClearSlot}>
+            Clear slot
+          </Button>
+        ) : null}
       </SimpleGrid>
     </>
   )
