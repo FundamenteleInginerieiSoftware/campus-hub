@@ -24,17 +24,9 @@ import {
   type SavedNotification,
 } from '../api/notifications.ts'
 import ErrorAlert from '../components/ErrorAlert.tsx'
+import { formatDateTime } from '../format/dates.ts'
 
 const PAGE_SIZE = 15
-
-// Backend sends local campus times without offset ("2026-12-03T14:05:19").
-function formatCampusTimestamp(iso: string): string {
-  const [datePart, timePart] = iso.split('T')
-  if (!datePart) return iso
-  const [year, month, day] = datePart.split('-')
-  const hhmm = timePart ? timePart.slice(0, 5) : ''
-  return `${day}.${month}.${year} ${hhmm}`.trim()
-}
 
 function nowIsoStamp(): string {
   return new Date().toISOString()
@@ -258,7 +250,7 @@ export default function NotificationBell() {
                       {item.body}
                     </Text>
                     <Text size="xs" c="dimmed" mt={4} ta="right">
-                      {formatCampusTimestamp(item.createdAt)}
+                      {formatDateTime(item.createdAt)}
                     </Text>
                   </UnstyledButton>
                 )

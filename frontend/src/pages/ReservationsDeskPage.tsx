@@ -35,6 +35,7 @@ import {
   defaultContactSubject,
   parsePositiveUserId,
   searchFor,
+  statusLabel,
   TAB_STATUS,
   timeOf,
   todayInBucharest,
@@ -500,9 +501,10 @@ export default function ReservationsDeskPage() {
             <Group gap="xs" justify="flex-end" wrap="wrap">
               {contactButton}
               {reportButton}
+              {/* Bug fixed (#471, colour rule 7): Return was filled teal while Check out was campus blue.
+                  Fix: use the default campus primary colour so the main row action matches everywhere. */}
               <Button
                 size={actionButtonSize}
-                color="teal"
                 aria-label={`Return ${assetName} from ${studentName}`}
                 loading={busyId === r.id}
                 disabled={busyId !== null ? busyId !== r.id : loading}
@@ -650,29 +652,19 @@ export default function ReservationsDeskPage() {
 }
 
 function StatusBadge({ status }: { status: ReservationStatus }) {
-  // Keeps status pills untruncated ("TO PICK UP") inside narrow columns, phone cards, or four-button rows.
+  // Keeps status pills untruncated ("To pick up") inside narrow columns, phone cards, or four-button rows.
   const style = { minWidth: 'max-content' } as const
-  if (status === 'CONFIRMED')
-    return (
-      <Badge color="campus" style={style}>
-        To pick up
-      </Badge>
-    )
-  if (status === 'CHECKED_OUT')
-    return (
-      <Badge color="teal" style={style}>
-        Out
-      </Badge>
-    )
-  if (status === 'OVERDUE')
-    return (
-      <Badge color="red" style={style}>
-        Overdue
-      </Badge>
-    )
+  const color =
+    status === 'CONFIRMED'
+      ? 'campus'
+      : status === 'CHECKED_OUT'
+        ? 'teal'
+        : status === 'OVERDUE'
+          ? 'red'
+          : 'gray'
   return (
-    <Badge color="gray" style={style}>
-      {status}
+    <Badge color={color} style={style}>
+      {statusLabel(status)}
     </Badge>
   )
 }

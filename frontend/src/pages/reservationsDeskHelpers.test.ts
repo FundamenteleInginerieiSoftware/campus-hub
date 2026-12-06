@@ -2,12 +2,13 @@ import type { IScannerError } from "@yudiel/react-qr-scanner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_SUBJECT_LENGTH } from "../api/notifications.ts";
 import { searchReservations } from "../api/reservationDesk.ts";
-import type { Reservation } from "../api/reservations.ts";
+import type { Reservation, ReservationStatus } from "../api/reservations.ts";
 import {
   cameraMessage,
   defaultContactSubject,
   parsePositiveUserId,
   searchFor,
+  statusLabel,
   timeOf,
   todayInBucharest,
 } from "./reservationsDeskHelpers.ts";
@@ -256,5 +257,44 @@ describe("cameraMessage (reservationsDeskHelpers.ts): what the desk reads when t
     ).toBe(
       "The camera is being used by another app. Close it, or enter the student ID and 6-digit code.",
     );
+  });
+});
+
+describe("statusLabel (reservationsDeskHelpers.ts): sentence-case status badge labels", () => {
+  it("maps every ReservationStatus to its human-readable label", () => {
+    const cases: [ReservationStatus, string][] = [
+      ["CONFIRMED", "To pick up"],
+      ["CHECKED_OUT", "Out"],
+      ["OVERDUE", "Overdue"],
+      ["RETURNED", "Returned"],
+      ["CANCELLED", "Cancelled"],
+      ["FORCE_CANCELLED", "Auto-cancelled"],
+      ["NO_SHOW", "No-show"],
+    ];
+    for (const [status, expected] of cases) {
+      expect(
+        statusLabel(status),
+        `${status} must map to "${expected}"; see reservationsDeskHelpers.statusLabel`,
+      ).toBe(expected);
+    }
+  });
+
+  it("humanizes unknown status strings instead of showing raw SCREAMING_SNAKE_CASE", () => {
+    expect(
+      statusLabel("PENDING_APPROVAL" as ReservationStatus),
+      "unknown multi-word status -> sentence case; see reservationsDeskHelpers.statusLabel",
+    ).toBe("Pending approval");
+    expect(
+      statusLabel("ARCHIVED" as ReservationStatus),
+      "unknown single-word status -> capitalized word; see reservationsDeskHelpers.statusLabel",
+    ).toBe("Archived");
+    expect(
+      statusLabel("toString" as ReservationStatus),
+      "Object.prototype key must not match STATUS_LABELS; see reservationsDeskHelpers.statusLabel",
+    ).toBe("Tostring");
+    expect(
+      statusLabel("   " as ReservationStatus),
+      "blank unknown status -> safe fallback text; see reservationsDeskHelpers.statusLabel",
+    ).toBe("Unknown");
   });
 });

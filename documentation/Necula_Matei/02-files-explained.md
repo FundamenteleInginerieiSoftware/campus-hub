@@ -677,3 +677,10 @@ Result: `./gradlew build` → BUILD SUCCESSFUL, 32 tests (6 after #13, +2 for us
 | File | What it does |
 |---|---|
 | `infra/scripts/demo-prep.sh` | Prepares, checks and resets the teacher demo through the public API: `check` (read-only READY / NOT READY), `prep` (books A and B on Unit 1 as the demo student, checks A out when its window is open), `checkout` (desk check-out of A), `reset` (resolves incidents on the 5 demo oscilloscopes, returns and cancels the demo student's bookings on them). Units found by serial number; `--dry-run` sends nothing. Same settings and secret handling as `demo-data.sh`. |
+
+## Pickup pass redesign (`121-pickup-pass-redesign.md`)
+
+| File | What it does |
+|---|---|
+| `frontend/src/pages/pickupPassHelpers.ts` | Pure display and countdown helpers for `PickupPassPage` (`STEP_SECONDS`, `EXPIRING_SOON_SECONDS`, `formatPickupCode`, `secondsRemaining`, `countdownPercent`, `isExpiringSoon`, `studentInitials`), kept separate so every formatting and warning-window rule is unit-tested. |
+| `frontend/src/pages/pickupPassHelpers.test.ts` | 15 Vitest unit tests covering 6-digit spacing and leading zeros, wall-clock rounding and zero clamping, 0–100% progress bar fill, the 7-second expiring-soon threshold, and student avatar initials/fallback. |

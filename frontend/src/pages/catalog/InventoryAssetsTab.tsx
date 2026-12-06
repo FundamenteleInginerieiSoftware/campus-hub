@@ -27,7 +27,7 @@ import type { PageResponse } from '../../api/types.ts'
 import ErrorAlert from '../../components/ErrorAlert.tsx'
 import PagedTable, { type Column } from '../../components/PagedTable.tsx'
 import AssetQrLabelModal from './AssetQrLabelModal.tsx'
-import { statusBadgeColor } from './assetStatus.ts'
+import { statusBadgeColor, statusLabel } from './assetStatus.ts'
 
 interface InventoryAssetsTabProps {
   categories: Category[]
@@ -287,7 +287,7 @@ export default function InventoryAssetsTab({
       header: 'Status',
       render: (a) => (
         <Badge color={statusBadgeColor(a.status)} variant="light" size="sm">
-          {a.status}
+          {statusLabel(a.status)}
         </Badge>
       ),
     },

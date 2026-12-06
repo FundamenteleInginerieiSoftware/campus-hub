@@ -33,12 +33,20 @@ export default function ResetPasswordPage() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setError(null)
-    // Same rules as Register and Change password (8 characters, 72 bytes); the backend checks again.
-    const problem = passwordProblem(password)
+    // Bug fixed (#471, F12): `required` without `noValidate` showed the browser's native pop-up instead of
+    // inline field errors, and `confirm === password` left `confirmError` empty when both fields were blank.
+    // Fix: use `noValidate` and check empty password and empty confirm explicitly alongside passwordProblem.
+    // Same length/byte rules as Register and Change password (8 characters, 72 bytes); the backend checks again.
+    const problem = password === '' ? 'Enter a new password.' : passwordProblem(password)
     setPasswordError(problem)
-    const mismatch = confirm === password ? null : 'The two passwords are not the same.'
-    setConfirmError(mismatch)
-    if (problem || mismatch) {
+    const confirmProblem =
+      confirm === ''
+        ? 'Repeat the new password.'
+        : confirm === password
+          ? null
+          : 'The two passwords are not the same.'
+    setConfirmError(confirmProblem)
+    if (problem || confirmProblem) {
       return
     }
 
@@ -94,7 +102,7 @@ export default function ResetPasswordPage() {
 
   return (
     <AuthLayout title="Set a new password" subtitle="Choose a new password for your account.">
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} noValidate>
         <Stack>
           {error && <Alert color="red">{error}</Alert>}
           <PasswordInput
