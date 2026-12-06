@@ -1,6 +1,6 @@
 # Operational Runbook — Campus Equipment & Incident Hub
 
-**Owner:** Matei Necula (Member 1: cloud, security, auth) · **Verified against:** `main` (`64368b95`, 5 Dec 2026)  
+**Owner:** Matei Necula (Member 1: cloud, security, auth) · **Verified against:** `main` (`f79ed8a5`, 6 Dec 2026, tag `v0.2.0`)  
 **See also:** [`docs/report/aws-and-cicd.md`](report/aws-and-cicd.md), [`docs/report/security.md`](report/security.md), [`docs/testing/defense-playbook.md`](testing/defense-playbook.md)
 
 Every command below uses region **`eu-central-1`** (ADR-005) and matches the live Terraform resources in [`infra/`](../infra/). Run AWS CLI commands from the repository root with `terraform-admin` credentials configured in `~/.aws/credentials`.
@@ -82,6 +82,8 @@ DEMO_STUDENT_EMAIL=<an inbox you can read> infra/scripts/demo-data.sh
 ```
 
 The last lines name the asset to book and break in the rehearsal (`RIGOL-DS1054Z-001`) and its substitute. Details: `documentation/Necula_Matei/76-demo-data-script.md`.
+
+**Reset between demo runs.** Steps for AWS and local (resolve the incident, return booking A on the desk, cancel the moved booking B) are in [`docs/demo-script.md` §4b](demo-script.md). The UI cleanup script of the 6 Dec rehearsal (doc 112) can miss the moved booking: cancel it as the student with `POST /api/v1/reservations/{id}/cancel`, or look in My reservations before the next run.
 
 ---
 
