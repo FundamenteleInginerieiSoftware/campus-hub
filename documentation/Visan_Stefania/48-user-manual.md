@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead; the user manual is my W11 deliverable, `docs/whats-left.md` §8)
 **Date:** 2026-12-07
 **Files:** `docs/user-manual.md` (new), `docs/screenshots/manual/*.png` (new), `docs/status-notes/Visan_Stefania/docs-user-manual-final.md`, this folder's README
-**PR:** #PR (Refs #467 P2-11)
+**PR:** #550 (Refs #467 P2-11)
 
 ---
 
