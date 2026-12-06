@@ -30,24 +30,11 @@ import {
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useAuth } from '../auth/useAuth.ts'
-import { getAsset, retireAsset, type Asset, type AssetStatus } from '../api/catalog.ts'
+import { getAsset, retireAsset, type Asset } from '../api/catalog.ts'
 import CalendarBookingView from '../components/CalendarBookingView.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import AssetQrLabelModal from './catalog/AssetQrLabelModal.tsx'
-import { statusBadgeColor } from './catalog/assetStatus.ts'
-
-function statusLabel(status: AssetStatus): string {
-  switch (status) {
-    case 'AVAILABLE':
-      return 'Available for Booking'
-    case 'UNDER_MAINTENANCE':
-      return 'Under Maintenance'
-    case 'RETIRED':
-      return 'Retired / Decommissioned'
-    default:
-      return status
-  }
-}
+import { statusBadgeColor, statusLabel } from './catalog/assetStatus.ts'
 
 export default function AssetDetailsPage() {
   const { id } = useParams<{ id: string }>()

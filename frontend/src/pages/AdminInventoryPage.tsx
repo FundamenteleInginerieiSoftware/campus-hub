@@ -37,8 +37,8 @@ export default function AdminInventoryPage() {
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Inventory Management"
-        description="Admin dashboard for provisioning equipment assets, managing laboratory categories, and lab locations."
+        title="Inventory"
+        description="Add, edit and retire equipment, categories and lab rooms."
       />
 
       {error ? <ErrorAlert error={error} /> : null}
