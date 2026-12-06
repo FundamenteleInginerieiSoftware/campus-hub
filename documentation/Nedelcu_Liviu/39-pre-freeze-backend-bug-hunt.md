@@ -5,7 +5,7 @@ Issue: #468 (5 Dec pre-freeze bug hunt items #1, #2, #6, #11)
 
 ---
 
-## Part 1: What changed and why (plain language)
+## Part 1: In simple terms
 
 Four verified backend bugs from the 5 December pre-freeze audit were fixed:
 
@@ -16,7 +16,7 @@ Four verified backend bugs from the 5 December pre-freeze audit were fixed:
 
 ---
 
-## Part 2: Technical notes (for the defense)
+## Part 2: Technical details
 
 - **`CatalogService.isBookable` / `AssetRepository.existsByIdAndStatus` (#468 bug #1):**
   - Added `@Query("SELECT count(a) > 0 FROM Asset a WHERE a.id = :id AND a.status = :status") boolean existsByIdAndStatus(Long id, AssetStatus status)` and called it from `CatalogService.isBookable(Long)`. Scalar JPQL bypasses Hibernate's L1 entity cache, providing defense in depth alongside Matei's `#507`.
