@@ -148,6 +148,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 120 | [120-desk-and-auth-a11y-fixes.md](120-desk-and-auth-a11y-fixes.md) | Reservations desk **Return** button colour + `statusLabel` fallback (`StatusBadge`), and `ForgotPasswordPage` / `ResetPasswordPage` `noValidate` + inline field errors (#471, F12) | #545 |
 | 121 | [121-pickup-pass-redesign.md](121-pickup-pass-redesign.md) | Pickup pass page redesign: centered 2-zone layout (pass card + desk guide), student identity from `useAuth()`, slim 30 s countdown bar with 7 s orange warning, Copy code, Full-screen QR modal, My reservations link, and 15 helper Vitest tests | #546 |
 | 122 | [122-weekly-fold-progress-wiki-6-dec.md](122-weekly-fold-progress-wiki-6-dec.md) | Nightly fold of 18 status notes (`#529–#546`) into `docs/status.md` and `docs/whats-left.md`, plus calibrated refresh of `PROGRESS.md`, 5 `progress-*.svg` pictures, and `README.md` to `3cc10f87` (407 PRs, 871 reviews, 1,684 JUnit + 100 Vitest tests); auto-syncs the GitHub Wiki | #547 |
+| 123 | [123-readme-presentation-frontpage.md](123-readme-presentation-frontpage.md) | Rewrote root `README.md` (300 → 141 lines) into a concise presentation front page deferring Week 1 onboarding to `CONTRIBUTING.md`/`AGENTS.md` and technical deep dives to the GitHub Wiki / `PROGRESS.md` | TBD |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
