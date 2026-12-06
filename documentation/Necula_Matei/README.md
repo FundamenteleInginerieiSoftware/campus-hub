@@ -138,6 +138,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 110 | [110-desk-userid-param.md](110-desk-userid-param.md) | Admin reservations desk opens already filtered to one student with `?userId=N` (same filter and banner as "Scan student pass"); invalid ids ignored; the param is removed when the filter is cleared or replaced. For the Users page link (#471, F23) | #518 |
 | 111 | [111-desk-shared-date-format.md](111-desk-shared-date-format.md) | Admin reservations desk shows dates in the shared app format ("4 Nov 2026") from Stefania's `format/dates.ts` instead of its own `04.11.2026`; unused `dayOf` and its tests removed. Design review F6 (#467) | #527 |
 | 112 | [112-aws-rehearsal-6-dec.md](112-aws-rehearsal-6-dec.md) | Write-up of the 6 Dec AWS rehearsal of the M2 chain on the live app: booking, damage report, same-model reassignment, live toast, reassignment log, photo in S3, Bucharest times; cleanup.mjs problem and workaround; SES e-mail and two-tab toast check still open (#471 item 3) | #528 |
+| 114 | [114-agents-post-freeze-6-dec.md](114-agents-post-freeze-6-dec.md) | Post-freeze sync of `AGENTS.md` (6 Dec): §7 date line, §8 plan status (M2 `v0.2.0` tagged, freeze Mon 7 Dec), §9 adds `UserTokensRevokedEvent` and `ReservationApi.findOwnerIdsByReservationIds` | #529 |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
