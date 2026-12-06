@@ -2,7 +2,7 @@
 
 What each member has already built, by module, with the PR numbers. **What is still to do: [`whats-left.md`](whats-left.md).** Per-member detail and timeline: [`../PROGRESS.md`](../PROGRESS.md).
 
-**Last synced Sun 6 Dec 2026, `main` at `f79ed8a5`; M2 `v0.2.0` tagged on that commit (6 Dec).** Feature freeze + teacher demo Mon 7 Dec; W11 items due Fri 11 Dec; defense `v1.0.0` in W12.
+**Last synced Sun 6 Dec 2026 night, `main` at `3cc10f87` (after `#529–#546`); M2 `v0.2.0` tagged on `f79ed8a5` (6 Dec).** Feature freeze + teacher demo Mon 7 Dec; W11 items due Fri 11 Dec; defense `v1.0.0` in W12.
 
 **How this file is kept current (since 4 Dec 2026, `docs/decisions.md` §1):** PRs don't edit this file. Each PR adds one small note in [`status-notes/`](status-notes/README.md); once a week Matei runs `python3 scripts/fold-status.py`, which copies the notes into "Landed since 4 Dec 2026" below, one line per PR, and deletes them. **So `docs/status-notes/` is almost empty most of the time: that is normal, the status is this file.**
 
@@ -35,6 +35,15 @@ One line per PR, copied from the status notes by the weekly fold (newest at the 
 - desk opens filtered by ?userId= (#518)
 - desk shows dates in the shared app format (#527)
 - AWS rehearsal of the M2 chain written up (#528)
+- AGENTS.md synced after M2 v0.2.0: plan status (§7, §8) and §9 contracts checked against main (#529)
+- weekly fold of 22 notes, M2 v0.2.0 tag and feature freeze recorded in status, whats-left and decisions (#530)
+- my personal docs index completed (PR numbers, doc 112 e-mail result) and report-section summary doc 117 (#531)
+- Matei's own docs checked against main after the 5-6 Dec fixes: api-contract rows, security and AWS chapters, runbook, diagrams (#532)
+- refreshed PROGRESS.md, the progress SVGs and the README to 6 Dec main f79ed8a5 after the v0.2.0 tag, counts re-measured (#533)
+- component and deployment diagrams re-rendered from the updated sources (#534)
+- demo-prep.sh check/prep/checkout/reset for the AWS demo (#535)
+- fixed Reservations desk Return button colour + status label fallback, and Forgot/ResetPassword inline validation (noValidate) (#545)
+- redesigned Pickup pass page with centered 2-zone layout, slim countdown, Copy code, Full-screen QR modal, and helper unit tests (#546)
 
 ### Liviu Nedelcu
 
@@ -47,6 +56,8 @@ One line per PR, copied from the status notes by the weekly fold (newest at the 
 - #468 post-freeze docs refresh (database-er.mmd 16 tables, catalog-and-common-class.mmd, catalog.md, common.md, api-contract.md + Category/LabRoom Swagger, catalog-and-shared-services.md) (#526)
 - #468 5 Dec pre-freeze backend bug-hunt fixes #1 (CatalogService.isBookable scalar JPQL bypassing L1 cache), #2 (UserTokensRevokedLiveStreamListener + LiveStreamController tokenVersion guard), #6 (MultipartException -> 400 MALFORMED_REQUEST), and #11 (GlobalExceptionHandler preserves ErrorResponse headers like Allow on 405) (#523)
 - #468 5 Dec frontend bug-hunt items (#3-#5, #7-#10, #12), 5 Dec design review P1 items (F3 phone collapsible filters, retired card opacity, bell Popover.Target) + P2 a11y contrast fixes, and 5 Vitest unit tests for parseSseChunk (#468 P2-12b) (#525)
+- #468 display polish — shared asset status labels (F7), human-readable audit action labels (F18), shared formatDateTime in NotificationBell and AdminAuditLogPage (F6), Inventory subtitle (F10), and Catalog under-repair Details link (F33) (#543)
+- fixed AssetQrLabelModal printing by printing through an isolated hidden iframe built with DOM APIs instead of @media print inside Mantine Modal (#544)
 
 ### Calin Murariu
 
@@ -57,6 +68,9 @@ One line per PR, copied from the status notes by the weekly fold (newest at the 
 - Backend pre-freeze bug-hunt fixes on #469 (items 1-5, 7, 9, 12-14: sweep TOCTOU checks, 409 BOOKING_OWNER_DISABLED on desk check-out, transfer waitlist cleanup, retired anti-probing 404, native hold expiry FOR UPDATE SKIP LOCKED, batch/cached feed & simulator queries, extend hold confirmation, fk_reassignment_log_incident, tighter ArchUnit rules, Clock & Swagger/api-contract.md sync) (#515)
 - optional incidentId/outcome filters and batch userId on GET /api/v1/admin/reassignments, #506 sticky-bar alert nit, and manual Narrator pass check-off (#520)
 - PR #520 review follow-ups (DataJpaTest Specification coverage, single getLogs overload, null/empty + non-empty ReservationApi tests, SubstituteStrategy default PIT coverage, restored docs/api-contract.md, reverted direct whats-left edit); manual Narrator pass already in #520 note (#522)
+- Aligned reservation primary/light button colours with campus blue and mapped raw asset status badge in CalendarBookingView (#538)
+- Post-freeze docs refresh for reservations/reassignment report chapter, test-plan Vitest counts, and personal docs index (#540, Refs #469)
+- Aligned test-plan.md Tier 3 PITest baseline with 4 Dec numbers, added report-section summary (91), and consolidated Romanian defense study notes into defense-study-guide-ro.md with AGENTS §6 doc 90 (#542, Refs #469)
 
 ### Stefania
 
@@ -75,6 +89,10 @@ One line per PR, copied from the status notes by the weekly fold (newest at the 
 - incident queue most urgent first on Open / In repair (Critical to Low, then oldest), `reporterId` filter on `GET /api/v1/admin/incidents` with a "Reports" link on Users, "Change role" confirm in campus blue and two colour-rule exceptions (#514, Refs #467)
 - "Affected bookings" card on Incident details (admins, critique F40), Student column + Outcome filter on the Reassignment log with booking / student links to the Reservations desk (F41), "Bookings" link on Users (F23), on Calin's #520 and Matei's #518 (#524, Refs #467)
 - test-account buttons on Login look like buttons, not inputs: light grey, no border, person icon and "Fill" (critique F38) (#521, Refs #467)
+- Matei's 5 Dec bug hunt on #467: incident photo read from storage outside the DB transaction, ErrorBoundary around lazy pages, Users steps back from an empty page, token kept in memory when storage is blocked, startup check can't override a fresh login, `NOTIFICATION_NOT_FOUND` text; accessible names match the visible text on the account card and "Read full report" (Calin's Lighthouse note) (#541, Refs #467, #469)
+- Login panel text in full white instead of `opacity={0.9}`, and the "Was it working?" Send button in campus blue instead of red (5 Dec audit, colour rules) (#536, Refs #467)
+- post-freeze refresh of my report chapter `docs/report/incidents-and-frontend.md` (queue order, reporter filter, photo outside the transaction, "Was it working?", theme and date rules, Affected bookings, log filters, design review, Vitest, test counts of 6 Dec) and `docs/modules/incident.md` (public API, admin queue, how to test); Matei's 5–6 Dec doc notes: full routes table in `docs/modules/frontend.md`, `MALFORMED_REQUEST` / `INVALID_PARAMETER` / disable `token_version` in `docs/api-contract.md`, E2E checks N1–N8, demo-script rehearsal line (#537, Refs #467)
+- every coloured text (`c="teal"`, `c="red"`, `c="blue"`… and `c="campus"`) reaches WCAG AA in both themes through `--mantine-color-<name>-text` in `theme.ts`, so Calin's booking panel and waitlist texts pass without code changes (#539, Refs #467, #469)
 
 ## On `main` until 4 Dec 2026, by module
 
@@ -295,10 +313,10 @@ One line per PR, copied from the status notes by the weekly fold (newest at the 
   - graceful shutdown fits the deploy stop window (#387)
   - deploy role can read its own ECR images (`ecr:BatchGetImage`), first live `deploy.yml` run green (#434)
   - W10 ops on AWS: load smoke test, 429/origin-header checks, graceful stop, RDS restore drill, cost check, demo data loaded (#437).
-- **Open PRs** (6 Dec): none. Live list: `gh pr list`. Closed without merging: Calin's off-plan #255, #256, #258, #260, #265; his drafts #58, #59, #61 came back as new PRs (decided 20 Nov, #321, #323) and are merged.
-- **Open issues** (6 Dec): #471 Matei, #469 Calin, #468 Liviu, #467 Stefania (everything left before M2: 3 Dec audit + open items), plus #409 ("Was it working?", Stefania — code on `main`, ready to close). Live list: `gh issue list`.
-- **M1 ✅:** the full M1 flow was run on a fresh database (API + browser) and `v0.1.0` is tagged on `b81e400` (11 Nov). **M2 ✅:** `v0.2.0` is tagged on `f79ed8a5` (6 Dec) after the AWS rehearsal of the whole chain passed on CloudFront (doc 112, #528). **Feature freeze + teacher demo: Mon 7 Dec** (tests, bugs and docs only); W11 items due Fri 11 Dec; defense `v1.0.0` in W12. Details per member: `docs/whats-left.md`.
-- **Next for Matei:** teacher demo + feature freeze Mon 7 Dec; rest of his checklist #471 (demo video v3, second rehearsal + break-it drill, `terraform destroy` after grading); weekly fold of the status notes.
+- **Open PRs** (6 Dec night): **none** (all `#529–#546` merged on 6 Dec). Live list: `gh pr list`. Closed without merging: Calin's off-plan #255, #256, #258, #260, #265; his drafts #58, #59, #61 came back as new PRs (decided 20 Nov, #321, #323) and are merged.
+- **Open issues** (6 Dec night, `118 / 121` closed): **3** — #467 Stefania, #468 Liviu, #471 Matei (W11 checklists; #469 Calin and #409 Stefania now closed). Live list: `gh issue list`.
+- **M1 ✅:** the full M1 flow was run on a fresh database (API + browser) and `v0.1.0` is tagged on `b81e400` (11 Nov). **M2 ✅:** `v0.2.0` is tagged on `f79ed8a5` (6 Dec) after the AWS rehearsal of the whole chain passed on CloudFront (doc 112, #528); post-tag polish `#529–#546` is also deployed on AWS CloudFront (`3cc10f87`, health `200`). **Feature freeze + teacher demo: Mon 7 Dec** (tests, bugs and docs only); W11 items due Fri 11 Dec; defense `v1.0.0` in W12. Details per member: `docs/whats-left.md`.
+- **Next for Matei:** teacher demo + feature freeze Mon 7 Dec; W11 items due Fri 11 Dec on #471 (demo video v3, 2nd rehearsal + break-it drill, drop the `docs-check` old-way branch); post-defense (`terraform destroy` after grading).
 - **Prototype demo:**
   - a Swagger run on a fresh database: login → admin creates assets → book → same slot again 409 → report an incident → asset `UNDER_MAINTENANCE` → booking it 409, and its future bookings move to a substitute. **All of it is on `main`**, checked on every build by `DemoFlowIT` (#181)
   - `POST /incidents` also needs `severity` (e.g. `HIGH`).
