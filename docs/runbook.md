@@ -85,6 +85,18 @@ The last lines name the asset to book and break in the rehearsal (`RIGOL-DS1054Z
 
 **Reset between demo runs.** Steps for AWS and local (resolve the incident, return booking A on the desk, cancel the moved booking B) are in [`docs/demo-script.md` §4b](demo-script.md). The UI cleanup script of the 6 Dec rehearsal (doc 112) can miss the moved booking: cancel it as the student with `POST /api/v1/reservations/{id}/cancel`, or look in My reservations before the next run.
 
+**Demo prep, check and reset by script (teacher demo, 7 Dec).** `infra/scripts/demo-prep.sh` does `docs/demo-script.md` P2, P3, P5 and §4b through the API. Same settings as `demo-data.sh` (URL and admin login from `terraform output` / SSM; `DEMO_STUDENT_EMAIL` and `DEMO_STUDENT_PASSWORD` required). It only touches the demo student's bookings and the 5 demo oscilloscopes (found by serial number); `--dry-run` sends nothing.
+
+```bash
+infra/scripts/demo-prep.sh check        # read-only: READY for prep, READY for the demo, or NOT READY + reasons
+infra/scripts/demo-prep.sh prep         # book A (next half hour, 1 h) and B (16:00-17:00) on Unit 1; check A out if its window is open
+infra/scripts/demo-prep.sh prep --date 2026-12-07 --a 14:30 --b 16:00   # other day / times (1 h each, campus time)
+infra/scripts/demo-prep.sh checkout     # check out booking A on the desk (15 min before to 30 min after its start)
+infra/scripts/demo-prep.sh reset        # resolve incidents on the 5 units ("Demo reset"), return A, cancel B, then check
+```
+
+Every run logs in twice (admin + student): don't loop it, the login limit counts per IP (§3). Details: `documentation/Necula_Matei/119-demo-prep-script.md`.
+
 ---
 
 ## 4. Trigger a Deploy or Roll Back to an Older Commit SHA
