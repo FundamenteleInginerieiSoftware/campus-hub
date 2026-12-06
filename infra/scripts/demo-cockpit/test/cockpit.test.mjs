@@ -3333,3 +3333,163 @@ describe('demo-cockpit.mjs (BFF server & security)', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Task 5: Interactive Presenter Cockpit UI — static DOM safety, CSP & assets
+// ---------------------------------------------------------------------------
+
+describe('demo-cockpit public UI (DOM safety, CSP & Lab Cue Desk assets)', () => {
+  const publicDir = path.resolve(TEST_DIR, '../public');
+
+  it('public/app.js passes strict static DOM-safety, storage-free, and syntax checks', async () => {
+    const appJsPath = path.join(publicDir, 'app.js');
+    const js = await fs.readFile(appJsPath, 'utf8');
+
+    assert.equal(
+      /\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval|alert|confirm|prompt)\s*[=(]/.test(js),
+      false,
+      'app.js must never call or assign unsafe DOM/eval/dialog sinks',
+    );
+    assert.equal(
+      /\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b/.test(js),
+      false,
+      'app.js must not reference unsafe DOM insertion APIs',
+    );
+    assert.equal(/\bnew\s+Function\b/.test(js), false, 'app.js must not use new Function');
+    assert.equal(
+      /\b(localStorage|sessionStorage)\b/.test(js),
+      false,
+      'app.js must not store state or overrides in browser storage',
+    );
+
+    // Must wire CSRF token, same-origin credentials, safe URL checks, and polling pause/cleanup
+    assert.match(js, /meta\[name="cockpit-token"\]/);
+    assert.match(js, /X-Cockpit-Token/);
+    assert.match(js, /credentials:\s*'same-origin'/);
+    assert.match(js, /protocol\s*!==\s*'http:'|protocol\s*===\s*'http:'/);
+    assert.match(js, /document\.hidden/);
+    assert.match(js, /visibilitychange/);
+
+    // Verify ES module syntax parses cleanly in Node 24
+    await execFileAsync(process.execPath, ['--check', appJsPath]);
+  });
+
+  it('public/index.html has zero inline scripts, inline styles, or on* handlers and preserves cockpit token meta', async () => {
+    const html = await fs.readFile(path.join(publicDir, 'index.html'), 'utf8');
+
+    assert.equal(
+      html.includes('<meta name="cockpit-token" content="__COCKPIT_TOKEN__">'),
+      true,
+      'index.html must include the __COCKPIT_TOKEN__ meta placeholder',
+    );
+    assert.equal(
+      /<script(?![^>]*\bsrc=)[^>]*>/i.test(html),
+      false,
+      'index.html must not contain inline <script> tags',
+    );
+    const scriptBodies = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+    assert.ok(scriptBodies.length >= 1, 'index.html must load /app.js');
+    for (const match of scriptBodies) {
+      assert.equal(match[1].trim(), '', 'external <script> tag must have an empty body');
+    }
+    assert.equal(/\son[a-z]+\s*=/i.test(html), false, 'index.html must not contain inline on* handlers');
+    assert.equal(/\sstyle\s*=/i.test(html), false, 'index.html must not contain inline style= attributes');
+    assert.match(html, /<link\s+rel="stylesheet"\s+href="\/styles\.css">/);
+    assert.match(html, /<script\s+type="module"\s+src="\/app\.js"><\/script>/);
+    assert.match(html, /<dialog\b/);
+
+    // Every getElementById() in app.js must match a declared id in index.html
+    const js = await fs.readFile(path.join(publicDir, 'app.js'), 'utf8');
+    const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+    const jsIds = [...js.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)].map((m) => m[1]);
+    assert.ok(jsIds.length > 0, 'app.js must bind DOM elements');
+    const missingIds = jsIds.filter((id) => !htmlIds.has(id));
+    assert.deepEqual(missingIds, [], 'Every getElementById() target must exist in index.html');
+  });
+
+  it('public/styles.css defines the Lab Cue Desk palette tokens, focus outline, reduced motion, and 980px responsive rule', async () => {
+    const css = await fs.readFile(path.join(publicDir, 'styles.css'), 'utf8');
+
+    for (const tokenPair of [
+      '--bg: #F6F7F4',
+      '--surface: #FFFFFF',
+      '--surface-alt: #EFF1EC',
+      '--border: #D8DFD5',
+      '--ink: #1C232B',
+      '--muted: #566270',
+      '--ch-a: #1F5E8C',
+      '--ch-a-bg: #EBF3F9',
+      '--ch-b: #B85D19',
+      '--ch-b-bg: #FDF1E6',
+      '--ok: #1D7A4C',
+      '--ok-bg: #E8F6EE',
+      '--warn: #9A640E',
+      '--warn-bg: #FDF5DF',
+      '--danger: #B9382C',
+      '--danger-bg: #FCECEB',
+    ]) {
+      assert.equal(css.includes(tokenPair), true, `styles.css missing palette token "${tokenPair}"`);
+    }
+
+    assert.match(css, /:focus-visible/);
+    assert.match(css, /prefers-reduced-motion:\s*reduce/);
+    assert.match(css, /980px/);
+  });
+
+  it('serves /, /styles.css, and /app.js with 200, proper Content-Type, strict CSP headers, and runtime token injection', async () => {
+    const deps = createMockCockpitDeps();
+    const handle = await startCockpitServer({
+      port: 0,
+      initialConfig: {
+        target: 'aws',
+        baseUrl: 'https://campus.example.edu',
+        adminEmail: 'admin@campus.edu',
+        adminPassword: 'secret-admin-password',
+        studentEmail: 'student@campus.edu',
+        studentPassword: 'secret-student-password',
+        sources: { baseUrl: 'env' },
+      },
+      controllerFactory: deps.controllerFactory,
+      driverFactory: deps.driverFactory,
+    });
+
+    try {
+      const checks = [
+        { reqPath: '/', type: /^text\/html;\s*charset=utf-8$/i },
+        { reqPath: '/styles.css', type: /^text\/css;\s*charset=utf-8$/i },
+        { reqPath: '/app.js', type: /^application\/javascript;\s*charset=utf-8$/i },
+      ];
+
+      for (const { reqPath, type } of checks) {
+        const res = await fetch(`${handle.url}${reqPath}`);
+        assert.equal(res.status, 200, `GET ${reqPath} expected 200`);
+        assert.match(res.headers.get('content-type') || '', type);
+        const csp = res.headers.get('content-security-policy') || '';
+        assert.equal(csp.includes("default-src 'self'"), true);
+        assert.equal(csp.includes("script-src 'self'"), true);
+        assert.equal(csp.includes("style-src 'self'"), true);
+        assert.equal(csp.includes('unsafe-inline'), false);
+        assert.equal(csp.includes('unsafe-eval'), false);
+        assert.equal(res.headers.get('x-frame-options'), 'DENY');
+        assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+        assert.equal(res.headers.get('cache-control'), 'no-store');
+
+        const body = await res.text();
+        if (reqPath === '/') {
+          assert.equal(
+            body.includes(`<meta name="cockpit-token" content="${handle.cockpitToken}">`),
+            true,
+            'GET / must inject runtime cockpit token',
+          );
+          assert.equal(body.includes('__COCKPIT_TOKEN__'), false, 'GET / must replace placeholder');
+        } else if (reqPath === '/styles.css') {
+          assert.equal(body.includes('--ch-a: #1F5E8C'), true);
+        } else {
+          assert.equal(body.includes('X-Cockpit-Token'), true);
+        }
+      }
+    } finally {
+      await handle.close();
+    }
+  });
+});
