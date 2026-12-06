@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError } from '../api/client.ts'
 import { errorMessage } from '../api/errorMessages.ts'
+import { statusBadgeColor } from '../pages/catalog/assetStatus.ts'
 import './CalendarBookingView.css'
 import {
   checkAvailability,
@@ -455,7 +456,7 @@ export default function CalendarBookingView({
               <Box />
             )}
 
-            <Badge size="lg" color={asset.status === 'AVAILABLE' ? 'green' : 'orange'}>
+            <Badge size="lg" color={statusBadgeColor(asset.status)}>
               {asset.status === 'AVAILABLE'
                 ? 'Available for booking'
                 : asset.status === 'UNDER_MAINTENANCE'

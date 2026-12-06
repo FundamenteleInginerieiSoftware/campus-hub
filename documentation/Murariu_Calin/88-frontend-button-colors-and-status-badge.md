@@ -16,7 +16,7 @@ Following Stefania's post-freeze review on `#469`, this small UI cleanup aligns 
 | `frontend/src/components/reservation/TransferReservationModal.tsx` | Removed `color="violet"` from **Send transfer offer** so it uses the default `campus` primary colour |
 | `frontend/src/components/reservation/BookingConfirmationPanel.tsx` | Removed `color="blue"` from light **Next free slots** and **Waitlist** buttons so they use `campus` |
 | `frontend/src/components/reservation/reservationColumns.tsx` | Removed `color="blue"` from light **Extend** button so it uses `campus` |
-| `frontend/src/components/CalendarBookingView.tsx` | Mapped `asset.status` in the header `<Badge>` to `'Available for booking'`, `'Under maintenance'`, or `'Retired'` instead of rendering raw enum values |
+| `frontend/src/components/CalendarBookingView.tsx` | Mapped `asset.status` in the header `<Badge>` to `'Available for booking'`, `'Under maintenance'`, or `'Retired'` and used Liviu's `statusBadgeColor(asset.status)` helper (`teal` / `yellow` / `gray`) |
 | `frontend/src/components/reservation/CalendarWeekGrid.tsx` | Removed redundant `aria-label="Select ..."` on the phone day-picker `<Button>` and added a space node between its `<span>` children so the accessible name matches the visible label (`label-content-name-mismatch`) |
 
 Verified with `npm run lint`, `npm test`, and `npm run build`.
