@@ -250,7 +250,6 @@ export function renderActionsCell(
           <Button
             size="xs"
             variant="light"
-            color="blue"
             aria-label={`Extend reservation for ${assetName}`}
             leftSection={<IconClockPlus size={14} />}
             onClick={() => onOpenModal({ kind: 'extend', reservation: r })}
