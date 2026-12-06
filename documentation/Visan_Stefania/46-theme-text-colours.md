@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead, theme)
 **Date:** 2026-12-06
 **Files:** `frontend/src/theme.ts`, `docs/modules/frontend.md` (Dates and badges, rule 3), `docs/status-notes/Visan_Stefania/fix-frontend-theme-text-colours.md`, this folder's README
-**PR:** #PR (Refs #467, #469; the 6 Dec frontend check posted on #467–#471)
+**PR:** #539 (Refs #467, #469; the 6 Dec frontend check posted on #467–#471)
 
 ---
 
