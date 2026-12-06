@@ -1939,6 +1939,8 @@ function createFakePlaywright({
   toastText = 'Reservation Reassigned: Your reservation #202 has been moved from Rigol DS1054Z Digital Oscilloscope 1 to Rigol DS1054Z Digital Oscilloscope 2',
   movedInitiallyVisible = true,
   toastWaitDelayMs = 15,
+  launchDelayMs = 0,
+  failAdminLoginMessage = null,
 } = {}) {
   const events = [];
   const launches = [];
@@ -1961,6 +1963,13 @@ function createFakePlaywright({
     toastTriggeredA = true;
     const waiting = toastWaitersA.splice(0);
     for (const w of waiting) w.resolve();
+  }
+
+  function resolveToastWaiterAt(index, nextText) {
+    if (nextText !== undefined) toastText = nextText;
+    toastTriggeredA = true;
+    const w = toastWaitersA[index];
+    if (w) w.resolve();
   }
 
   function makePage(side) {
@@ -1995,13 +2004,16 @@ function createFakePlaywright({
           events.push({ side, action: 'click', target: selDesc });
           const optName = opts?.name instanceof RegExp ? opts.name.source : String(opts?.name ?? '');
           if (side === 'B') {
+            if (side === 'B' && kind === 'role' && arg === 'button' && optName === 'Sign in' && failAdminLoginMessage) {
+              throw new Error(failAdminLoginMessage);
+            }
             if (/Report damage for Rigol DS1054Z Digital Oscilloscope 1/i.test(optName)) {
               dialogOpenB = true;
             }
             if (String(arg).endsWith('->button') && optName === 'Report') {
               dialogOpenB = false;
               reportedNoticeVisibleB = Boolean(reportIncidentNotice);
-              if (emitToastOnReport) {
+              if (emitToastOnReport === true) {
                 setTimeout(triggerToastA, toastWaitDelayMs);
               }
             }
@@ -2029,14 +2041,20 @@ function createFakePlaywright({
         },
         async waitFor(waitOpts = {}) {
           events.push({ side, action: 'waitFor', target: selDesc });
+          if (side === 'B' && /Incident #/i.test(String(arg))) {
+            if (reportIncidentNotice === null) {
+              throw new Error('Timeout waiting for incident notice');
+            }
+            return;
+          }
           if (side === 'A' && String(arg).includes('.mantine-Notification-root')) {
-            if (toastTriggeredA) return;
+            if (emitToastOnReport !== 'manual' && toastTriggeredA) return;
             await new Promise((resolve, reject) => {
               const timeoutMs = waitOpts?.timeout ?? 500;
               const timer = setTimeout(() => {
                 toastWaitersA = toastWaitersA.filter((w) => w.resolve !== onDone);
                 reject(new Error('Timeout waiting for notification toast'));
-              }, Math.min(timeoutMs, 120));
+              }, Math.min(timeoutMs, emitToastOnReport === 'manual' ? 1000 : 80));
               function onDone() {
                 clearTimeout(timer);
                 resolve();
@@ -2068,7 +2086,8 @@ function createFakePlaywright({
           }
           return true;
         },
-        async textContent() {
+        async textContent(tcOpts) {
+          events.push({ side, action: 'textContent', target: selDesc, opts: tcOpts });
           if (side === 'B' && String(arg).includes('Incident #')) {
             return reportIncidentNotice;
           }
@@ -2135,6 +2154,9 @@ function createFakePlaywright({
   const pw = {
     chromium: {
       async launch(launchOpts) {
+        if (launchDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, launchDelayMs));
+        }
         const side = launchCount === 0 ? 'A' : 'B';
         launchCount += 1;
         launches.push({ side, launchOpts });
@@ -2178,6 +2200,8 @@ function createFakePlaywright({
     launches,
     initScripts,
     uploads,
+    toastWaitersA,
+    resolveToastWaiterAt,
     simulateManualCloseA() {
       closedA = true;
     },
@@ -2292,6 +2316,15 @@ describe('driver.mjs', () => {
     assert.equal(launchedStatus.windowAOpen, true);
     assert.equal(launchedStatus.windowBOpen, true);
     assert.equal(fake.launches.length, 2);
+
+    // SSE stream listener must be registered AFTER loginAt (waitForURL) and BEFORE goto(/reservations)
+    const loginUrlIdx = fake.events.findIndex((e) => e.side === 'A' && e.action === 'waitForURL');
+    const sseWaitIdx = fake.events.findIndex((e) => e.side === 'A' && e.action === 'waitForResponse');
+    const reservationsGotoIdx = fake.events.findIndex(
+      (e) => e.side === 'A' && e.action === 'goto' && e.url === 'https://demo.example.com/reservations',
+    );
+    assert.ok(loginUrlIdx >= 0 && sseWaitIdx > loginUrlIdx, 'SSE waitForResponse must start after loginAt');
+    assert.ok(reservationsGotoIdx > sseWaitIdx, 'SSE waitForResponse must start before goto(/reservations)');
     assert.equal(fake.launches[0].launchOpts.headless, false);
     assert.ok(fake.launches[0].launchOpts.args.includes('--window-position=0,0'));
     assert.ok(fake.launches[1].launchOpts.args.includes('--window-position=960,0'));
@@ -2444,6 +2477,120 @@ describe('driver.mjs', () => {
 
     // Unknown variant fails cleanly
     assert.equal((await driver.driveVariant('unknown')).ok, false);
+
+    await driver.closeWindows();
+  });
+
+  it('concurrent launchWindows() calls share one single-flight launch, and launch failure scrubs secrets from error and logs', async () => {
+    // 1. Concurrent double-clicks share one launch
+    const fake1 = createFakePlaywright({ launchDelayMs: 25 });
+    const driver1 = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-password',
+      }),
+      getState: async () => ({}),
+      loadPlaywright: async () => fake1.pw,
+    });
+
+    const [st1, st2] = await Promise.all([driver1.launchWindows(), driver1.launchWindows()]);
+    assert.equal(st1.launched, true);
+    assert.equal(st2.launched, true);
+    assert.equal(fake1.launches.length, 2);
+    assert.equal(
+      fake1.events.filter((e) => e.action === 'click' && e.target.includes('button[name=Sign in]')).length,
+      2,
+    );
+    await driver1.closeWindows();
+
+    // 2. Playwright failure containing studentPassword and adminEmail is scrubbed in thrown error and logs
+    const leakedPass = 'TopSecretStudentPass#99';
+    const leakedAdminEmail = 'real.admin.secret@campus.test';
+    const fake2 = createFakePlaywright({
+      failAdminLoginMessage: `Login timeout for ${leakedAdminEmail} after using ${leakedPass}`,
+    });
+    const logs = [];
+    const driver2 = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: leakedAdminEmail,
+        adminPassword: 'TopSecretAdminPass#99',
+        studentEmail: 'real.student.secret@campus.test',
+        studentPassword: leakedPass,
+      }),
+      getState: async () => ({}),
+      onLog: (entry) => logs.push(entry),
+      loadPlaywright: async () => fake2.pw,
+    });
+
+    let caughtErr = null;
+    try {
+      await driver2.launchWindows();
+    } catch (err) {
+      caughtErr = err;
+    }
+    assert.ok(caughtErr instanceof Error, 'Expected launchWindows() to reject when login fails');
+    assert.equal(caughtErr.message.includes(leakedPass), false);
+    assert.equal(caughtErr.message.includes(leakedAdminEmail), false);
+    assert.match(caughtErr.message, /\*\*\*/);
+
+    const logDump = JSON.stringify(logs);
+    assert.equal(logDump.includes(leakedPass), false);
+    assert.equal(logDump.includes(leakedAdminEmail), false);
+    assert.equal(driver2.getDriverStatus().launched, false);
+  });
+
+  it('Step 3 skips notice textContent when notice times out, and toastEpoch prevents earlier Step 3 watcher from overwriting later run', async () => {
+    const fake = createFakePlaywright({
+      reportIncidentNotice: null,
+      emitToastOnReport: 'manual',
+    });
+    const driver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-password',
+      }),
+      getState: async () => ({
+        detectedStepProgress: { incidentId: 105 },
+        openIncidents: [{ id: 105 }],
+      }),
+      loadPlaywright: async () => fake.pw,
+    });
+
+    await driver.launchWindows();
+
+    // Run 1 of Step 3: notice times out (null) -> textContent must NOT be called on noticeLocator
+    const firstS3 = await driver.driveStep(3);
+    assert.equal(firstS3.ok, true);
+    assert.equal(firstS3.incidentId, '105');
+    assert.equal(
+      fake.events.some((e) => e.side === 'B' && e.action === 'textContent' && e.target.includes('Incident #')),
+      false,
+    );
+    assert.equal(fake.toastWaitersA.length, 1);
+
+    // Run 2 of Step 3: registers a new toast watcher with higher toastEpoch
+    const secondS3 = await driver.driveStep(3);
+    assert.equal(secondS3.ok, true);
+    assert.equal(fake.toastWaitersA.length, 2);
+
+    // Resolve ONLY the stale Run 1 toast watcher: toastEpoch must ignore it!
+    fake.resolveToastWaiterAt(0, 'Stale Toast From Run 1');
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(driver.getDriverStatus().lastToastSeen, false);
+    assert.equal(driver.getDriverStatus().lastToastText, null);
+
+    // Now resolve the current Run 2 toast watcher: must be accepted!
+    fake.resolveToastWaiterAt(1, 'Reservation Reassigned: Fresh Run 2 Toast');
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(driver.getDriverStatus().lastToastSeen, true);
+    assert.equal(driver.getDriverStatus().lastToastText, 'Reservation Reassigned: Fresh Run 2 Toast');
 
     await driver.closeWindows();
   });

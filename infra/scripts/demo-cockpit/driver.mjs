@@ -306,6 +306,8 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
 
   let activeConfig = null;
   let sessionEpoch = 0;
+  let toastEpoch = 0;
+  let inFlightLaunch = null;
   let lastToastSeen = false;
   let lastToastText = null;
   let lastIncidentId = null;
@@ -364,8 +366,9 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
     };
   }
 
-  async function closeWindows() {
+  async function closeWindowsInternal() {
     sessionEpoch += 1;
+    toastEpoch += 1;
     await Promise.all([
       safeCloseResource(pageA).then(() => safeCloseResource(ctxA)).then(() => safeCloseResource(browserA)),
       safeCloseResource(pageB).then(() => safeCloseResource(ctxB)).then(() => safeCloseResource(browserB)),
@@ -384,6 +387,11 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
     return getDriverStatus();
   }
 
+  async function closeWindows() {
+    inFlightLaunch = null;
+    return closeWindowsInternal();
+  }
+
   async function loginAt(page, baseUrl, email, password) {
     await page.goto(`${baseUrl}/login`);
     await page.getByLabel('University email').fill(email);
@@ -392,7 +400,7 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
     await page.waitForURL((u) => !(u instanceof URL ? u.pathname : String(u)).includes('login'));
   }
 
-  async function launchWindows() {
+  async function performLaunch() {
     const pw = await resolvePlaywright();
     const cfg = await resolveNormalizedConfig();
 
@@ -403,7 +411,8 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
       throw new Error('Both student and admin credentials are required to launch Windows A & B');
     }
 
-    await closeWindows();
+    await closeWindowsInternal();
+    const launchEpoch = sessionEpoch;
     activeConfig = cfg;
 
     const maskPairs = [
@@ -411,18 +420,28 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
       [cfg.adminEmail, 'admin@demo'],
     ];
 
+    let localBrowserA = null;
+    let localBrowserB = null;
+
     try {
       log('info', 'Launching Window A (Student) and Window B (Admin)');
 
       // Two separate Chromium processes with explicit window positions put A & B cleanly side-by-side.
-      browserA = await pw.chromium.launch({
+      localBrowserA = await pw.chromium.launch({
         headless: false,
         args: ['--window-position=0,0', '--window-size=960,1040'],
       });
+      if (sessionEpoch !== launchEpoch) {
+        await safeCloseResource(localBrowserA);
+        throw new Error('Browser launch cancelled');
+      }
+      browserA = localBrowserA;
       browserA.on?.('disconnected', () => {
-        pageA = null;
-        ctxA = null;
-        browserA = null;
+        if (browserA === localBrowserA) {
+          pageA = null;
+          ctxA = null;
+          browserA = null;
+        }
       });
       ctxA = await browserA.newContext({
         viewport: null,
@@ -436,27 +455,34 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
         log('info', 'Window A was closed');
       });
 
+      await loginAt(pageA, cfg.baseUrl, cfg.studentEmail, cfg.studentPassword);
+      // Register after login redirect so we wait for /reservations' live SSE stream, not /catalog's aborted one.
       const ssePromise =
         typeof pageA.waitForResponse === 'function'
           ? pageA
-              .waitForResponse((r) => r.url().includes('/api/v1/live/stream'), { timeout: 5000 })
+              .waitForResponse((r) => r.url().includes('/api/v1/live/stream'), { timeout: 10_000 })
               .catch(() => null)
           : Promise.resolve(null);
-
-      await loginAt(pageA, cfg.baseUrl, cfg.studentEmail, cfg.studentPassword);
       await pageA.goto(`${cfg.baseUrl}/reservations`);
       await safeClickIfVisible(pageA.getByText(/^Active \(/).first(), 4000);
-      await awaitWithTimeout(ssePromise, 5000);
+      await awaitWithTimeout(ssePromise, 10_000);
       log('info', 'Window A signed in and opened My reservations');
 
-      browserB = await pw.chromium.launch({
+      localBrowserB = await pw.chromium.launch({
         headless: false,
         args: ['--window-position=960,0', '--window-size=960,1040'],
       });
+      if (sessionEpoch !== launchEpoch) {
+        await safeCloseResource(localBrowserB);
+        throw new Error('Browser launch cancelled');
+      }
+      browserB = localBrowserB;
       browserB.on?.('disconnected', () => {
-        pageB = null;
-        ctxB = null;
-        browserB = null;
+        if (browserB === localBrowserB) {
+          pageB = null;
+          ctxB = null;
+          browserB = null;
+        }
       });
       ctxB = await browserB.newContext({
         viewport: null,
@@ -473,13 +499,36 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
       await loginAt(pageB, cfg.baseUrl, cfg.adminEmail, cfg.adminPassword);
       await pageB.goto(`${cfg.baseUrl}/admin/reservations`);
       await safeClickIfVisible(pageB.getByText(/^Out now/).first(), 4000);
+      if (sessionEpoch !== launchEpoch) {
+        throw new Error('Browser launch cancelled');
+      }
       log('info', 'Window B signed in and opened Reservations desk');
 
       return getDriverStatus();
     } catch (err) {
-      await closeWindows();
-      throw new Error(scrubSecrets(err?.message || 'Failed to launch browser windows', cfg));
+      if (sessionEpoch === launchEpoch) {
+        await closeWindowsInternal();
+      } else {
+        await Promise.all([safeCloseResource(localBrowserA), safeCloseResource(localBrowserB)]);
+      }
+      const safeMsg = scrubSecrets(err?.message || 'Failed to launch browser windows', cfg);
+      log('error', safeMsg);
+      throw new Error(safeMsg);
     }
+  }
+
+  // Single-flight guard so concurrent double-clicks share one launch instead of tearing each other down.
+  function launchWindows() {
+    if (inFlightLaunch) {
+      return inFlightLaunch;
+    }
+    const promise = performLaunch().finally(() => {
+      if (inFlightLaunch === promise) {
+        inFlightLaunch = null;
+      }
+    });
+    inFlightLaunch = promise;
+    return promise;
   }
 
   async function resolveBaseUrl() {
@@ -519,23 +568,24 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
   }
 
   function startToastWatcher() {
+    toastEpoch += 1;
     if (!isPageOpen(pageA)) {
       pendingToastPromise = null;
       return;
     }
-    const epoch = sessionEpoch;
+    const epoch = toastEpoch;
     const toastLocator = pageA.locator('.mantine-Notification-root', { hasText: TOAST_RE }).first();
     // Register the Window A watcher BEFORE clicking Report in Window B because the toast auto-closes after 8s.
     pendingToastPromise = toastLocator
       .waitFor({ timeout: 25_000 })
       .then(async () => {
-        if (epoch !== sessionEpoch) return false;
+        if (epoch !== toastEpoch) return false;
         lastToastSeen = true;
         const txt =
           typeof toastLocator.textContent === 'function'
-            ? await toastLocator.textContent().catch(() => null)
+            ? await toastLocator.textContent({ timeout: 1000 }).catch(() => null)
             : null;
-        if (epoch === sessionEpoch) {
+        if (epoch === toastEpoch) {
           lastToastText = typeof txt === 'string' && txt.trim() ? txt.trim() : 'Reservation Reassigned';
           log('info', 'Live reassignment toast appeared in Window A');
         }
@@ -613,10 +663,13 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
         await dialog.getByRole('button', { name: 'Report', exact: true }).click();
 
         const noticeLocator = pageB.getByText(/Incident #(\d+) reported/i).first();
-        await noticeLocator.waitFor({ timeout: 15_000 }).catch(() => {});
+        const appeared = await noticeLocator
+          .waitFor({ timeout: 15_000 })
+          .then(() => true)
+          .catch(() => false);
         const noticeText =
-          typeof noticeLocator.textContent === 'function'
-            ? await noticeLocator.textContent().catch(() => '')
+          appeared && typeof noticeLocator.textContent === 'function'
+            ? await noticeLocator.textContent({ timeout: 1000 }).catch(() => '')
             : '';
         const match = /Incident #(\d+)/i.exec(noticeText || '');
         if (match) {
@@ -646,7 +699,7 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
             lastToastSeen = true;
             const txt =
               typeof toastLocator.textContent === 'function'
-                ? await toastLocator.textContent().catch(() => null)
+                ? await toastLocator.textContent({ timeout: 1000 }).catch(() => null)
                 : null;
             lastToastText = typeof txt === 'string' && txt.trim() ? txt.trim() : 'Reservation Reassigned';
           }
