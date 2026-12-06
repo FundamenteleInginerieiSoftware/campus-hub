@@ -1,10 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
+
+import { startCockpitServer } from '../../demo-cockpit.mjs';
 
 import {
   buildSampleDamagePng,
@@ -2593,5 +2598,738 @@ describe('driver.mjs', () => {
     assert.equal(driver.getDriverStatus().lastToastText, 'Reservation Reassigned: Fresh Run 2 Toast');
 
     await driver.closeWindows();
+  });
+});
+
+const execFileAsync = promisify(execFile);
+const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
+const COCKPIT_ENTRY = path.resolve(TEST_DIR, '../../demo-cockpit.mjs');
+
+function createMockCockpitDeps() {
+  const calls = {
+    invalidateTokens: 0,
+    getState: 0,
+    prepareDemo: [],
+    checkoutNow: 0,
+    cancelAutoCheckout: 0,
+    resetDemo: 0,
+    seedDemoData: 0,
+    setupVariantP4: 0,
+    setupVariantNoSub: 0,
+    destroy: 0,
+    launchWindows: 0,
+    closeWindows: 0,
+    driveStep: [],
+    driveVariant: [],
+  };
+
+  let logCb = () => {};
+  let latestConfigGetter = () => ({});
+  let windowsOpen = false;
+  let nextError = null;
+
+  const baseState = {
+    connected: true,
+    mode: 'demo',
+    ready: true,
+    reasons: [],
+    units: [],
+    studentBookings: [],
+    openIncidents: [],
+    autoCheckout: { armed: false },
+    detectedStepProgress: { bookingAOut: true, incidentReported: false },
+  };
+
+  const controllerFactory = ({ getConfig, onLog }) => {
+    latestConfigGetter = getConfig;
+    logCb = onLog;
+    return {
+      invalidateTokens: () => {
+        calls.invalidateTokens += 1;
+      },
+      getState: async () => {
+        calls.getState += 1;
+        if (nextError) {
+          const err = nextError;
+          nextError = null;
+          throw err;
+        }
+        return { ...baseState, baseUrlSeen: getConfig().baseUrl };
+      },
+      prepareDemo: async (opts) => {
+        calls.prepareDemo.push(opts);
+        return { ...baseState, mode: 'demo' };
+      },
+      checkoutNow: async () => {
+        calls.checkoutNow += 1;
+        return { ...baseState };
+      },
+      cancelAutoCheckout: () => {
+        calls.cancelAutoCheckout += 1;
+      },
+      resetDemo: async () => {
+        calls.resetDemo += 1;
+        return { ...baseState, mode: 'prep' };
+      },
+      seedDemoData: async () => {
+        calls.seedDemoData += 1;
+        return { created: 45, existed: 0, breakdown: { categories: { created: 6, existed: 0 } } };
+      },
+      setupVariantP4: async () => {
+        calls.setupVariantP4 += 1;
+        return { ...baseState };
+      },
+      setupVariantNoSub: async () => {
+        calls.setupVariantNoSub += 1;
+        return { ...baseState };
+      },
+      destroy: () => {
+        calls.destroy += 1;
+      },
+    };
+  };
+
+  const driverFactory = ({ onLog }) => {
+    const emit = onLog ?? logCb;
+    const status = () => ({
+      available: true,
+      playwrightPath: '/mock/playwright/index.mjs',
+      launched: windowsOpen,
+      windowAOpen: windowsOpen,
+      windowBOpen: windowsOpen,
+      lastToastSeen: false,
+      lastToastText: null,
+      lastIncidentId: null,
+    });
+    return {
+      getDriverStatus: status,
+      launchWindows: async () => {
+        calls.launchWindows += 1;
+        windowsOpen = true;
+        emit({ timestamp: Date.now(), level: 'info', message: 'Launched mock windows' });
+        return status();
+      },
+      closeWindows: async () => {
+        calls.closeWindows += 1;
+        windowsOpen = false;
+        return status();
+      },
+      driveStep: async (step) => {
+        calls.driveStep.push(step);
+        return { ok: true, message: `Drove step ${step}` };
+      },
+      driveVariant: async (kind) => {
+        calls.driveVariant.push(kind);
+        return { ok: true, message: `Drove variant ${kind}` };
+      },
+    };
+  };
+
+  return {
+    calls,
+    emitLog: (level, message) => logCb({ timestamp: Date.now(), level, message }),
+    getLatestConfig: () => latestConfigGetter(),
+    setNextError: (err) => {
+      nextError = err;
+    },
+    controllerFactory,
+    driverFactory,
+  };
+}
+
+function rawHttpRequest({ port, method, path: reqPath, headers = {}, body }) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        method,
+        path: reqPath,
+        headers,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            text: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      },
+    );
+    req.on('error', reject);
+    if (body !== undefined) {
+      req.write(body);
+    }
+    req.end();
+  });
+}
+
+describe('demo-cockpit.mjs (BFF server & security)', () => {
+  const defaultInitialConfig = {
+    target: 'aws',
+    baseUrl: 'https://campus.example.edu',
+    adminEmail: 'secret.admin@campus.edu',
+    adminPassword: 'UltraSecretAdminPassword!42',
+    studentEmail: 'secret.student@campus.edu',
+    studentPassword: 'UltraSecretStudentPassword!99',
+    sources: {
+      baseUrl: 'env',
+      adminEmail: 'env',
+      adminPassword: 'env',
+      studentEmail: 'env',
+      studentPassword: 'env',
+    },
+  };
+
+  it('binds strictly to 127.0.0.1 and serves strict-CSP HTML/CSS/JS with token meta and HttpOnly SameSite=Strict cookie', async () => {
+    const deps = createMockCockpitDeps();
+    const handle = await startCockpitServer({
+      port: 0,
+      initialConfig: { ...defaultInitialConfig },
+      controllerFactory: deps.controllerFactory,
+      driverFactory: deps.driverFactory,
+    });
+
+    try {
+      const addr = handle.server.address();
+      assert.equal(addr.address, '127.0.0.1');
+      assert.equal(handle.url, `http://127.0.0.1:${handle.port}`);
+      assert.match(handle.cockpitToken, /^[0-9a-f]{64}$/);
+      assert.match(handle.sessionCookieValue, /^[0-9a-f]{64}$/);
+      assert.notEqual(handle.cockpitToken, handle.sessionCookieValue);
+
+      const res = await fetch(`${handle.url}/`);
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type') || '', /^text\/html/);
+
+      const csp = res.headers.get('content-security-policy') || '';
+      assert.equal(csp.includes("default-src 'self'"), true);
+      assert.equal(csp.includes("script-src 'self'"), true);
+      assert.equal(csp.includes("style-src 'self'"), true);
+      assert.equal(csp.includes('unsafe-inline'), false);
+      assert.equal(csp.includes('unsafe-eval'), false);
+      assert.equal(res.headers.get('x-frame-options'), 'DENY');
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+      assert.ok(res.headers.get('permissions-policy'));
+
+      const setCookie = res.headers.get('set-cookie') || '';
+      assert.equal(setCookie.includes(`__cockpit_sid=${handle.sessionCookieValue}`), true);
+      assert.equal(setCookie.includes('HttpOnly'), true);
+      assert.equal(setCookie.includes('SameSite=Strict'), true);
+
+      const html = await res.text();
+      assert.equal(
+        html.includes(`<meta name="cockpit-token" content="${handle.cockpitToken}">`),
+        true,
+      );
+      assert.equal(html.includes('/styles.css'), true);
+      assert.equal(html.includes('/app.js'), true);
+      assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false);
+      assert.equal(/\son[a-z]+\s*=/i.test(html), false);
+      assert.equal(/\sstyle\s*=/i.test(html), false);
+
+      const cssRes = await fetch(`${handle.url}/styles.css`);
+      assert.equal(cssRes.status, 200);
+      assert.match(cssRes.headers.get('content-type') || '', /^text\/css/);
+      assert.equal(cssRes.headers.get('x-content-type-options'), 'nosniff');
+
+      const jsRes = await fetch(`${handle.url}/app.js`);
+      assert.equal(jsRes.status, 200);
+      assert.match(jsRes.headers.get('content-type') || '', /^application\/javascript/);
+      const jsText = await jsRes.text();
+      assert.equal(/\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b/.test(jsText), false);
+      assert.equal(/\b(alert|confirm|prompt)\s*\(/.test(jsText), false);
+
+      // Fixed static map prevents arbitrary paths or traversal
+      const travRes = await fetch(`${handle.url}/../config.mjs`);
+      assert.equal(travRes.status, 404);
+      const directHtmlRes = await fetch(`${handle.url}/index.html`);
+      assert.equal(directHtmlRes.status, 404);
+    } finally {
+      await handle.close();
+    }
+
+    assert.equal(deps.calls.destroy, 1);
+    assert.equal(deps.calls.closeWindows, 1);
+  });
+
+  it('enforces Host allow-list (DNS rebinding), HTTP method allow-list (405), and POST CSRF/Origin/Sec-Fetch-Site/Cookie/Token gates', async () => {
+    const deps = createMockCockpitDeps();
+    const handle = await startCockpitServer({
+      port: 0,
+      initialConfig: { ...defaultInitialConfig },
+      controllerFactory: deps.controllerFactory,
+      driverFactory: deps.driverFactory,
+    });
+
+    try {
+      const validCookie = `__cockpit_sid=${handle.sessionCookieValue}`;
+      const validToken = handle.cockpitToken;
+
+      // DNS rebinding Host rejection
+      const badHost1 = await rawHttpRequest({
+        port: handle.port,
+        method: 'GET',
+        path: '/api/logs',
+        headers: { Host: `evil.example:${handle.port}` },
+      });
+      assert.equal(badHost1.status, 403);
+
+      const badHost2 = await rawHttpRequest({
+        port: handle.port,
+        method: 'GET',
+        path: '/api/logs',
+        headers: { Host: `127.0.0.1.nip.io:${handle.port}` },
+      });
+      assert.equal(badHost2.status, 403);
+
+      const okLocalhost = await rawHttpRequest({
+        port: handle.port,
+        method: 'GET',
+        path: '/api/logs',
+        headers: { Host: `localhost:${handle.port}` },
+      });
+      assert.equal(okLocalhost.status, 200);
+
+      // Method allow-list (ONLY GET and POST)
+      for (const [method, reqPath] of [
+        ['DELETE', '/api/state'],
+        ['PUT', '/api/config'],
+        ['PATCH', '/api/config'],
+        ['OPTIONS', '/api/bootstrap'],
+      ]) {
+        const res = await fetch(`${handle.url}${reqPath}`, { method });
+        assert.equal(res.status, 405);
+        assert.equal(res.headers.get('allow'), 'GET, POST');
+        assert.equal(res.headers.get('x-frame-options'), 'DENY');
+      }
+
+      // Missing X-Cockpit-Token -> 403
+      const noTokenRes = await fetch(`${handle.url}/api/action/reset`, {
+        method: 'POST',
+        headers: {
+          Cookie: validCookie,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(noTokenRes.status, 403);
+
+      // Wrong-length / mismatched X-Cockpit-Token -> 403
+      const badTokenRes = await fetch(`${handle.url}/api/action/reset`, {
+        method: 'POST',
+        headers: {
+          Cookie: validCookie,
+          'X-Cockpit-Token': 'short',
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(badTokenRes.status, 403);
+
+      // Missing __cockpit_sid cookie -> 403
+      const noCookieRes = await fetch(`${handle.url}/api/action/reset`, {
+        method: 'POST',
+        headers: {
+          'X-Cockpit-Token': validToken,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(noCookieRes.status, 403);
+
+      // Foreign Origin -> 403
+      const evilOriginRes = await fetch(`${handle.url}/api/action/reset`, {
+        method: 'POST',
+        headers: {
+          Cookie: validCookie,
+          'X-Cockpit-Token': validToken,
+          Origin: 'https://evil.example',
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(evilOriginRes.status, 403);
+
+      // Wrong port localhost Origin -> 403
+      const wrongPortOriginRes = await fetch(`${handle.url}/api/action/reset`, {
+        method: 'POST',
+        headers: {
+          Cookie: validCookie,
+          'X-Cockpit-Token': validToken,
+          Origin: `http://127.0.0.1:${handle.port + 1}`,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(wrongPortOriginRes.status, 403);
+
+      // Sec-Fetch-Site: cross-site -> 403
+      const crossSiteRes = await fetch(`${handle.url}/api/action/reset`, {
+        method: 'POST',
+        headers: {
+          Cookie: validCookie,
+          'X-Cockpit-Token': validToken,
+          'Sec-Fetch-Site': 'cross-site',
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(crossSiteRes.status, 403);
+
+      // Valid cookie + token + matching localhost Origin + same-origin Sec-Fetch-Site -> 200
+      const okResetRes = await fetch(`${handle.url}/api/action/reset`, {
+        method: 'POST',
+        headers: {
+          Cookie: `other=1; ${validCookie}`,
+          'X-Cockpit-Token': validToken,
+          Origin: `http://localhost:${handle.port}`,
+          'Sec-Fetch-Site': 'same-origin',
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      assert.equal(okResetRes.status, 200);
+      const resetJson = await okResetRes.json();
+      assert.equal(resetJson.state.mode, 'prep');
+      assert.equal(deps.calls.resetDemo, 1);
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it('rejects >64 KB bodies with 413, invalid JSON with 400, and validates driver step/variant inputs', async () => {
+    const deps = createMockCockpitDeps();
+    const handle = await startCockpitServer({
+      port: 0,
+      initialConfig: { ...defaultInitialConfig },
+      controllerFactory: deps.controllerFactory,
+      driverFactory: deps.driverFactory,
+    });
+
+    try {
+      const authHeaders = {
+        Cookie: `__cockpit_sid=${handle.sessionCookieValue}`,
+        'X-Cockpit-Token': handle.cockpitToken,
+        Origin: handle.url,
+        'Content-Type': 'application/json',
+      };
+
+      // Body > 64 KB -> 413
+      const oversizedPayload = JSON.stringify({ pad: 'x'.repeat(70 * 1024) });
+      const bigRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: oversizedPayload,
+      });
+      assert.equal(bigRes.status, 413);
+
+      // Malformed JSON -> 400
+      const badJsonRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: '{not-valid-json',
+      });
+      assert.equal(badJsonRes.status, 400);
+
+      // Non-object JSON -> 400
+      const arrJsonRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: '[1,2,3]',
+      });
+      assert.equal(arrJsonRes.status, 400);
+
+      // Invalid driver steps -> 400
+      for (const badStep of [99, 0, -1, 1.5, 'abc', '3', null]) {
+        const r = await fetch(`${handle.url}/api/driver/step`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ step: badStep }),
+        });
+        assert.equal(r.status, 400);
+      }
+      assert.equal(deps.calls.driveStep.length, 0);
+
+      // Valid driver step 3 -> 200 and calls driver.driveStep(3)
+      const step3Res = await fetch(`${handle.url}/api/driver/step`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ step: 3 }),
+      });
+      assert.equal(step3Res.status, 200);
+      const step3Json = await step3Res.json();
+      assert.deepEqual(deps.calls.driveStep, [3]);
+      assert.equal(step3Json.result.ok, true);
+      assert.equal(typeof step3Json.driver.launched, 'boolean');
+      assert.ok(Array.isArray(step3Json.logs));
+
+      // Driver variant validation + delegation
+      const badVar = await fetch(`${handle.url}/api/driver/variant`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ kind: 'bogus' }),
+      });
+      assert.equal(badVar.status, 400);
+
+      const simVar = await fetch(`${handle.url}/api/driver/variant`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ kind: 'simulator' }),
+      });
+      assert.equal(simVar.status, 200);
+      assert.deepEqual(deps.calls.driveVariant, ['simulator']);
+
+      const launchRes = await fetch(`${handle.url}/api/driver/launch`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: '{}',
+      });
+      assert.equal(launchRes.status, 200);
+      assert.equal((await launchRes.json()).driver.launched, true);
+
+      const closeWinRes = await fetch(`${handle.url}/api/driver/close`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: '{}',
+      });
+      assert.equal(closeWinRes.status, 200);
+      assert.equal((await closeWinRes.json()).driver.launched, false);
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it('updates in-memory config safely via POST /api/config without ever returning raw passwords or full emails, and scrubs error/log ring buffer', async () => {
+    const deps = createMockCockpitDeps();
+    const handle = await startCockpitServer({
+      port: 0,
+      initialConfig: { ...defaultInitialConfig },
+      controllerFactory: deps.controllerFactory,
+      driverFactory: deps.driverFactory,
+    });
+
+    try {
+      const authHeaders = {
+        Cookie: `__cockpit_sid=${handle.sessionCookieValue}`,
+        'X-Cockpit-Token': handle.cockpitToken,
+        Origin: handle.url,
+        'Content-Type': 'application/json',
+      };
+
+      // Reject bad baseUrl or bad target without mutating current config
+      const badUrlRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ baseUrl: 'javascript:alert(1)' }),
+      });
+      assert.equal(badUrlRes.status, 400);
+      assert.equal(deps.getLatestConfig().baseUrl, 'https://campus.example.edu');
+
+      const badTargetRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ target: 'prod-typo' }),
+      });
+      assert.equal(badTargetRes.status, 400);
+
+      // Update credentials + baseUrl cleanly in server memory
+      const newAdminEmail = 'matei.real.admin@uni.ro';
+      const newAdminPass = 'RotatedAdminPass#2026';
+      const newStudentEmail = 'student.real@uni.ro';
+      const newStudentPass = 'RotatedStudentPass#2026';
+
+      const cfgRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          baseUrl: 'https://updated-campus.example.edu/',
+          adminEmail: newAdminEmail,
+          adminPassword: newAdminPass,
+          studentEmail: newStudentEmail,
+          studentPassword: newStudentPass,
+        }),
+      });
+      assert.equal(cfgRes.status, 200);
+      assert.equal(deps.calls.invalidateTokens, 1);
+
+      const cfgJson = await cfgRes.json();
+      assert.equal(cfgJson.config.baseUrl, 'https://updated-campus.example.edu');
+      assert.equal(cfgJson.config.adminEmailMasked, maskEmail(newAdminEmail));
+      assert.equal(cfgJson.config.studentEmailMasked, maskEmail(newStudentEmail));
+      assert.equal(cfgJson.config.hasAdminCredentials, true);
+      assert.equal(cfgJson.config.hasStudentCredentials, true);
+
+      // Controller memory actually received the updated secrets
+      assert.equal(deps.getLatestConfig().adminPassword, newAdminPass);
+      assert.equal(deps.getLatestConfig().studentEmail, newStudentEmail);
+
+      // Check /api/bootstrap, /api/state, /api/logs, and /api/config response for zero secret leakage
+      const bootstrapRes = await fetch(`${handle.url}/api/bootstrap`);
+      assert.equal(bootstrapRes.status, 200);
+      const bootstrapJson = await bootstrapRes.json();
+      assert.equal(bootstrapJson.steps.length, DEMO_STEPS.length);
+      assert.equal(bootstrapJson.planB.length, PLAN_B.length);
+      assert.equal(bootstrapJson.variants.length, VARIANTS.length);
+      assert.equal(bootstrapJson.whoAnswers.length, WHO_ANSWERS.length);
+
+      const stateRes = await fetch(`${handle.url}/api/state`);
+      assert.equal(stateRes.status, 200);
+      const stateJson = await stateRes.json();
+
+      // Emit a log line and an error containing secrets -> both must be scrubbed, ring buffer capped at 80
+      deps.emitLog('warn', `Auth problem for ${newAdminEmail} using ${newAdminPass}`);
+      for (let i = 0; i < 95; i += 1) {
+        deps.emitLog('info', `Log line #${i}`);
+      }
+      deps.setNextError(new Error(`Login failed for ${newStudentEmail} with ${newStudentPass}`));
+      const errStateRes = await fetch(`${handle.url}/api/state`);
+      assert.equal(errStateRes.status, 500);
+      const errBody = await errStateRes.text();
+      assert.equal(errBody.includes(newStudentEmail), false);
+      assert.equal(errBody.includes(newStudentPass), false);
+      assert.equal(errBody.includes('Error:'), false);
+
+      const logsRes = await fetch(`${handle.url}/api/logs`);
+      assert.equal(logsRes.status, 200);
+      const logsJson = await logsRes.json();
+      assert.equal(logsJson.logs.length, 80);
+      assert.ok(typeof logsJson.logs[0].ts === 'number');
+
+      const combinedDump = JSON.stringify([cfgJson, bootstrapJson, stateJson, logsJson]);
+      for (const secret of [
+        defaultInitialConfig.adminPassword,
+        defaultInitialConfig.studentPassword,
+        defaultInitialConfig.adminEmail,
+        defaultInitialConfig.studentEmail,
+        newAdminEmail,
+        newAdminPass,
+        newStudentEmail,
+        newStudentPass,
+      ]) {
+        assert.equal(combinedDump.includes(secret), false, `Secret leaked in cockpit JSON response`);
+      }
+
+      // Action endpoints delegate cleanly
+      for (const [ep, key, body] of [
+        ['/api/action/prep', 'prepareDemo', { date: '2026-12-09', resetIfDirty: true }],
+        ['/api/action/checkout', 'checkoutNow', {}],
+        ['/api/action/cancel-autocheckout', 'cancelAutoCheckout', {}],
+        ['/api/action/seed', 'seedDemoData', {}],
+        ['/api/action/variant-p4', 'setupVariantP4', {}],
+        ['/api/action/variant-nosub', 'setupVariantNoSub', {}],
+      ]) {
+        const res = await fetch(`${handle.url}${ep}`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify(body),
+        });
+        assert.equal(res.status, 200, `${ep} failed`);
+        const json = await res.json();
+        assert.ok(json.state);
+        assert.ok(json.driver);
+        assert.ok(Array.isArray(json.logs));
+        if (ep === '/api/action/seed') {
+          assert.equal(json.seed.created, 45);
+        }
+        assert.ok(Array.isArray(deps.calls[key]) ? deps.calls[key].length >= 1 : deps.calls[key] >= 1);
+      }
+
+      // Target switch to local reloads local preset via loadAutoConfig
+      const localSwitchRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ target: 'local' }),
+      });
+      assert.equal(localSwitchRes.status, 200);
+      const localSwitchJson = await localSwitchRes.json();
+      assert.equal(localSwitchJson.config.target, 'local');
+      assert.equal(localSwitchJson.config.baseUrl, 'http://localhost:8080');
+      assert.equal(deps.getLatestConfig().adminEmail, 'admin@campus.test');
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it('CLI entrypoint supports --help cleanly and rejects out-of-range --port', async () => {
+    const helpRes = await execFileAsync(process.execPath, [COCKPIT_ENTRY, '--help']);
+    assert.match(helpRes.stdout, /--port/);
+    assert.match(helpRes.stdout, /--local/);
+    assert.match(helpRes.stdout, /--no-open/);
+
+    await assert.rejects(
+      () => execFileAsync(process.execPath, [COCKPIT_ENTRY, '--port', '99999']),
+      /exit code|port/i,
+    );
+  });
+
+  it('wires real default controller + driver cleanly and enforces exact 64 KB body boundary and empty POST body', async () => {
+    const handle = await startCockpitServer({
+      port: 0,
+      initialConfig: {
+        target: 'local',
+        baseUrl: 'http://127.0.0.1:1',
+        adminEmail: 'real.admin@campus.test',
+        adminPassword: 'RealAdminSecret!99',
+        studentEmail: 'real.student@campus.test',
+        studentPassword: 'RealStudentSecret!99',
+      },
+    });
+
+    try {
+      const authHeaders = {
+        Cookie: `__cockpit_sid=${handle.sessionCookieValue}`,
+        'X-Cockpit-Token': handle.cockpitToken,
+      };
+
+      const boot = await fetch(`${handle.url}/api/bootstrap`);
+      assert.equal(boot.status, 200);
+      const bootJson = await boot.json();
+      assert.equal(bootJson.config.readyToConnect, true);
+      assert.equal(typeof bootJson.driver.available, 'boolean');
+
+      // Real controller returns clean NOT_READY verdict when backend port is unreachable
+      const st = await fetch(`${handle.url}/api/state`);
+      assert.equal(st.status, 200);
+      const stJson = await st.json();
+      assert.equal(stJson.state.health.ok, false);
+      assert.equal(stJson.state.verdict, 'NOT_READY');
+
+      // Empty POST body accepted cleanly on /api/action/cancel-autocheckout
+      const emptyPost = await fetch(`${handle.url}/api/action/cancel-autocheckout`, {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      assert.equal(emptyPost.status, 200);
+
+      // Exact 64 KB + 1 byte boundary -> 413
+      const prefix = '{"pad":"';
+      const suffix = '"}';
+      const exactOver = prefix + 'a'.repeat(64 * 1024 + 1 - prefix.length - suffix.length) + suffix;
+      assert.equal(Buffer.byteLength(exactOver, 'utf8'), 64 * 1024 + 1);
+      const overRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: exactOver,
+      });
+      assert.equal(overRes.status, 413);
+
+      // Exact 64 KB body -> 200 (allowed)
+      const exactOk = prefix + 'a'.repeat(64 * 1024 - prefix.length - suffix.length) + suffix;
+      assert.equal(Buffer.byteLength(exactOk, 'utf8'), 64 * 1024);
+      const okRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: exactOk,
+      });
+      assert.equal(okRes.status, 200);
+    } finally {
+      await handle.close();
+    }
   });
 });
