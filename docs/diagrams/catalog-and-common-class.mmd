@@ -104,8 +104,7 @@ classDiagram
             +handleAppException(AppException) ProblemDetail
             +handleValidation(MethodArgumentNotValidException) ProblemDetail
             +handleStaleVersion(ObjectOptimisticLockingFailureException) ProblemDetail
-            +handleMalformedMultipart(MultipartException) ProblemDetail
-            +handleUnexpected(Exception) ResponseEntity~ProblemDetail~
+            +handleUnexpected(Exception) ProblemDetail
         }
         class PageResponse~T~ {
             <<record>>
@@ -152,23 +151,23 @@ classDiagram
         }
         class NotificationInboxService {
             -NotificationRepository notificationRepository
+            -CurrentUser currentUser
             -Clock clock
             +save(Long userId, String subject, String body) void
-            +listForUser(Long userId, int page, int size) PageResponse~NotificationResponse~
-            +countUnread(Long userId) long
-            +markRead(Long userId, Long id) void
-            +markAllRead(Long userId) int
+            +listMyNotifications(int page, int size) PageResponse~NotificationResponse~
+            +countMyUnread() long
+            +markMyNotificationRead(Long id) void
+            +markAllMyNotificationsRead() int
         }
         class NotificationController {
             -NotificationInboxService notificationInboxService
-            -CurrentUser currentUser
         }
         class AdminNotificationService {
             -UserApi userApi
             -AuditService auditService
             -NotificationService notificationService
             -CurrentUser currentUser
-            +sendAdminMessage(Long userId, AdminMessageRequest req) void
+            +sendMessageToUser(Long userId, String subject, String body) void
         }
         class AdminNotificationController {
             -AdminNotificationService adminNotificationService
@@ -186,15 +185,11 @@ classDiagram
             -LiveStreams liveStreams
             -CurrentUser currentUser
             -UserApi userApi
-            +stream(HttpServletResponse response, Authentication auth) SseEmitter
+            +stream(HttpServletResponse response) SseEmitter
         }
         class UserDisabledLiveStreamListener {
             -LiveStreams liveStreams
             +onUserDisabled(UserDisabledEvent event) void
-        }
-        class UserTokensRevokedLiveStreamListener {
-            -LiveStreams liveStreams
-            +onUserTokensRevoked(UserTokensRevokedEvent event) void
         }
         class LiveEvent {
             <<record>>
@@ -226,5 +221,4 @@ classDiagram
     AdminNotificationService --> AuditService : records ADMIN_MESSAGE_SENT
     LiveStreamController --> LiveStreams : opens & guards stream
     UserDisabledLiveStreamListener --> LiveStreams : closes streams AFTER_COMMIT
-    UserTokensRevokedLiveStreamListener --> LiveStreams : closes streams AFTER_COMMIT
     LiveStreams ..> LiveEvent : serializes JSON

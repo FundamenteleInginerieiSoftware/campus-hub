@@ -29,7 +29,7 @@ Other modules (`reservation`, `incident`, `reassignment`) interact with the cata
 
 | Event | Published when | Consumed by | Description |
 |---|---|---|---|
-| `AssetRetiredEvent(Long assetId, LocalDateTime retiredAt, Long actorId)` | Admin retires an asset (`POST /api/v1/admin/assets/{id}/retire`, inside `@Transactional`) | `reassignment` (`ReassignmentEventListener`, live since #311) | Published inside the retire transaction; listeners run `@TransactionalEventListener(phase = AFTER_COMMIT)` so they only run once `RETIRED` is committed (#245) |
+| `AssetRetiredEvent(Long assetId, LocalDateTime retiredAt, Long actorId)` | Admin retires an asset (`POST /api/v1/admin/assets/{id}/retire`, inside `@Transactional`) | `reassignment` (`LocalAssetRetiredListener` in `reassignment/service`, live since #311) | Published inside the retire transaction; listeners run `@TransactionalEventListener(phase = AFTER_COMMIT)` so they only run once `RETIRED` is committed (#245) |
 
 ## REST Endpoints (`com.campus.catalog.web`)
 

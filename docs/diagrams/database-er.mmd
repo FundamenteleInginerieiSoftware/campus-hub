@@ -172,7 +172,7 @@ erDiagram
 
     return_feedback {
         BIGINT id PK
-        BIGINT reservation_id FK
+        BIGINT reservation_id FK, UK
         BIGINT user_id FK
         BIGINT asset_id FK
         BOOLEAN ok

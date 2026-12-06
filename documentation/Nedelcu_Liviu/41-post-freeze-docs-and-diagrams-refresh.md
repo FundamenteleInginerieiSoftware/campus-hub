@@ -5,7 +5,7 @@ Issue: #468 (5 Dec post-freeze docs refresh checklist)
 
 ---
 
-## Part 1: What changed and why (plain language)
+## Part 1: In simple terms
 
 Before the feature freeze and final defense, all diagrams, module guides, API contract tables, Swagger descriptions, and report chapters for the catalog and shared services were brought up to date with `main`:
 
@@ -15,7 +15,7 @@ Before the feature freeze and final defense, all diagrams, module guides, API co
 
 ---
 
-## Part 2: Technical notes (for the defense)
+## Part 2: Technical details
 
 - **`docs/diagrams/database-er.mmd`:** Added `users.email_notifications`, `users.token_version`, `categories.version`, `lab_rooms.version`, and the 3 new tables (`password_reset_tokens`, `notifications`, `return_feedback`) with their FK edges (16 tables total).
 - **`docs/diagrams/catalog-and-common-class.mmd`:** Synced `Category`/`LabRoom` `version`, `PageRequests.validatePageBounds`, `GlobalExceptionHandler` (`handleMalformedMultipart`, `ResponseEntity<ProblemDetail>`), `NotificationInboxService`, `NotificationController`, `AdminNotificationService`, `AdminNotificationController`, and `UserTokensRevokedLiveStreamListener`.
