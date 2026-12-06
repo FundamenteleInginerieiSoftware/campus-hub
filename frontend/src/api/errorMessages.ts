@@ -74,6 +74,7 @@ const MESSAGES: Record<string, string> = {
   PROJECT_NOT_FOUND: 'This project was not found.',
   PICKUP_CODE_INVALID: 'The pickup code is wrong or has expired.',
   LIVE_STREAM_LIMIT: 'Too many tabs are open for this account. Close some and reload the page.',
+  NOTIFICATION_NOT_FOUND: 'This notification no longer exists. Reopen the bell to see the current list.',
   HOLD_COOLDOWN_ACTIVE: 'You held this slot a moment ago. Wait a little before holding it again, or book it directly.',
   TRANSFER_LIMIT_REACHED: 'This booking has reached the limit of transfer offers for the last 24 hours.',
   BUNDLE_EXTEND_NOT_ALLOWED: 'Items booked together cannot be extended one by one.',

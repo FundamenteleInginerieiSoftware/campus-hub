@@ -291,15 +291,19 @@ public class IncidentService {
         return toResponse(saved);
     }
 
-    /** The photo of one incident, for its reporter or an admin. 404 PHOTO_NOT_FOUND when it has none. */
+    /**
+     * The storage key of one incident's photo, for its reporter or an admin (someone else gets 404
+     * INCIDENT_NOT_FOUND); 404 PHOTO_NOT_FOUND when it has none. Only the short database read: the file itself is
+     * loaded by {@link IncidentPhotoService#loadPhoto} after this transaction has ended.
+     */
     @Transactional(readOnly = true)
-    public IncidentPhoto loadPhoto(Long incidentId, Long requesterId, boolean requesterIsAdmin) {
-        IncidentReport report = findVisibleOrThrow(incidentId, requesterId, requesterIsAdmin);
-        String key = report.getPhotoKey();
+    public String getPhotoKey(Long incidentId, Long requesterId, boolean requesterIsAdmin) {
+        String key =
+                findVisibleOrThrow(incidentId, requesterId, requesterIsAdmin).getPhotoKey();
         if (key == null) {
             throw new NotFoundException("PHOTO_NOT_FOUND", "Photo was not found");
         }
-        return new IncidentPhoto(storageService.load(key), StorageService.contentTypeForKey(key));
+        return key;
     }
 
     /**

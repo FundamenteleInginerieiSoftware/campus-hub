@@ -209,7 +209,7 @@ export default function IncidentQueuePage() {
             component={Link}
             to={`/incidents/${i.id}`}
             size="xs"
-            aria-label={`Read the full report of incident #${i.id}`}
+            aria-label={`Read full report of incident #${i.id}`}
           >
             Read full report
           </Anchor>

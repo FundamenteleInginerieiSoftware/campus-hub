@@ -20,22 +20,31 @@ const TOKEN_KEY = 'campus.token'
 
 // localStorage keeps the user logged in after closing the browser; the token itself expires after 8 h.
 // try/catch: some browsers (private mode, blocked site data) throw when storage is used.
+//
+// Bug fixed (Matei's 5 Dec bug hunt on #467): when the browser blocked storage, set() swallowed the error and
+// dropped the token, while get() returned null. The login looked fine, then every request went out without a
+// token and failed with 401. Fix: the token is also kept in memory, and get() falls back to it only when
+// localStorage itself throws. Then the user stays logged in until the tab is reloaded.
+let memoryToken: string | null = null
+
 export const tokenStorage = {
   get(): string | null {
     try {
       return localStorage.getItem(TOKEN_KEY)
     } catch {
-      return null
+      return memoryToken
     }
   },
   set(token: string) {
+    memoryToken = token
     try {
       localStorage.setItem(TOKEN_KEY, token)
     } catch {
-      // nothing to do: the user stays logged in until the page is reloaded
+      // storage blocked: memoryToken above keeps the session for this tab
     }
   },
   clear() {
+    memoryToken = null
     try {
       localStorage.removeItem(TOKEN_KEY)
     } catch {

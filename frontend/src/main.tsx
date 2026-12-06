@@ -16,15 +16,19 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import App from './App.tsx'
 import AuthProvider from './auth/AuthProvider.tsx'
+import ErrorBoundary from './components/ErrorBoundary.tsx'
 import { cssVariablesResolver, theme } from './theme.ts'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} defaultColorScheme="auto">
       <BrowserRouter>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
+        {/* Last safety net: an error outside the page area (e.g. a login page chunk) gets "Reload page" too. */}
+        <ErrorBoundary>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </ErrorBoundary>
       </BrowserRouter>
     </MantineProvider>
   </StrictMode>,

@@ -65,6 +65,7 @@ Every document has two parts:
 | 43 | [`43-affected-bookings-and-log-filters.md`](./43-affected-bookings-and-log-filters.md) | Affected bookings, reassignment log filters, Bookings link | #524 (Refs #467) | admin card on Incident details, Student column + Outcome filter on the log, desk links via `?userId=` |
 | 44 | [`44-login-text-and-feedback-button.md`](./44-login-text-and-feedback-button.md) | Login panel text and feedback Send button | #536 (Refs #467) | full white text instead of opacity on the Login panel; campus-blue Send in "Was it working?" |
 | 46 | [`46-theme-text-colours.md`](./46-theme-text-colours.md) | Readable coloured text in both themes | #539 (Refs #467, #469) | light/dark `--mantine-color-<name>-text` values in `theme.ts`, all 14 colours at 4.5:1 or more |
+| 47 | [`47-pre-freeze-bug-hunt-fixes.md`](./47-pre-freeze-bug-hunt-fixes.md) | Matei's 5 Dec bug hunt in my area | #PR (Refs #467, #469) | photo download outside the transaction, ErrorBoundary, Users empty page, token in memory, startup race, error text, accessible names |
 
 ---
 

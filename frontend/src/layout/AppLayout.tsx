@@ -14,6 +14,7 @@ import {
   UnstyledButton,
   useComputedColorScheme,
   useMantineColorScheme,
+  VisuallyHidden,
 } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { IconFlask, IconLogout, IconMoon, IconSun } from '@tabler/icons-react'
@@ -21,6 +22,7 @@ import { Suspense, useEffect, useRef } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth.ts'
 import PageLoader from '../components/PageLoader.tsx'
+import ErrorBoundary from '../components/ErrorBoundary.tsx'
 import LiveToasts from '../live/LiveToasts.tsx'
 import NotificationBell from '../live/NotificationBell.tsx'
 import './AppLayout.css'
@@ -209,10 +211,13 @@ export default function AppLayout() {
                 component={Link}
                 to="/account"
                 onClick={closeMenu}
-                aria-label="My account"
                 style={{ display: 'flex', alignItems: 'center', gap: 'var(--mantine-spacing-xs)', minWidth: 0, flex: 1 }}
               >
-                <Avatar radius="xl" size={32} color="campus">
+                {/* WCAG 2.5.3 (Lighthouse label-content-name-mismatch, Calin's note on #469): the link used to be
+                    called "My account" while it shows a name, so a voice user saying the name could not click it.
+                    Now its name is the text it shows plus a hidden "My account"; the initials are hidden from
+                    screen readers, so the name is not read as "C A Campus Admin". */}
+                <Avatar radius="xl" size={32} color="campus" aria-hidden="true">
                   {initials(user.fullName)}
                 </Avatar>
                 <div style={{ minWidth: 0, flex: 1 }}>
@@ -222,6 +227,7 @@ export default function AppLayout() {
                   <Text size="xs" c="dimmed" truncate>
                     {user.role === 'ADMIN' ? 'Administrator' : 'Student'}
                   </Text>
+                  <VisuallyHidden> (My account)</VisuallyHidden>
                 </div>
               </UnstyledButton>
             </Tooltip>
@@ -235,11 +241,15 @@ export default function AppLayout() {
       </AppShell.Navbar>
 
       {/* id + tabIndex: target of the skip link and the focus fallback (#467 item 10). Suspense keeps the menu on
-          screen while a lazy page downloads (#467 item 7): a lazy page waits at the nearest Suspense above it. */}
+          screen while a lazy page downloads (#467 item 7): a lazy page waits at the nearest Suspense above it.
+          ErrorBoundary: a page chunk that fails to load shows "Reload page" here, with the menu still working;
+          keyed by the path, so going to another page clears the error. */}
       <AppShell.Main id="main-content" tabIndex={-1} style={{ outline: 'none' }}>
-        <Suspense fallback={<PageLoader />}>
-          <Outlet />
-        </Suspense>
+        <ErrorBoundary key={location.pathname}>
+          <Suspense fallback={<PageLoader />}>
+            <Outlet />
+          </Suspense>
+        </ErrorBoundary>
       </AppShell.Main>
 
       {/* Live notifications (#290): mounted here once, so the stream opens after login and closes on logout. */}

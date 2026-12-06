@@ -58,6 +58,20 @@ public class IncidentPhotoService {
         }
     }
 
+    /**
+     * The photo of one incident, for its reporter or an admin.
+     *
+     * <p>Bug fixed (Matei's 5 Dec bug hunt on #467, the download side of #493): {@code IncidentService.loadPhoto}
+     * was {@code @Transactional(readOnly = true)} and read the file from S3 inside it, so every photo view held a
+     * database connection for the whole download (up to 5 MB, 20 s timeout); ten views at once could empty the
+     * 10-connection pool and stall unrelated pages. Fix: only the key is read in a short transaction
+     * ({@link IncidentService#getPhotoKey}), the file is loaded here, with no transaction open.
+     */
+    public IncidentPhoto loadPhoto(Long incidentId, Long requesterId, boolean requesterIsAdmin) {
+        String key = incidentService.getPhotoKey(incidentId, requesterId, requesterIsAdmin);
+        return new IncidentPhoto(storageService.load(key), StorageService.contentTypeForKey(key));
+    }
+
     private void deleteQuietly(String key) {
         try {
             storageService.delete(key);

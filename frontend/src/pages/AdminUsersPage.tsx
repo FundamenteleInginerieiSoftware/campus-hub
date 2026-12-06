@@ -67,6 +67,13 @@ export default function AdminUsersPage() {
     })
       .then((response) => {
         if (ignore) return
+        // Bug fixed (Matei's 5 Dec bug hunt on #467): disabling the only user left on page 2 of a filtered list
+        // reloaded an empty page 2, PagedTable hides the pagination on an empty page, and the admin was stuck on
+        // "No users match these filters". Now an empty later page steps back one page, like the incident queue.
+        if (response.content.length === 0 && pageNumber > 0) {
+          setPageNumber((p) => p - 1)
+          return
+        }
         setError(null)
         setPageData(response)
       })
