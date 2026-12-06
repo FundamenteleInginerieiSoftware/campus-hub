@@ -246,7 +246,7 @@ Need something not listed? **Stop and tell the user to talk to the team** (usual
 
 ## 7. Status: in `docs/status.md`
 
-- **What is on `main`, by module and PR: [`docs/status.md`](docs/status.md)** (moved there from this section on 4 Dec 2026; last synced 5 Dec 2026, pre-M2). **What is left for each member: [`docs/whats-left.md`](docs/whats-left.md)**: start there when proposing the next step.
+- **What is on `main`, by module and PR: [`docs/status.md`](docs/status.md)** (moved there from this section on 4 Dec 2026; last synced 6 Dec 2026, post-M2). **What is left for each member: [`docs/whats-left.md`](docs/whats-left.md)**: start there when proposing the next step.
 - **In a PR, never edit `docs/status.md` or this section:** add your status note instead (section 4, End of every task). Matei folds the notes into `docs/status.md` and `docs/whats-left.md` once a week.
 - Ruleset `protect-main`: no direct push/force push/deletion, PR + 1 approval from any teammate, stale approvals dismissed, conversations resolved, **required checks `ci` and `docs-check`**, branch must be up to date, squash only.
 
@@ -254,7 +254,7 @@ Need something not listed? **Stop and tell the user to talk to the team** (usual
 
 ## 8. Plan by week
 
-Dates are approximate (W1 = week of 5 Oct 2026); real dates are in `docs/decisions.md` §6. W11–W12 hit the Christmas holidays: plan the final freeze before the break. **As of Sat 5 Dec 2026 (end of W9, pre-M2):** M1 (`v0.1.0`) is done (11 Nov), W9 code and most W10 test/ops/PIT hardening are already on `main`, M2 (`v0.2.0`) + AWS rehearsal are scheduled for Sun 6 Dec, and feature freeze + teacher feedback demo are Mon 7 Dec. **The table is a plan, not the truth: always verify on `origin/main` (section 9).**
+Dates are approximate (W1 = week of 5 Oct 2026); real dates are in `docs/decisions.md` §6. W11–W12 hit the Christmas holidays: plan the final freeze before the break. **As of Sun 6 Dec 2026 (post-M2):** M1 (`v0.1.0`) is done (11 Nov), M2 (`v0.2.0`) is tagged (6 Dec, AWS rehearsal of the full chain passed), and feature freeze + teacher feedback demo are Mon 7 Dec: from then on tests, bugs and docs only. **The table is a plan, not the truth: always verify on `origin/main` (section 9).**
 
 | Week | Team goal | Matei | Liviu | Calin | Stefania |
 |---|---|---|---|---|---|
@@ -266,8 +266,8 @@ Dates are approximate (W1 = week of 5 Oct 2026); real dates are in `docs/decisio
 | W6 | **M1 walking skeleton** `v0.1.0` (✅ tagged 11 Nov) | Dockerfile, ECR | Seed data; catalog, asset details, inventory pages | Checkout/return; booking + My reservations pages | Wire all M1 pages; workload retro |
 | W7 | Business logic | EC2 + CloudFront first deploy (ADR-002) | Retire flow; audit log endpoint + page | **Reassignment engine v1** + tests | My incidents, incident details, admin incident queue |
 | W8 | Business logic | `deploy.yml`, `S3StorageService` | Tests; help Calin with substitute queries | Reassignment log endpoint + notifications; overdue/no-show jobs; concurrency test | Reassignment log view; UI polish |
-| W9 | **M2 feature complete** `v0.2.0` (target Sun 6 Dec; code on `main`, AWS rehearsal & tag pending) | SES, secrets, **admin reservations desk page**; SQS stretch (kept off: `app.messaging.sqs.enabled=false`) | Polish + docs | Full incident → reassignment flow local + AWS | Integration of all screens; prod build |
-| W10 | **Feature freeze & teacher demo (Mon 7 Dec)**: tests & bugs only; PIT survivors *(freeze upcoming; 70% JaCoCo gate, PIT rounds, Vitest & AWS ops checks landed ahead of freeze)* | Alarms, budget, load + security smoke tests | Coverage >= 70% | Integration tests; test plan | Manual E2E checklist, UI polish |
+| W9 | **M2 feature complete** `v0.2.0` (✅ tagged Sun 6 Dec, AWS rehearsal passed) | SES, secrets, **admin reservations desk page**; SQS stretch (kept off: `app.messaging.sqs.enabled=false`) | Polish + docs | Full incident → reassignment flow local + AWS | Integration of all screens; prod build |
+| W10 | **Feature freeze & teacher demo (Mon 7 Dec)**: tests & bugs only; PIT survivors *(freeze starts Mon 7 Dec; 70% JaCoCo gate, PIT rounds, Vitest & AWS ops checks landed ahead of freeze)* | Alarms, budget, load + security smoke tests | Coverage >= 70% | Integration tests; test plan | Manual E2E checklist, UI polish |
 | W11 | **Docs & demo (upcoming, by Fri 11 Dec)**: post-freeze doc/diagram refresh, user manual, 2nd rehearsal, video backup, break-it drill | Deployment + component diagrams, security/AWS chapters, runbook | Final class/ER/state diagrams, module docs | State/sequence diagrams, Strategy doc, **test report** | User manual, Observer doc, demo script, 2 rehearsals, **break-it drill** (`docs/testing/defense-playbook.md` §6) |
 | W12 | Buffer + defense `v1.0.0` *(upcoming)* | Keep AWS up for demo, then tear down | Q&A prep | Q&A prep | Q&A prep |
 
@@ -329,6 +329,7 @@ interface UserApi {
 }
 record UserSummary(Long id, String email, String fullName, Role role) {}
 record UserDisabledEvent(Long userId, Long adminId) {}                     // published on disable; AFTER_COMMIT (not @Async) listeners cancel bookings / close SSE
+record UserTokensRevokedEvent(Long userId) {}                              // published on password change/reset (account stays enabled); AFTER_COMMIT listeners close that user's live SSE streams
 
 // common.security (Stefania): a bean that reads the JWT of the current request. Inject it; mock it in service unit tests
 @Component class CurrentUser { Long id(); boolean isAdmin(); }             // id() = "sub" claim, isAdmin() = has ROLE_ADMIN
@@ -366,6 +367,7 @@ interface ReservationApi {
   UUID bookBundle(Long userId, List<Long> assetIds, LocalDateTime start, LocalDateTime end);  // 1-5 assets, all or nothing, counts as 1 booking (#235, for Projects)
   int cancelUpcomingReservationsForUser(Long userId, String reason);  // future CONFIRMED only (+ their pending transfer offers); returns how many; for disabled users (#266, #229)
   Map<Long, Long> usedMinutesByAsset(LocalDateTime from, LocalDateTime to);  // real check-out minutes per asset, for Stefania's reliability page (#298)
+  Map<Long, Long> findOwnerIdsByReservationIds(Collection<Long> reservationIds);  // reservationId -> owner userId in one query, unknown IDs omitted; for the reassignment log page (#520, #522)
 }
 record ReservationSummary(Long id, Long userId, Long assetId, LocalDateTime start, LocalDateTime end, ReservationStatus status) {}
 
