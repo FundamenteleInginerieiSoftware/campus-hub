@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-06
-**Branch / PR:** `feat/infra-demo-cockpit` (#TBD)
+**Branch / PR:** `feat/infra-demo-cockpit` (#551)
 **See also:** `docs/demo-script.md` §1, §2, §4 and §4b, `docs/runbook.md` §3, `documentation/Necula_Matei/119-demo-prep-script.md`
 
 ---
