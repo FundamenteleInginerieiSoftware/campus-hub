@@ -4862,7 +4862,61 @@ describe('demo-cockpit public UI (DOM safety, CSP & Lab Cue Desk assets)', () =>
     assert.match(css, /980px/);
   });
 
-  it('serves /, /styles.css, and /app.js with 200, proper Content-Type, strict CSP headers, and runtime token injection', async () => {
+  it('supports Single-Screen Compact Dock UI elements, .dock-mode CSS, ?dock=1 auto-enable, and Chrome status labels', async () => {
+    const html = await fs.readFile(path.join(publicDir, 'index.html'), 'utf8');
+    const css = await fs.readFile(path.join(publicDir, 'styles.css'), 'utf8');
+    const js = await fs.readFile(path.join(publicDir, 'app.js'), 'utf8');
+
+    // Required top-bar dock buttons & compact dock DOM ids in index.html
+    for (const id of [
+      'btn-pop-dock',
+      'btn-toggle-dock',
+      'dock-bar',
+      'dock-step-counter',
+      'dock-channel-badge',
+      'dock-step-title',
+      'dock-milestone-badge',
+      'dock-verdict-pill',
+      'dock-autocheckout-chip',
+      'dock-autocheckout-countdown',
+      'dock-btn-windows',
+      'dock-btn-reset',
+      'dock-btn-full-view',
+      'dock-link-full-tab',
+      'dock-say',
+      'dock-status-line',
+      'dock-btn-drive',
+      'dock-btn-prev',
+      'dock-btn-next',
+      'dock-step-strip',
+    ]) {
+      assert.equal(html.includes(`id="${id}"`), true, `index.html missing id="${id}"`);
+    }
+
+    // CSS defines default hidden .dock-bar, body.dock-mode flex column strip, and channel borders
+    assert.match(css, /\.dock-bar\s*\{[\s\S]*?display:\s*none;/);
+    assert.match(css, /body\.dock-mode\s+\.dock-bar\s*\{[\s\S]*?display:\s*flex;[\s\S]*?flex-direction:\s*column;/);
+    assert.match(css, /body\.dock-mode\s+\.cockpit-shell\s*\{[\s\S]*?display:\s*none;/);
+    assert.match(css, /\.dock-bar\[data-channel='A'\]/);
+    assert.match(css, /\.dock-bar\[data-channel='B'\]/);
+    assert.match(css, /\.dock-bar\[data-channel='NONE'\]/);
+    assert.match(css, /\.dock-step-strip/);
+    assert.match(css, /\.dock-step-btn/);
+    assert.match(css, /\.dock-verified-dot/);
+
+    // app.js wires ?dock=1 auto-enable, dock routes, Chrome/Chromium labels, and dock rendering
+    assert.match(js, /URLSearchParams\(window\.location\.search\)\.get\(['"]dock['"]\)\s*===\s*['"]1['"]/);
+    assert.match(js, /classList\.add\(['"]dock-mode['"]\)/);
+    assert.match(js, /classList\.toggle\(['"]dock-mode['"]\)/);
+    assert.match(js, /\/api\/driver\/dock-close/);
+    assert.match(js, /\/api\/driver\/dock/);
+    assert.match(js, /browserName\s*===\s*['"]Google Chrome['"]/);
+    assert.match(js, /Chrome/);
+    assert.match(js, /Chromium/);
+    assert.match(js, /Manual mode/);
+  });
+
+  it('serves /, /?dock=1, /styles.css, and /app.js with 200, proper Content-Type, strict CSP headers, and runtime token injection', async () => {
     const deps = createMockCockpitDeps();
     const handle = await startCockpitServer({
       port: 0,
@@ -4882,6 +4936,7 @@ describe('demo-cockpit public UI (DOM safety, CSP & Lab Cue Desk assets)', () =>
     try {
       const checks = [
         { reqPath: '/', type: /^text\/html;\s*charset=utf-8$/i },
+        { reqPath: '/?dock=1', type: /^text\/html;\s*charset=utf-8$/i },
         { reqPath: '/styles.css', type: /^text\/css;\s*charset=utf-8$/i },
         { reqPath: '/app.js', type: /^application\/javascript;\s*charset=utf-8$/i },
       ];
@@ -4901,13 +4956,14 @@ describe('demo-cockpit public UI (DOM safety, CSP & Lab Cue Desk assets)', () =>
         assert.equal(res.headers.get('cache-control'), 'no-store');
 
         const body = await res.text();
-        if (reqPath === '/') {
+        if (reqPath === '/' || reqPath === '/?dock=1') {
           assert.equal(
             body.includes(`<meta name="cockpit-token" content="${handle.cockpitToken}">`),
             true,
-            'GET / must inject runtime cockpit token',
+            `GET ${reqPath} must inject runtime cockpit token`,
           );
-          assert.equal(body.includes('__COCKPIT_TOKEN__'), false, 'GET / must replace placeholder');
+          assert.equal(body.includes('__COCKPIT_TOKEN__'), false, `GET ${reqPath} must replace placeholder`);
+          assert.equal(body.includes('id="dock-bar"'), true, `GET ${reqPath} must include #dock-bar`);
         } else if (reqPath === '/styles.css') {
           assert.equal(body.includes('--ch-a: #1F5E8C'), true);
         } else {

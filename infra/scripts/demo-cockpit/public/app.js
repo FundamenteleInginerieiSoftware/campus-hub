@@ -4,6 +4,7 @@
 const POLL_INTERVAL_MS = 3000;
 const COUNTDOWN_INTERVAL_MS = 1000;
 const EXPIRY_REFRESH_DELAY_MS = 2000;
+const isDockQuery = new URLSearchParams(window.location.search).get('dock') === '1';
 
 const el = {
   btnTargetAws: document.getElementById('btn-target-aws'),
@@ -19,7 +20,28 @@ const el = {
   btnPrep: document.getElementById('btn-prep'),
   btnReset: document.getElementById('btn-reset'),
   btnWindows: document.getElementById('btn-windows'),
+  btnPopDock: document.getElementById('btn-pop-dock'),
+  btnToggleDock: document.getElementById('btn-toggle-dock'),
   btnRefresh: document.getElementById('btn-refresh'),
+
+  dockBar: document.getElementById('dock-bar'),
+  dockStepCounter: document.getElementById('dock-step-counter'),
+  dockChannelBadge: document.getElementById('dock-channel-badge'),
+  dockStepTitle: document.getElementById('dock-step-title'),
+  dockMilestoneBadge: document.getElementById('dock-milestone-badge'),
+  dockVerdictPill: document.getElementById('dock-verdict-pill'),
+  dockAutoCheckoutChip: document.getElementById('dock-autocheckout-chip'),
+  dockAutoCheckoutCountdown: document.getElementById('dock-autocheckout-countdown'),
+  dockBtnWindows: document.getElementById('dock-btn-windows'),
+  dockBtnReset: document.getElementById('dock-btn-reset'),
+  dockBtnFullView: document.getElementById('dock-btn-full-view'),
+  dockLinkFullTab: document.getElementById('dock-link-full-tab'),
+  dockSay: document.getElementById('dock-say'),
+  dockStatusLine: document.getElementById('dock-status-line'),
+  dockBtnDrive: document.getElementById('dock-btn-drive'),
+  dockBtnPrev: document.getElementById('dock-btn-prev'),
+  dockBtnNext: document.getElementById('dock-btn-next'),
+  dockStepStrip: document.getElementById('dock-step-strip'),
 
   bannerAutoCheckout: document.getElementById('banner-autocheckout'),
   autoCheckoutDetail: document.getElementById('autocheckout-detail'),
@@ -101,6 +123,7 @@ const appState = {
   currentStepNum: 1,
   activeTab: 'variants',
   feedback: null, // { tone: 'ok' | 'error' | 'info', message: string }
+  dockActionNoticeActive: false,
   stepResultsByNum: new Map(), // stepNum -> { tone: 'ok' | 'warn' | 'error' | 'info', message: string }
   prepOverrides: { date: '', a: '', b: '' }, // strictly in-memory overrides
   stateReceivedLocalMs: Date.now(),
@@ -356,7 +379,30 @@ async function refreshState({ quiet = false } = {}) {
 
 function setFeedback(tone, message) {
   appState.feedback = message ? { tone, message } : null;
+  appState.dockActionNoticeActive = Boolean(message);
   renderBanners();
+  renderDockBar();
+}
+
+function dockChannelLabel(windowCode) {
+  if (windowCode === 'A') return 'Window A';
+  if (windowCode === 'B') return 'Window B';
+  return 'Pause';
+}
+
+function renderDockModeButton() {
+  const inDock = document.body.classList.contains('dock-mode');
+  el.btnToggleDock.textContent = inDock ? 'Full view' : 'Compact view';
+  el.btnToggleDock.setAttribute('aria-pressed', String(inDock));
+  el.btnToggleDock.title = inDock
+    ? 'Switch back to the full presenter cockpit'
+    : 'Switch this window to the Single-Screen Compact Dock view';
+}
+
+function setDockMode(enabled) {
+  document.body.classList.toggle('dock-mode', Boolean(enabled));
+  renderDockModeButton();
+  renderDockBar();
 }
 
 function formatCountdownMs(ms) {
@@ -380,8 +426,9 @@ function updateCountdownReadout() {
     ? Math.max(0, openAtMs - (Date.now() + serverOffsetMs))
     : Math.max(0, Number(ac.msUntilOpen ?? 0));
 
-  el.autoCheckoutCountdown.textContent =
-    remainingMs > 0 ? formatCountdownMs(remainingMs) : '00:00';
+  const countdownStr = remainingMs > 0 ? formatCountdownMs(remainingMs) : '00:00';
+  el.autoCheckoutCountdown.textContent = countdownStr;
+  el.dockAutoCheckoutCountdown.textContent = countdownStr;
 
   if (remainingMs === 0 && ac.bookingId && expiryTriggeredForBookingId !== ac.bookingId) {
     expiryTriggeredForBookingId = ac.bookingId;
@@ -463,24 +510,28 @@ function renderTopStrip() {
     el.pillVerdict.textContent = 'Not ready';
   }
 
-  // Driver pill + Launch/Close windows toggle
+  // Driver pill + Chrome/Chromium status
   const drv = appState.driver;
+  const browserShort = drv?.browserName === 'Google Chrome' ? 'Chrome' : 'Chromium';
   if (!drv) {
     el.pillDriver.dataset.tone = 'neutral';
     el.pillDriver.textContent = 'Driver: ...';
-  } else if (drv.launched) {
-    el.pillDriver.dataset.tone = 'ok';
-    const openSummary = [drv.windowAOpen ? 'A' : '', drv.windowBOpen ? 'B' : ''].filter(Boolean).join('+');
-    el.pillDriver.textContent = openSummary ? `Windows live (${openSummary})` : 'Windows live';
-    el.pillDriver.title = 'Playwright browser windows A & B are open';
-  } else if (drv.available) {
-    el.pillDriver.dataset.tone = 'ch-a';
-    el.pillDriver.textContent = 'Playwright ready';
-    el.pillDriver.title = drv.playwrightPath || 'Playwright detected';
-  } else {
+  } else if (!drv.available) {
     el.pillDriver.dataset.tone = 'neutral';
     el.pillDriver.textContent = 'Manual mode';
     el.pillDriver.title = 'Playwright not found — use Open page links for manual control';
+  } else if (drv.launched) {
+    el.pillDriver.dataset.tone = 'ok';
+    const openSummary = [drv.windowAOpen ? 'A' : '', drv.windowBOpen ? 'B' : ''].filter(Boolean).join('+');
+    const suffix = drv.dockOpen ? ' + Dock' : '';
+    el.pillDriver.textContent = openSummary
+      ? `${browserShort} live (${openSummary}${suffix})`
+      : `${browserShort} live`;
+    el.pillDriver.title = `${drv.browserName || browserShort} windows A & B are open`;
+  } else {
+    el.pillDriver.dataset.tone = 'ch-a';
+    el.pillDriver.textContent = `${browserShort} ready`;
+    el.pillDriver.title = `${drv.browserName || browserShort} ready (${drv.playwrightPath || 'Playwright detected'})`;
   }
 
   renderControlsBusy();
@@ -515,6 +566,26 @@ function renderControlsBusy() {
       ? 'Launch Playwright Windows A (Student) and B (Admin)'
       : 'Playwright is unavailable — use Open page links for manual mode';
   }
+
+  if (drv && !drv.available) {
+    el.btnPopDock.hidden = true;
+    el.btnPopDock.disabled = true;
+  } else {
+    el.btnPopDock.hidden = false;
+    el.btnPopDock.disabled = busy || !drv?.available;
+    if (drv?.dockOpen) {
+      el.btnPopDock.textContent = appState.busyAction === 'dock' ? 'Closing dock...' : 'Close dock';
+      el.btnPopDock.title = 'Close the bottom Compact Dock strip window';
+    } else {
+      el.btnPopDock.textContent = appState.busyAction === 'dock' ? 'Opening dock...' : 'Dock strip';
+      el.btnPopDock.title =
+        drv?.browserName === 'Google Chrome'
+          ? 'Open frameless Compact Dock strip below Windows A & B'
+          : 'Open frameless Compact Dock strip (requires Google Chrome; or use Compact view)';
+    }
+  }
+
+  renderDockModeButton();
 }
 
 function renderBanners() {
@@ -1088,6 +1159,156 @@ function renderReferencePanel() {
   el.whoList.replaceChildren(...whoNodes);
 }
 
+function renderDockBar() {
+  const steps = appState.steps;
+  const total = steps.length || 12;
+  const step = steps.find((s) => s.num === appState.currentStepNum) || steps[0];
+  const st = appState.state;
+  const drv = appState.driver;
+  const progress = st?.detectedStepProgress;
+  const busy = Boolean(appState.busyAction) || appState.inFlightPosts > 0;
+
+  const ch = step?.window || 'NONE';
+  el.dockBar.dataset.channel = ch;
+  el.dockStepCounter.textContent = step ? `Step ${step.num}/${total}` : 'Step 0/12';
+  el.dockChannelBadge.dataset.channel = ch;
+  el.dockChannelBadge.textContent = dockChannelLabel(ch);
+
+  el.dockStepTitle.textContent = step ? step.title : 'Waiting for demo steps...';
+  el.dockStepTitle.title = step ? step.title : '';
+
+  const milestone = step ? getStepMilestone(step, progress, drv) : null;
+  if (milestone) {
+    el.dockMilestoneBadge.hidden = false;
+    el.dockMilestoneBadge.dataset.verified = String(Boolean(milestone.verified));
+    el.dockMilestoneBadge.textContent = milestone.label;
+  } else {
+    el.dockMilestoneBadge.hidden = true;
+    el.dockMilestoneBadge.textContent = '';
+  }
+
+  const verdict = st?.verdict;
+  if (!verdict) {
+    el.dockVerdictPill.dataset.tone = 'neutral';
+    el.dockVerdictPill.textContent = 'Checking';
+  } else if (verdict === 'READY_FOR_DEMO') {
+    el.dockVerdictPill.dataset.tone = 'ok';
+    el.dockVerdictPill.textContent = 'Ready';
+  } else if (verdict === 'READY_FOR_PREP') {
+    el.dockVerdictPill.dataset.tone = 'warn';
+    el.dockVerdictPill.textContent = 'Prep ready';
+  } else {
+    el.dockVerdictPill.dataset.tone = 'danger';
+    el.dockVerdictPill.textContent = 'Not ready';
+  }
+  el.dockVerdictPill.title =
+    Array.isArray(st?.reasons) && st.reasons.length > 0 ? st.reasons.join(' · ') : el.dockVerdictPill.textContent;
+
+  const ac = st?.autoCheckout;
+  if (ac?.armed) {
+    el.dockAutoCheckoutChip.hidden = false;
+    el.dockAutoCheckoutChip.title = `Booking #${ac.bookingId} check-out opens at ${ac.openHhmm}`;
+  } else {
+    el.dockAutoCheckoutChip.hidden = true;
+  }
+
+  if (drv?.launched) {
+    el.dockBtnWindows.textContent = appState.busyAction === 'windows' ? 'Closing...' : 'Close';
+    el.dockBtnWindows.disabled = busy;
+    el.dockBtnWindows.title = 'Close demo windows A & B';
+  } else {
+    el.dockBtnWindows.textContent = appState.busyAction === 'windows' ? 'Launching...' : 'Launch';
+    el.dockBtnWindows.disabled = busy || !drv?.available;
+    el.dockBtnWindows.title = drv?.available
+      ? 'Launch Windows A (Student) and B (Admin)'
+      : 'Playwright unavailable';
+  }
+
+  el.dockBtnReset.disabled = busy;
+  el.dockBtnReset.textContent = appState.busyAction === 'reset' ? 'Resetting...' : 'Reset';
+  el.dockLinkFullTab.hidden = !isDockQuery;
+
+  // Talking cue (falls back to click instructions for silent Step 11)
+  if (!step) {
+    el.dockSay.textContent = '';
+    el.dockSay.title = '';
+  } else {
+    const hasSay = Boolean(step.say && step.say !== '—');
+    const prefix = document.createElement('span');
+    prefix.className = 'dock-say-prefix';
+    prefix.textContent = hasSay ? 'Say' : 'Click';
+    const cueBody = hasSay ? step.say : step.click || '—';
+    el.dockSay.replaceChildren(prefix, document.createTextNode(cueBody));
+    el.dockSay.title = cueBody;
+  }
+
+  // Inline status line: latest Drive step outcome, active global feedback/error, or Watch for summary
+  const storedResult = step ? appState.stepResultsByNum.get(step.num) : null;
+  if (storedResult) {
+    el.dockStatusLine.dataset.tone = storedResult.tone || 'info';
+    el.dockStatusLine.textContent = storedResult.message;
+  } else if (appState.feedback && (appState.feedback.tone === 'error' || appState.dockActionNoticeActive)) {
+    el.dockStatusLine.dataset.tone = appState.feedback.tone || 'info';
+    el.dockStatusLine.textContent = appState.feedback.message;
+  } else if (step?.watchFor && step.watchFor !== '—') {
+    el.dockStatusLine.dataset.tone = 'neutral';
+    el.dockStatusLine.textContent = `Watch for: ${step.watchFor}`;
+  } else {
+    el.dockStatusLine.dataset.tone = 'neutral';
+    el.dockStatusLine.textContent = step?.click ? `Click: ${step.click}` : 'Ready';
+  }
+  el.dockStatusLine.title = el.dockStatusLine.textContent;
+
+  if (step?.drivable) {
+    el.dockBtnDrive.dataset.channel = ch === 'B' ? 'B' : 'A';
+    el.dockBtnDrive.textContent = appState.busyAction === `step-${step.num}` ? 'Driving...' : 'Drive step (D)';
+    el.dockBtnDrive.disabled = busy || !drv?.available || !drv?.launched;
+    el.dockBtnDrive.title = !drv?.available
+      ? 'Playwright unavailable — use Open full tab'
+      : !drv?.launched
+        ? 'Click Launch above first'
+        : `Drive step ${step.num} in Window ${ch} (D)`;
+  } else {
+    el.dockBtnDrive.dataset.channel = 'NONE';
+    el.dockBtnDrive.textContent = 'Pause (~2 s)';
+    el.dockBtnDrive.disabled = true;
+    el.dockBtnDrive.title = 'Observer pause step — wait ~2 s, then press Next';
+  }
+
+  el.dockBtnPrev.disabled = !step || step.num <= 1;
+  el.dockBtnNext.disabled = !step || step.num >= total;
+
+  const stepDots = steps.map((s) => {
+    const m = getStepMilestone(s, progress, drv);
+    const verified = Boolean(m?.verified);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dock-step-btn';
+    btn.dataset.channel = s.window || 'NONE';
+    if (s.num === appState.currentStepNum) {
+      btn.setAttribute('aria-current', 'step');
+    }
+    btn.title = m ? `${s.num}. ${s.title} (${m.label})` : `${s.num}. ${s.title}`;
+    btn.setAttribute('aria-label', `Step ${s.num}: ${s.title}`);
+
+    const numSpan = document.createElement('span');
+    numSpan.textContent = String(s.num);
+    btn.appendChild(numSpan);
+
+    if (verified) {
+      const dot = document.createElement('span');
+      dot.className = 'dock-verified-dot';
+      btn.appendChild(dot);
+    }
+
+    btn.addEventListener('click', () => {
+      selectStep(s.num);
+    });
+    return btn;
+  });
+  el.dockStepStrip.replaceChildren(...stepDots);
+}
+
 function renderAll() {
   renderTopStrip();
   renderBanners();
@@ -1096,6 +1317,7 @@ function renderAll() {
   renderLogs();
   renderBackstageBench();
   renderReferencePanel();
+  renderDockBar();
 }
 
 function selectStep(stepNum) {
@@ -1103,8 +1325,10 @@ function selectStep(stepNum) {
   const clamped = Math.max(1, Math.min(maxStep, stepNum));
   if (clamped !== appState.currentStepNum) {
     appState.currentStepNum = clamped;
+    appState.dockActionNoticeActive = false;
     renderActiveCueCard();
     renderCueRail();
+    renderDockBar();
   }
 }
 
@@ -1159,7 +1383,9 @@ async function runToggleWindows() {
   const endpoint = isLaunched ? '/api/driver/close' : '/api/driver/launch';
   const okMsg = isLaunched
     ? 'Closed Playwright demo windows.'
-    : 'Launched Window A (Student) and Window B (Admin).';
+    : document.body.classList.contains('dock-mode')
+      ? 'Launched Window A (Student) and Window B (Admin).'
+      : 'Launched Window A (Student) and Window B (Admin). Click Dock strip for bottom presenter bar.';
 
   appState.busyAction = 'windows';
   renderAll();
@@ -1170,6 +1396,32 @@ async function runToggleWindows() {
     setFeedback('ok', okMsg);
   } catch (err) {
     setFeedback('error', err?.message || 'Browser window operation failed');
+  } finally {
+    appState.busyAction = null;
+    renderAll();
+  }
+}
+
+async function runToggleDockWindow() {
+  if (appState.busyAction || appState.inFlightPosts > 0) return;
+  const isOpen = Boolean(appState.driver?.dockOpen);
+  const endpoint = isOpen ? '/api/driver/dock-close' : '/api/driver/dock';
+
+  appState.busyAction = 'dock';
+  renderAll();
+  try {
+    const data = await postJson(endpoint, {});
+    applyPayload(data);
+    if (data?.result && data.result.ok === false) {
+      setFeedback('error', data.result.message || 'Could not open Chrome dock strip.');
+    } else {
+      setFeedback(
+        'ok',
+        isOpen ? 'Closed bottom dock strip.' : 'Opened bottom dock strip below Windows A & B.',
+      );
+    }
+  } catch (err) {
+    setFeedback('error', err?.message || 'Dock window operation failed');
   } finally {
     appState.busyAction = null;
     renderAll();
@@ -1187,6 +1439,7 @@ async function runDriveCurrentStep() {
       message: 'Playwright is not available — use the Open page link for manual mode.',
     });
     renderActiveCueCard();
+    renderDockBar();
     return;
   }
   if (!appState.driver?.launched) {
@@ -1195,6 +1448,7 @@ async function runDriveCurrentStep() {
       message: 'Windows are not open — click Launch windows in the top bar first.',
     });
     renderActiveCueCard();
+    renderDockBar();
     return;
   }
 
@@ -1427,7 +1681,22 @@ function wireEvents() {
     runAction('reset', '/api/action/reset', {}, 'Demo state reset cleanly.');
   });
   el.btnWindows.addEventListener('click', runToggleWindows);
+  el.btnPopDock.addEventListener('click', runToggleDockWindow);
+  el.btnToggleDock.addEventListener('click', () => {
+    const inDock = document.body.classList.toggle('dock-mode');
+    renderDockModeButton();
+    if (inDock) renderDockBar();
+  });
   el.btnRefresh.addEventListener('click', () => refreshState({ quiet: false }));
+
+  el.dockBtnWindows.addEventListener('click', runToggleWindows);
+  el.dockBtnReset.addEventListener('click', () => {
+    runAction('reset', '/api/action/reset', {}, 'Demo state reset cleanly.');
+  });
+  el.dockBtnFullView.addEventListener('click', () => setDockMode(false));
+  el.dockBtnDrive.addEventListener('click', runDriveCurrentStep);
+  el.dockBtnPrev.addEventListener('click', () => selectStep(appState.currentStepNum - 1));
+  el.dockBtnNext.addEventListener('click', () => selectStep(appState.currentStepNum + 1));
 
   el.btnCheckoutNow.addEventListener('click', () => {
     runAction('checkout', '/api/action/checkout', {}, 'Booking A checked out.');
@@ -1540,6 +1809,10 @@ function wireEvents() {
 }
 
 async function init() {
+  if (isDockQuery) {
+    document.body.classList.add('dock-mode');
+  }
+  renderDockModeButton();
   wireEvents();
   try {
     const boot = await getJson('/api/bootstrap');
