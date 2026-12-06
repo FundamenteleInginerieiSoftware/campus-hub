@@ -110,7 +110,6 @@ export default function ExtendReservationModal({ reservation, assetName, onClose
             Cancel
           </Button>
           <Button
-            color="blue"
             onClick={handleConfirm}
             loading={loading}
             disabled={!endTime || options.length === 0}

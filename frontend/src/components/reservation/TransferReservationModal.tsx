@@ -67,7 +67,6 @@ export default function TransferReservationModal({ reservation, assetName, onClo
             Cancel
           </Button>
           <Button
-            color="violet"
             onClick={handleConfirm}
             loading={loading}
             disabled={!recipientUserId}

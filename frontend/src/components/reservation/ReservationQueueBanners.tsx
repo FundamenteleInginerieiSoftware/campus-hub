@@ -166,7 +166,6 @@ export default function ReservationQueueBanners({
                 <Group gap="xs">
                   <Button
                     size="xs"
-                    color="teal"
                     loading={transferRespondingId === t.id}
                     disabled={transferRespondingId !== null && transferRespondingId !== t.id}
                     onClick={() => onAcceptTransfer(t.id)}

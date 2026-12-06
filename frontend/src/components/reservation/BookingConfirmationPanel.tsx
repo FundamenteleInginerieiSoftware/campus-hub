@@ -278,7 +278,6 @@ export default function BookingConfirmationPanel({
                   key={slot.startTime}
                   size="xs"
                   variant="light"
-                  color="blue"
                   justify="space-between"
                   fullWidth
                   disabled={anyLoading}
@@ -314,7 +313,6 @@ export default function BookingConfirmationPanel({
                 <Button
                   size="xs"
                   variant="light"
-                  color="blue"
                   fullWidth
                   loading={waitlistLoading}
                   disabled={holdLoading || bookingLoading}
