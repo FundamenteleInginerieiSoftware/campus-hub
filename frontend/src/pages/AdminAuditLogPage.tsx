@@ -8,6 +8,7 @@ import type { PageResponse } from '../api/types.ts'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import PagedTable, { type Column } from '../components/PagedTable.tsx'
+import { formatDateTime } from '../format/dates.ts'
 
 const PAGE_SIZE = 20
 
@@ -97,14 +98,68 @@ const ACTION_OPTIONS = [
   },
 ]
 
-// Backend sends local campus times without offset ("2026-11-08T14:05:19").
-// Cut the string directly so the browser's local timezone doesn't shift the hour.
+// Human-readable action labels so badges never show raw SCREAMING_SNAKE_CASE codes (5 Dec design review F18).
+const ACTION_LABELS: Record<string, string> = {
+  ASSET_CREATED: 'Asset created',
+  ASSET_UPDATED: 'Asset updated',
+  ASSET_RETIRED: 'Asset retired',
+  CATEGORY_CREATED: 'Category created',
+  CATEGORY_UPDATED: 'Category updated',
+  CATEGORY_DELETED: 'Category deleted',
+  LAB_ROOM_CREATED: 'Lab room created',
+  LAB_ROOM_UPDATED: 'Lab room updated',
+  LAB_ROOM_DELETED: 'Lab room deleted',
+  CREATE_RESERVATION: 'Booking created',
+  CREATE_BUNDLE_RESERVATION: 'Bundle booked',
+  EXTEND_RESERVATION: 'Booking extended',
+  CANCEL_RESERVATION: 'Booking cancelled',
+  CHECK_OUT_RESERVATION: 'Checked out',
+  RETURN_RESERVATION: 'Returned',
+  HOLD_ACQUIRED: 'Slot held',
+  HOLD_RELEASED: 'Hold released',
+  TRANSFER_INITIATED: 'Transfer requested',
+  TRANSFER_ACCEPTED: 'Transfer accepted',
+  TRANSFER_REJECTED: 'Transfer rejected',
+  TRANSFER_CANCELLED: 'Transfer cancelled',
+  REASSIGN_RESERVATION: 'Booking moved',
+  FORCE_CANCEL_RESERVATION: 'Force-cancelled',
+  AUTO_NO_SHOW: 'Auto no-show',
+  MARK_OVERDUE: 'Marked overdue',
+  CALENDAR_FEED_CREATED: 'Calendar link created',
+  CALENDAR_FEED_REVOKED: 'Calendar link revoked',
+  JOIN_WAITLIST: 'Joined waitlist',
+  CANCEL_WAITLIST: 'Left waitlist',
+  SKIP_WAITLIST_QUOTA_FULL: 'Waitlist skipped (quota)',
+  PROMOTE_WAITLIST: 'Promoted from waitlist',
+  INCIDENT_REPORTED: 'Incident reported',
+  INCIDENT_REPAIR_STARTED: 'Repair started',
+  INCIDENT_RESOLVED: 'Incident resolved',
+  INCIDENT_REJECTED: 'Incident rejected',
+  INCIDENT_PHOTO_ADDED: 'Photo added',
+  INCIDENT_PHOTO_REPLACED: 'Photo replaced',
+  USER_DISABLED: 'User disabled',
+  USER_ENABLED: 'User enabled',
+  USER_ROLE_CHANGED: 'Role changed',
+  USER_PROFILE_UPDATED: 'Profile updated',
+  USER_SETTINGS_CHANGED: 'Settings changed',
+  USER_PASSWORD_CHANGED: 'Password changed',
+  USER_PASSWORD_RESET_REQUESTED: 'Password reset requested',
+  USER_PASSWORD_RESET: 'Password reset',
+  PICKUP_PASS_VERIFIED: 'Pickup pass verified',
+  ADMIN_MESSAGE_SENT: 'Admin message sent',
+}
+
+function formatActionLabel(action: string): string {
+  if (ACTION_LABELS[action]) return ACTION_LABELS[action]
+  const words = action.toLowerCase().replace(/_/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+// Uses the shared app date format ("3 Dec 2026, 14:05:09") without timezone shifts (5 Dec design review F6).
 function formatTimestamp(iso: string): string {
-  const [datePart, timePart] = iso.split('T')
-  if (!datePart) return iso
-  const [year, month, day] = datePart.split('-')
-  const time = timePart ? timePart.slice(0, 8) : ''
-  return `${day}.${month}.${year} ${time}`.trim()
+  const formatted = formatDateTime(iso)
+  const timePart = iso.split('T')[1] ?? ''
+  return timePart.length >= 8 ? `${formatted}:${timePart.slice(6, 8)}` : formatted
 }
 
 // Bug fixed (#468): Mantine light-variant green (~2.25:1), orange (~2.35:1), and red (~3.05:1)
@@ -284,7 +339,7 @@ export default function AdminAuditLogPage() {
         const color = actionBadgeColor(row.action)
         return (
           <Badge variant={FILLED_ACTION_COLORS.has(color) ? 'filled' : 'light'} color={color}>
-            {row.action}
+            {formatActionLabel(row.action)}
           </Badge>
         )
       },
