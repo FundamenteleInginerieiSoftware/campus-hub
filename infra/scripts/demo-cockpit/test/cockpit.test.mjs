@@ -987,11 +987,11 @@ describe('steps.mjs', () => {
       assert.ok(step.verifyKey === null || typeof step.verifyKey === 'string');
     }
     assert.equal(DEMO_STEPS[0].routeHint, '/reservations');
-    assert.equal(DEMO_STEPS[2].drivable, true);
     assert.equal(DEMO_STEPS[3].window, 'NONE');
-    assert.equal(DEMO_STEPS[7].drivable, true);
     assert.equal(DEMO_STEPS[9].routeHint, '/admin/reliability');
-    assert.equal(DEMO_STEPS[10].drivable, true);
+    for (const step of DEMO_STEPS) {
+      assert.equal(step.drivable, step.window !== 'NONE');
+    }
 
     assert.equal(PLAN_B.length, 7);
     for (const row of PLAN_B) {
@@ -1179,14 +1179,14 @@ describe('api.mjs', () => {
     try {
       const state = await controller.prepareDemo();
       assert.equal(state.verdict, 'READY_FOR_DEMO');
-      assert.equal(state.bookings.length, 2);
-      assert.equal(state.bookings[0].status, 'CHECKED_OUT');
-      assert.equal(state.bookings[0].startTime, '2026-12-07T14:30:00');
-      assert.equal(state.bookings[1].status, 'CONFIRMED');
-      assert.equal(state.bookings[1].startTime, '2026-12-07T16:00:00');
-      assert.equal(state.incidents.length, 0);
+      assert.equal(state.studentBookings.length, 2);
+      assert.equal(state.studentBookings[0].status, 'CHECKED_OUT');
+      assert.equal(state.studentBookings[0].startTime, '2026-12-07T14:30:00');
+      assert.equal(state.studentBookings[1].status, 'CONFIRMED');
+      assert.equal(state.studentBookings[1].startTime, '2026-12-07T16:00:00');
+      assert.equal(state.openIncidents.length, 0);
       assert.equal(state.autoCheckout.armed, false);
-      assert.equal(state.detectedProgress.bookingAOut, true);
+      assert.equal(state.detectedStepProgress.bookingAOut, true);
     } finally {
       controller.destroy();
       await mock.stop();
@@ -1213,7 +1213,7 @@ describe('api.mjs', () => {
       // Explicit A = 11:00 -> pick-up window opens at 10:45 (45 min away)
       const state = await controller.prepareDemo({ date: '2026-12-07', a: '11:00', b: '16:00' });
       assert.equal(state.verdict, 'NOT_READY');
-      assert.equal(state.bookings[0].status, 'CONFIRMED');
+      assert.equal(state.studentBookings[0].status, 'CONFIRMED');
       assert.equal(state.autoCheckout.armed, true);
       assert.equal(state.autoCheckout.openAtMs, campusIsoToUtcMs('2026-12-07T10:45:00'));
       assert.equal(state.autoCheckout.openHhmm, '10:45');
@@ -1286,7 +1286,7 @@ describe('api.mjs', () => {
     try {
       const reqsBefore = mock.state.requests.length;
       const state = await controller.checkoutNow();
-      const bAfter = state.bookings.find((b) => b.id === bookingBId);
+      const bAfter = state.studentBookings.find((b) => b.id === bookingBId);
       assert.equal(bAfter.status, 'CONFIRMED');
       const checkoutPosts = mock.state.requests
         .slice(reqsBefore)
@@ -1317,7 +1317,7 @@ describe('api.mjs', () => {
     try {
       await controller.prepareDemo();
       const afterNoSub = await controller.setupVariantNoSub();
-      assert.equal(afterNoSub.trackedBlockerIds, 4);
+      assert.equal(afterNoSub.trackedBlockerCount, 4);
       assert.equal(afterNoSub.verdict, 'NOT_READY'); // Unit 2 is no longer free at B's slot
 
       // Add a non-demo booking for student and a non-demo open incident
@@ -1354,8 +1354,8 @@ describe('api.mjs', () => {
       unit1.status = 'UNDER_MAINTENANCE';
 
       const afterReset = await controller.resetDemo();
-      assert.equal(afterReset.trackedBlockerIds, 0);
-      assert.equal(afterReset.incidents.length, 0);
+      assert.equal(afterReset.trackedBlockerCount, 0);
+      assert.equal(afterReset.openIncidents.length, 0);
       assert.equal(unit1.status, 'AVAILABLE');
 
       // All 4 admin blockers should be CANCELLED
@@ -1446,7 +1446,7 @@ describe('api.mjs', () => {
     }
   });
 
-  it('detectedProgress tracks live demo progression through move, return, and resolve', async () => {
+  it('detectedStepProgress tracks live demo progression through move, return, and resolve', async () => {
     const nowMs = campusIsoToUtcMs('2026-12-07T14:20:00');
     const mock = createMockCampusServer({ nowMs });
     const baseUrl = await mock.start();
@@ -1464,9 +1464,9 @@ describe('api.mjs', () => {
 
     try {
       const afterPrep = await controller.prepareDemo();
-      assert.equal(afterPrep.detectedProgress.bookingAOut, true);
-      assert.equal(afterPrep.detectedProgress.bMovedToUnit2, false);
-      assert.equal(afterPrep.detectedProgress.activeDemoCount, 2);
+      assert.equal(afterPrep.detectedStepProgress.bookingAOut, true);
+      assert.equal(afterPrep.detectedStepProgress.bMovedToUnit2, false);
+      assert.equal(afterPrep.detectedStepProgress.activeDemoCount, 2);
 
       // Simulate Step 3: admin reports HIGH incident on Unit 1 (triggers move of B -> Unit 2)
       const unit1 = mock.state.assets.find((a) => a.serialNumber === 'RIGOL-DS1054Z-001');
@@ -1485,14 +1485,14 @@ describe('api.mjs', () => {
       const inc = await incRes.json();
 
       const afterMove = await controller.getState();
-      assert.equal(afterMove.detectedProgress.incidentId, inc.id);
-      assert.equal(afterMove.detectedProgress.unit1Maintenance, true);
-      assert.equal(afterMove.detectedProgress.bMovedToUnit2, true);
-      assert.equal(afterMove.detectedProgress.aReturned, false);
-      assert.equal(afterMove.detectedProgress.incidentResolved, false);
+      assert.equal(afterMove.detectedStepProgress.incidentId, inc.id);
+      assert.equal(afterMove.detectedStepProgress.unit1Maintenance, true);
+      assert.equal(afterMove.detectedStepProgress.bMovedToUnit2, true);
+      assert.equal(afterMove.detectedStepProgress.aReturned, false);
+      assert.equal(afterMove.detectedStepProgress.incidentResolved, false);
 
       // Simulate Step 8: return booking A
-      await fetch(`${baseUrl}/api/v1/admin/reservations/${afterPrep.bookings[0].id}/return`, {
+      await fetch(`${baseUrl}/api/v1/admin/reservations/${afterPrep.studentBookings[0].id}/return`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${[...mock.state.tokens.entries()].find(([, u]) => u.role === 'ADMIN')[0]}`,
@@ -1500,10 +1500,10 @@ describe('api.mjs', () => {
       });
 
       const afterReturn = await controller.getState();
-      assert.equal(afterReturn.detectedProgress.aReturned, true);
-      assert.equal(afterReturn.detectedProgress.bookingAReturned, true);
-      assert.equal(afterReturn.detectedProgress.bMovedToUnit2, true);
-      assert.equal(afterReturn.detectedProgress.incidentResolved, false);
+      assert.equal(afterReturn.detectedStepProgress.aReturned, true);
+      assert.equal(afterReturn.detectedStepProgress.bookingAReturned, true);
+      assert.equal(afterReturn.detectedStepProgress.bMovedToUnit2, true);
+      assert.equal(afterReturn.detectedStepProgress.incidentResolved, false);
 
       // Simulate Step 11: resolve incident
       await fetch(`${baseUrl}/api/v1/admin/incidents/${inc.id}/resolve`, {
@@ -1516,9 +1516,9 @@ describe('api.mjs', () => {
       });
 
       const afterResolve = await controller.getState();
-      assert.equal(afterResolve.detectedProgress.unit1Maintenance, false);
-      assert.equal(afterResolve.detectedProgress.aReturned, true);
-      assert.equal(afterResolve.detectedProgress.incidentResolved, true);
+      assert.equal(afterResolve.detectedStepProgress.unit1Maintenance, false);
+      assert.equal(afterResolve.detectedStepProgress.aReturned, true);
+      assert.equal(afterResolve.detectedStepProgress.incidentResolved, true);
     } finally {
       controller.destroy();
       await mock.stop();
@@ -1570,16 +1570,16 @@ describe('api.mjs', () => {
       const state = await controller.prepareDemo();
       assert.equal(state.verdict, 'READY_FOR_DEMO');
       // 16:00 skipped because Unit 2 was occupied -> chose 17:00-18:00
-      assert.equal(state.bookings[1].startTime, '2026-12-07T17:00:00');
-      assert.equal(state.bookings[1].endTime, '2026-12-07T18:00:00');
+      assert.equal(state.studentBookings[1].startTime, '2026-12-07T17:00:00');
+      assert.equal(state.studentBookings[1].endTime, '2026-12-07T18:00:00');
 
       // Unit 3 already occupied at 17:00 -> setupVariantNoSub skips Unit 3 and books 3 blockers (Units 2, 4, 5)
       const noSub = await controller.setupVariantNoSub();
-      assert.equal(noSub.trackedBlockerIds, 3);
+      assert.equal(noSub.trackedBlockerCount, 3);
 
       // resetDemo() cancels only the 3 tracked blockers and leaves the untracked admin booking intact
       const afterReset = await controller.resetDemo();
-      assert.equal(afterReset.trackedBlockerIds, 0);
+      assert.equal(afterReset.trackedBlockerCount, 0);
       assert.equal(afterReset.verdict, 'READY_FOR_PREP');
       assert.equal(untrackedAdminBooking.status, 'CONFIRMED');
     } finally {
@@ -1621,6 +1621,286 @@ describe('api.mjs', () => {
       assert.equal(badState.verdict, 'NOT_READY');
       assert.match(badState.reasons[0], /differ/i);
       await assert.rejects(() => controller.resetDemo(), /differ/i);
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('switching baseUrl or invalidateTokens clears trackedBlockerIds, resetDemo paginates admin bookings and never sends blind cancels', async () => {
+    const nowMs = campusIsoToUtcMs('2026-12-07T14:20:00');
+    const mockA = createMockCampusServer({ nowMs });
+    const mockB = createMockCampusServer({ nowMs });
+    const baseUrlA = await mockA.start();
+    const baseUrlB = await mockB.start();
+    let activeUrl = baseUrlA;
+
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: activeUrl === baseUrlA ? 'local' : 'aws',
+        baseUrl: activeUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+    });
+
+    try {
+      // Seed >100 pre-existing admin bookings on mockA (page 1 will hold our tracked blockers!)
+      const otherAsset = mockA.state.assets.find((a) => a.serialNumber === 'FLUKE-115-001');
+      for (let i = 0; i < 102; i += 1) {
+        mockA.state.reservations.push({
+          id: mockA.nextId(),
+          userId: 1,
+          assetId: otherAsset.id,
+          originalAssetId: null,
+          startTime: '2026-12-10T10:00:00',
+          endTime: '2026-12-10T11:00:00',
+          status: 'CONFIRMED',
+        });
+      }
+
+      await controller.prepareDemo();
+      const afterNoSub = await controller.setupVariantNoSub();
+      assert.equal(afterNoSub.trackedBlockerCount, 4);
+
+      // Externally cancel one of the 4 blockers so it disappears from activeById
+      const adminBlockers = mockA.state.reservations.filter(
+        (r) => r.userId === 1 && r.assetId !== otherAsset.id,
+      );
+      const removedBlockerId = adminBlockers[0].id;
+      adminBlockers[0].status = 'CANCELLED';
+
+      const reqsBeforeReset = mockA.state.requests.length;
+      const afterReset = await controller.resetDemo();
+      assert.equal(afterReset.trackedBlockerCount, 0);
+
+      // Must have paginated /reservations/me (page=0 and page=1) and NOT issued a blind cancel on removedBlockerId
+      const resetReqs = mockA.state.requests.slice(reqsBeforeReset);
+      assert.ok(
+        resetReqs.some((r) => r.pathname === '/api/v1/reservations/me' && r.query.includes('page=1')),
+      );
+      assert.equal(
+        resetReqs.some(
+          (r) => r.method === 'POST' && r.pathname === `/api/v1/reservations/${removedBlockerId}/cancel`,
+        ),
+        false,
+      );
+
+      // Re-create blockers on A, then switch target baseUrl -> B without calling invalidateTokens()
+      await controller.prepareDemo();
+      const sA = await controller.setupVariantNoSub();
+      assert.equal(sA.trackedBlockerCount, 4);
+
+      activeUrl = baseUrlB;
+      const sB = await controller.getState();
+      assert.equal(sB.trackedBlockerCount, 0);
+
+      const bReqsBefore = mockB.state.requests.length;
+      await controller.resetDemo();
+      const bCancelPosts = mockB.state.requests
+        .slice(bReqsBefore)
+        .filter((r) => r.method === 'POST' && r.pathname.endsWith('/cancel'));
+      assert.equal(bCancelPosts.length, 0);
+    } finally {
+      controller.destroy();
+      await mockA.stop();
+      await mockB.stop();
+    }
+  });
+
+  it('authEpoch prevents an invalidated in-flight login from caching a stale JWT', async () => {
+    const nowMs = campusIsoToUtcMs('2026-12-07T14:20:00');
+    let loginAttempt = 0;
+    const dataAuthHeaders = [];
+    let releaseFirstLogin;
+    const firstLoginInFlight = new Promise((resolve) => {
+      releaseFirstLogin = resolve;
+    });
+    let notifyBothFirstLoginsStarted;
+    const bothFirstLoginsStarted = new Promise((resolve) => {
+      notifyBothFirstLoginsStarted = resolve;
+    });
+
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl: 'http://mock.invalid',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+      fetchFn: async (url, opts) => {
+        const u = new URL(url);
+        if (u.pathname === '/actuator/health') {
+          return new Response(JSON.stringify({ status: 'UP' }), { status: 200 });
+        }
+        if (u.pathname === '/api/v1/auth/login') {
+          const body = JSON.parse(opts.body);
+          loginAttempt += 1;
+          const attempt = loginAttempt;
+          if (attempt <= 2) {
+            if (attempt === 2) notifyBothFirstLoginsStarted();
+            await firstLoginInFlight;
+            return new Response(
+              JSON.stringify({
+                accessToken: `stale-tok-${body.email}`,
+                user: { role: body.email.startsWith('admin') ? 'ADMIN' : 'STUDENT' },
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              accessToken: `fresh-tok-${body.email}`,
+              user: { role: body.email.startsWith('admin') ? 'ADMIN' : 'STUDENT' },
+            }),
+            { status: 200 },
+          );
+        }
+        dataAuthHeaders.push(opts?.headers?.Authorization || '');
+        if (u.pathname === '/api/v1/assets') {
+          const serial = u.searchParams.get('search');
+          const idx = DEMO_SERIALS.indexOf(serial);
+          return new Response(
+            JSON.stringify({
+              content:
+                idx >= 0
+                  ? [{ id: idx + 1, serialNumber: serial, name: serial, model: 'M', status: 'AVAILABLE' }]
+                  : [],
+              totalPages: 1,
+            }),
+            { status: 200 },
+          );
+        }
+        if (u.pathname === '/api/v1/reservations/me' || u.pathname === '/api/v1/admin/incidents') {
+          return new Response(JSON.stringify({ content: [], totalPages: 0 }), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 404 });
+      },
+    });
+
+    try {
+      const staleStatePromise = controller.getState();
+      await bothFirstLoginsStarted;
+
+      // Invalidate mid-flight, then log in fresh BEFORE the stale login resolves
+      controller.invalidateTokens();
+      const freshState = await controller.getState();
+      assert.equal(freshState.verdict, 'READY_FOR_PREP');
+      assert.equal(loginAttempt, 4);
+
+      // Now let the invalidated in-flight login resolve: it must NOT overwrite fresh-tok-* in cache
+      releaseFirstLogin();
+      await staleStatePromise;
+
+      const countBeforeThird = dataAuthHeaders.length;
+      const loginsBeforeThird = loginAttempt;
+      const thirdState = await controller.getState();
+      assert.equal(thirdState.verdict, 'READY_FOR_PREP');
+      assert.equal(loginAttempt, loginsBeforeThird);
+      const thirdHeaders = dataAuthHeaders.slice(countBeforeThird);
+      assert.ok(thirdHeaders.length > 0);
+      assert.ok(thirdHeaders.every((h) => h.startsWith('Bearer fresh-tok-')));
+    } finally {
+      controller.destroy();
+    }
+  });
+
+  it('setupVariantNoSub() throws when availability check returns an HTTP error', async () => {
+    const nowMs = campusIsoToUtcMs('2026-12-07T14:20:00');
+    const mock = createMockCampusServer({ nowMs });
+    const baseUrl = await mock.start();
+    let failAvailabilityOnce = false;
+
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+      fetchFn: async (url, opts) => {
+        if (failAvailabilityOnce && String(url).includes('/api/v1/reservations/availability')) {
+          failAvailabilityOnce = false;
+          return new Response(
+            JSON.stringify({ code: 'INTERNAL_ERROR', detail: 'Availability service down' }),
+            { status: 500 },
+          );
+        }
+        return globalThis.fetch(url, opts);
+      },
+    });
+
+    try {
+      await controller.prepareDemo();
+      failAvailabilityOnce = true;
+      await assert.rejects(() => controller.setupVariantNoSub(), /Availability service down/);
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('armed auto-checkout timer fires automatically and executes checkoutNow()', async () => {
+    const openAtMs = campusIsoToUtcMs('2026-12-07T14:15:00');
+    let currentNowMs = openAtMs - 30;
+    const mock = createMockCampusServer({ nowMs: currentNowMs });
+    const baseUrl = await mock.start();
+
+    let resolveAutoCheckoutLog;
+    const autoCheckoutDone = new Promise((resolve, reject) => {
+      resolveAutoCheckoutLog = { resolve, reject };
+    });
+
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => currentNowMs,
+      autoCheckoutBufferMs: 0,
+      onLog: (entry) => {
+        if (entry.message.startsWith('Checked out booking A')) {
+          resolveAutoCheckoutLog.resolve(entry);
+        } else if (entry.level === 'error' && entry.message.startsWith('Auto-checkout failed')) {
+          resolveAutoCheckoutLog.reject(new Error(entry.message));
+        }
+      },
+    });
+
+    try {
+      const afterPrep = await controller.prepareDemo();
+      assert.equal(afterPrep.autoCheckout.armed, true);
+      assert.equal(afterPrep.autoCheckout.msUntilOpen, 30);
+      assert.equal(afterPrep.studentBookings[0].status, 'CONFIRMED');
+
+      // Advance clock past 14:15:00 open boundary before the 30 ms timer executes check-out
+      currentNowMs = openAtMs + 50;
+      mock.setNowMs(currentNowMs);
+
+      await Promise.race([
+        autoCheckoutDone,
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Auto-checkout timer did not fire in time')), 2000),
+        ),
+      ]);
+
+      const afterTimer = await controller.getState();
+      assert.equal(afterTimer.verdict, 'READY_FOR_DEMO');
+      assert.equal(afterTimer.autoCheckout.armed, false);
+      assert.equal(afterTimer.studentBookings[0].status, 'CHECKED_OUT');
     } finally {
       controller.destroy();
       await mock.stop();

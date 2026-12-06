@@ -69,11 +69,16 @@ export function createDemoController({
   onLog = () => {},
   nowFn = () => Date.now(),
   fetchFn = globalThis.fetch,
+  autoCheckoutBufferMs = AUTO_CHECKOUT_BUFFER_MS,
 }) {
+  let authEpoch = 0;
+  let activeBaseUrl = '';
   let adminToken = null;
   let studentToken = null;
   let adminTokenKey = '';
   let studentTokenKey = '';
+  let adminLoginKey = '';
+  let studentLoginKey = '';
   let adminLoginPromise = null;
   let studentLoginPromise = null;
 
@@ -105,13 +110,18 @@ export function createDemoController({
   }
 
   function invalidateTokens() {
+    authEpoch += 1;
+    activeBaseUrl = '';
     adminToken = null;
     studentToken = null;
     adminTokenKey = '';
     studentTokenKey = '';
+    adminLoginKey = '';
+    studentLoginKey = '';
     adminLoginPromise = null;
     studentLoginPromise = null;
     lastDemoIncidentId = null;
+    trackedBlockerIds.clear();
     cancelAutoCheckout();
   }
 
@@ -131,13 +141,46 @@ export function createDemoController({
   function syncTokensWithConfig(cfg) {
     const nextAdminKey = `${cfg.baseUrl}|${cfg.adminEmail.toLowerCase()}`;
     const nextStudentKey = `${cfg.baseUrl}|${cfg.studentEmail.toLowerCase()}`;
-    if (adminToken && adminTokenKey !== nextAdminKey) {
+    const baseUrlChanged = activeBaseUrl !== '' && activeBaseUrl !== cfg.baseUrl;
+
+    if (baseUrlChanged) {
+      authEpoch += 1;
       adminToken = null;
-      adminTokenKey = '';
-    }
-    if (studentToken && studentTokenKey !== nextStudentKey) {
       studentToken = null;
+      adminTokenKey = '';
       studentTokenKey = '';
+      adminLoginKey = '';
+      studentLoginKey = '';
+      adminLoginPromise = null;
+      studentLoginPromise = null;
+      lastDemoIncidentId = null;
+      trackedBlockerIds.clear();
+      cancelAutoCheckout();
+    } else {
+      if (
+        (adminToken && adminTokenKey !== nextAdminKey) ||
+        (adminLoginPromise && adminLoginKey !== nextAdminKey)
+      ) {
+        authEpoch += 1;
+        adminToken = null;
+        adminTokenKey = '';
+        adminLoginKey = '';
+        adminLoginPromise = null;
+      }
+      if (
+        (studentToken && studentTokenKey !== nextStudentKey) ||
+        (studentLoginPromise && studentLoginKey !== nextStudentKey)
+      ) {
+        authEpoch += 1;
+        studentToken = null;
+        studentTokenKey = '';
+        studentLoginKey = '';
+        studentLoginPromise = null;
+      }
+    }
+
+    if (cfg.baseUrl) {
+      activeBaseUrl = cfg.baseUrl;
     }
   }
 
@@ -188,7 +231,7 @@ export function createDemoController({
     return { status: res.status, ok: res.ok, data, text };
   }
 
-  async function performLogin(role, cfg) {
+  async function performLogin(role, cfg, epoch) {
     const isAdmin = role === 'ADMIN';
     const email = isAdmin ? cfg.adminEmail : cfg.studentEmail;
     const password = isAdmin ? cfg.adminPassword : cfg.studentPassword;
@@ -210,15 +253,18 @@ export function createDemoController({
       throw new Error(`${label} login returned no accessToken`);
     }
 
-    const tokenKey = `${cfg.baseUrl}|${email.toLowerCase()}`;
-    if (isAdmin) {
-      adminToken = token;
-      adminTokenKey = tokenKey;
-    } else {
-      studentToken = token;
-      studentTokenKey = tokenKey;
+    // Only commit the token if no invalidation or target switch occurred while login was in flight.
+    if (epoch === authEpoch) {
+      const tokenKey = `${cfg.baseUrl}|${email.toLowerCase()}`;
+      if (isAdmin) {
+        adminToken = token;
+        adminTokenKey = tokenKey;
+      } else {
+        studentToken = token;
+        studentTokenKey = tokenKey;
+      }
+      log('info', `Logged in as ${label} (${maskEmail(email)})`);
     }
-    log('info', `Logged in as ${label} (${maskEmail(email)})`);
     return token;
   }
 
@@ -228,18 +274,30 @@ export function createDemoController({
     if (role === 'ADMIN') {
       if (adminToken) return adminToken;
       if (!adminLoginPromise) {
-        adminLoginPromise = performLogin('ADMIN', cfg).finally(() => {
-          adminLoginPromise = null;
+        const epoch = authEpoch;
+        adminLoginKey = `${cfg.baseUrl}|${cfg.adminEmail.toLowerCase()}`;
+        const promise = performLogin('ADMIN', cfg, epoch).finally(() => {
+          if (adminLoginPromise === promise) {
+            adminLoginPromise = null;
+            adminLoginKey = '';
+          }
         });
+        adminLoginPromise = promise;
       }
       return adminLoginPromise;
     }
 
     if (studentToken) return studentToken;
     if (!studentLoginPromise) {
-      studentLoginPromise = performLogin('STUDENT', cfg).finally(() => {
-        studentLoginPromise = null;
+      const epoch = authEpoch;
+      studentLoginKey = `${cfg.baseUrl}|${cfg.studentEmail.toLowerCase()}`;
+      const promise = performLogin('STUDENT', cfg, epoch).finally(() => {
+        if (studentLoginPromise === promise) {
+          studentLoginPromise = null;
+          studentLoginKey = '';
+        }
       });
+      studentLoginPromise = promise;
     }
     return studentLoginPromise;
   }
@@ -353,13 +411,31 @@ export function createDemoController({
     };
   }
 
-  async function loadStudentBookings(cfg) {
+  async function loadActiveReservations(role, cfg) {
     const query = ACTIVE_STATUSES.map((s) => `status=${encodeURIComponent(s)}`).join('&');
-    const res = await apiRequest('STUDENT', `/api/v1/reservations/me?${query}&size=100`, { cfg });
-    if (!res.ok) {
-      throw new Error(`Loading demo student reservations failed: ${problemMessage(res)}`);
+    const items = [];
+    let page = 0;
+    while (page < MAX_PAGES) {
+      const res = await apiRequest(
+        role,
+        `/api/v1/reservations/me?${query}&page=${page}&size=100`,
+        { cfg },
+      );
+      if (!res.ok) {
+        throw new Error(`Loading ${role.toLowerCase()} reservations failed: ${problemMessage(res)}`);
+      }
+      for (const r of res.data?.content || []) {
+        items.push(r);
+      }
+      page += 1;
+      const totalPages = Number(res.data?.totalPages ?? 0);
+      if (page >= totalPages) break;
     }
-    return [...(res.data?.content || [])].sort(sortByStartAsc);
+    return items.sort(sortByStartAsc);
+  }
+
+  async function loadStudentBookings(cfg) {
+    return loadActiveReservations('STUDENT', cfg);
   }
 
   async function loadDemoIncidents(cfg, demoUnitIds) {
@@ -416,16 +492,17 @@ export function createDemoController({
       verdict: 'NOT_READY',
       reasons,
       units: [],
-      bookings: [],
-      incidents: [],
-      detectedProgress: emptyProgress(),
+      studentBookings: [],
+      openIncidents: [],
+      detectedStepProgress: emptyProgress(),
       autoCheckout: idleAutoCheckout(),
-      trackedBlockerIds: trackedBlockerIds.size,
+      trackedBlockerCount: trackedBlockerIds.size,
     };
   }
 
   async function getState() {
     const cfg = await resolveConfig();
+    syncTokensWithConfig(cfg);
     const health = await checkHealth(cfg);
     if (!health.ok) {
       return buildNotReadySnapshot(cfg, health, [health.detail || 'Server is not ready']);
@@ -447,18 +524,18 @@ export function createDemoController({
     ]);
 
     const nowMs = nowFn();
-    const bookings = rawBookings.map((b) => ({
+    const studentBookings = rawBookings.map((b) => ({
       ...b,
       unitLabel: labelOf(b.assetId),
       slotFormatted: formatSlot(b.startTime, b.endTime),
     }));
-    const incidents = rawIncidents.map((inc) => ({
+    const openIncidents = rawIncidents.map((inc) => ({
       ...inc,
       unitLabel: labelOf(inc.assetId),
     }));
 
     const reasons = [];
-    for (const inc of incidents) {
+    for (const inc of openIncidents) {
       reasons.push(`incident #${inc.id} (${inc.severity}, ${inc.status}) is still open on ${inc.unitLabel}: run reset`);
     }
     for (const u of units) {
@@ -474,19 +551,19 @@ export function createDemoController({
     let mode = 'dirty';
 
     // Exact verdict rules mirrored from infra/scripts/demo-prep.sh summary().
-    if (bookings.length === 0) {
+    if (studentBookings.length === 0) {
       mode = 'prep';
     } else if (
-      bookings.length === 2 &&
+      studentBookings.length === 2 &&
       unit1?.id !== null &&
-      bookings[0].assetId === unit1.id &&
-      bookings[1].assetId === unit1.id &&
-      bookings[1].status === 'CONFIRMED' &&
-      (bookings[0].status === 'CHECKED_OUT' || bookings[0].status === 'CONFIRMED')
+      studentBookings[0].assetId === unit1.id &&
+      studentBookings[1].assetId === unit1.id &&
+      studentBookings[1].status === 'CONFIRMED' &&
+      (studentBookings[0].status === 'CHECKED_OUT' || studentBookings[0].status === 'CONFIRMED')
     ) {
       mode = 'demo';
-      const bookingA = bookings[0];
-      const bookingB = bookings[1];
+      const bookingA = studentBookings[0];
+      const bookingB = studentBookings[1];
 
       if (bookingA.status === 'CONFIRMED') {
         const win = checkoutWindowFor(bookingA.startTime, nowMs);
@@ -509,7 +586,7 @@ export function createDemoController({
       }
     } else {
       reasons.push("the demo student's bookings are not the demo pair (A out + B later, both on Unit 1): run reset");
-      for (const b of bookings) {
+      for (const b of studentBookings) {
         if (!demoUnitIds.has(b.assetId)) {
           reasons.push(
             `booking #${b.id} is on asset #${b.assetId}, not a demo unit: reset leaves it alone, cancel it in My reservations`,
@@ -519,7 +596,7 @@ export function createDemoController({
     }
 
     // Live milestone detection for the 12-step presenter checklist.
-    const demoBookings = bookings.filter((b) => demoUnitIds.has(b.assetId));
+    const demoBookings = studentBookings.filter((b) => demoUnitIds.has(b.assetId));
     let bookingA = null;
     let bookingB = null;
     if (demoBookings.length >= 2) {
@@ -537,7 +614,7 @@ export function createDemoController({
       }
     }
 
-    const openUnit1Incident = incidents.find((i) => i.assetId === unit1?.id) ?? incidents[0] ?? null;
+    const openUnit1Incident = openIncidents.find((i) => i.assetId === unit1?.id) ?? openIncidents[0] ?? null;
     if (openUnit1Incident) {
       lastDemoIncidentId = openUnit1Incident.id;
     } else if (demoBookings.length === 0) {
@@ -550,7 +627,7 @@ export function createDemoController({
     const incidentResolved = Boolean(bMovedToUnit2 && !openUnit1Incident && !unit1Maintenance);
     const incidentId = openUnit1Incident?.id ?? (incidentResolved ? lastDemoIncidentId : null);
 
-    const detectedProgress = {
+    const detectedStepProgress = {
       incidentId,
       unit1Maintenance,
       bookingA,
@@ -608,11 +685,11 @@ export function createDemoController({
       verdict,
       reasons,
       units,
-      bookings,
-      incidents,
-      detectedProgress,
+      studentBookings,
+      openIncidents,
+      detectedStepProgress,
       autoCheckout,
-      trackedBlockerIds: trackedBlockerIds.size,
+      trackedBlockerCount: trackedBlockerIds.size,
     };
   }
 
@@ -637,7 +714,10 @@ export function createDemoController({
 
   function armAutoCheckoutTimer(bookingId, startIso, msUntilOpen) {
     cancelAutoCheckout();
-    const delayMs = Math.max(0, Math.min(msUntilOpen + AUTO_CHECKOUT_BUFFER_MS, MAX_TIMER_MS));
+    const bufferMs = Number.isFinite(autoCheckoutBufferMs)
+      ? Math.max(0, autoCheckoutBufferMs)
+      : AUTO_CHECKOUT_BUFFER_MS;
+    const delayMs = Math.max(0, Math.min(msUntilOpen + bufferMs, MAX_TIMER_MS));
     armedBookingId = bookingId;
     armedStartIso = startIso;
 
@@ -663,6 +743,7 @@ export function createDemoController({
   async function resetDemo() {
     cancelAutoCheckout();
     const cfg = await resolveConfig();
+    syncTokensWithConfig(cfg);
     await requireHealthUp(cfg);
     await ensureBothTokens(cfg);
 
@@ -684,7 +765,7 @@ export function createDemoController({
       log('info', `Resolved incident #${inc.id} (${inc.severity}, was ${inc.status}) on ${labelOf(inc.assetId)}`);
     }
 
-    // 2. Cancel tracked admin blocker bookings (from setupVariantNoSub) on Units 2-5 without touching untracked admin bookings.
+    // 2. Cancel or return tracked admin blocker bookings ONLY if they exist in activeById on Units 2-5.
     if (trackedBlockerIds.size > 0) {
       const unit2To5Ids = new Set(
         units
@@ -692,20 +773,21 @@ export function createDemoController({
           .map((u) => u.id)
           .filter((id) => id !== null),
       );
-      const adminQuery = ACTIVE_STATUSES.map((s) => `status=${encodeURIComponent(s)}`).join('&');
-      const adminRes = await apiRequest('ADMIN', `/api/v1/reservations/me?${adminQuery}&size=100`, { cfg });
+      const adminBookings = await loadActiveReservations('ADMIN', cfg);
       const activeById = new Map();
-      if (adminRes.ok) {
-        for (const b of adminRes.data?.content || []) {
-          if (trackedBlockerIds.has(b.id) && unit2To5Ids.has(b.assetId)) {
-            activeById.set(b.id, b);
-          }
+      for (const b of adminBookings) {
+        if (trackedBlockerIds.has(b.id) && unit2To5Ids.has(b.assetId)) {
+          activeById.set(b.id, b);
         }
       }
 
       for (const blockerId of [...trackedBlockerIds]) {
         const active = activeById.get(blockerId);
-        if (active && (active.status === 'CHECKED_OUT' || active.status === 'OVERDUE')) {
+        if (!active) {
+          trackedBlockerIds.delete(blockerId);
+          continue;
+        }
+        if (active.status === 'CHECKED_OUT' || active.status === 'OVERDUE') {
           const ret = await apiRequest('ADMIN', `/api/v1/admin/reservations/${blockerId}/return`, {
             method: 'POST',
             cfg,
@@ -725,12 +807,9 @@ export function createDemoController({
         if (cancelRes.ok) {
           trackedBlockerIds.delete(blockerId);
           log('info', `Cancelled tracked blocker #${blockerId}`);
-        } else if (
-          cancelRes.data?.code === 'CANCELLATION_NOT_ALLOWED' ||
-          cancelRes.status === 404
-        ) {
+        } else if (cancelRes.data?.code === 'CANCELLATION_NOT_ALLOWED') {
           trackedBlockerIds.delete(blockerId);
-          log('info', `Tracked blocker #${blockerId} already closed (${cancelRes.status})`);
+          log('info', `Tracked blocker #${blockerId} already closed`);
         } else {
           throw new Error(`Failed to cancel tracked blocker #${blockerId}: ${problemMessage(cancelRes)}`);
         }
@@ -780,6 +859,7 @@ export function createDemoController({
     // Validate and compute candidate slots BEFORE mutating any remote state.
     const plan = chooseDefaultSlots(nowFn(), { date, a, b });
     const cfg = await resolveConfig();
+    syncTokensWithConfig(cfg);
     await requireHealthUp(cfg);
     await ensureBothTokens(cfg);
 
@@ -886,6 +966,7 @@ export function createDemoController({
 
   async function checkoutNow() {
     const cfg = await resolveConfig();
+    syncTokensWithConfig(cfg);
     await requireHealthUp(cfg);
     await ensureBothTokens(cfg);
 
@@ -914,6 +995,7 @@ export function createDemoController({
 
   async function seedDemoData() {
     const cfg = await resolveConfig();
+    syncTokensWithConfig(cfg);
     await requireHealthUp(cfg);
     assertAccountConfig(cfg, { needStudent: true });
     await ensureToken('ADMIN', cfg);
@@ -1022,13 +1104,18 @@ export function createDemoController({
     }
 
     // 4. Demo student account (check login first; register only if login returned 401)
+    const studentEpoch = authEpoch;
     const loginRes = await sendHttp(cfg.baseUrl, '/api/v1/auth/login', {
       method: 'POST',
       body: { email: cfg.studentEmail, password: cfg.studentPassword },
     });
     if (loginRes.status === 200) {
       breakdown.students.existed += 1;
-      if (loginRes.data?.user?.role === 'STUDENT' && typeof loginRes.data?.accessToken === 'string') {
+      if (
+        studentEpoch === authEpoch &&
+        loginRes.data?.user?.role === 'STUDENT' &&
+        typeof loginRes.data?.accessToken === 'string'
+      ) {
         studentToken = loginRes.data.accessToken;
         studentTokenKey = `${cfg.baseUrl}|${cfg.studentEmail.toLowerCase()}`;
       }
@@ -1067,6 +1154,7 @@ export function createDemoController({
 
   async function setupVariantP4() {
     const cfg = await resolveConfig();
+    syncTokensWithConfig(cfg);
     await requireHealthUp(cfg);
     await ensureBothTokens(cfg);
 
@@ -1106,6 +1194,7 @@ export function createDemoController({
 
   async function setupVariantNoSub() {
     const cfg = await resolveConfig();
+    syncTokensWithConfig(cfg);
     await requireHealthUp(cfg);
     await ensureBothTokens(cfg);
 
@@ -1134,6 +1223,9 @@ export function createDemoController({
         continue;
       }
       const avail = await checkAssetAvailability(cfg, sub.id, bookingB.startTime, bookingB.endTime, 'ADMIN');
+      if (!avail.ok) {
+        throw new Error(`Availability check for ${sub.label} failed: ${avail.reason}`);
+      }
       if (!avail.available) {
         log('info', `Skipping ${sub.label}: already occupied at ${formatSlot(bookingB.startTime, bookingB.endTime)}`);
         continue;

@@ -12,7 +12,8 @@ export const DEMO_SERIALS = [
 export const DEMO_LABELS = ['Unit 1', 'Unit 2', 'Rigol 3', 'Keysight 1', 'Keysight 2'];
 
 // 12 live steps of the M2 chain (docs/demo-script.md §2).
-// Steps marked drivable: true correspond to backend state mutations; verifyKey maps to detectedProgress flags.
+// Steps with window !== 'NONE' are marked drivable: true (driver.mjs drives browser focus/navigation/actions);
+// only step 4 (Observer pause) is non-drivable. verifyKey maps to detectedStepProgress flags.
 export const DEMO_STEPS = [
   {
     num: 1,
@@ -22,7 +23,7 @@ export const DEMO_STEPS = [
     click: 'My reservations',
     watchFor: 'Booking A CHECKED_OUT on Unit 1, booking B CONFIRMED on Unit 1 later',
     say: 'I have this oscilloscope right now, and I booked it again for this afternoon.',
-    drivable: false,
+    drivable: true,
     routeHint: '/reservations',
     verifyKey: 'bookingAOut',
   },
@@ -34,7 +35,7 @@ export const DEMO_STEPS = [
     click: 'Reservations desk → Out now tab → row of booking A → Report damage',
     watchFor: 'The Report a problem form opens with Unit 1 already chosen',
     say: 'The student brings it back to the desk: the screen is cracked.',
-    drivable: false,
+    drivable: true,
     routeHint: '/admin/reservations',
     verifyKey: null,
   },
@@ -71,7 +72,7 @@ export const DEMO_STEPS = [
       'A toast appears (bottom-right, closes by itself after 8 s, so point to it at once): "Your reservation #B (<day> <start>–<end>) has been moved from Rigol DS1054Z Digital Oscilloscope 1 to Rigol DS1054Z Digital Oscilloscope 2 (same model substitute) due to equipment maintenance."',
     watchFor: 'The student did nothing',
     say: "Nobody called me: the engine found a free unit of the same model. That's the Strategy pattern: same model first, then same category, else cancel.",
-    drivable: false,
+    drivable: true,
     routeHint: '/reservations',
     verifyKey: 'bookingBMoved',
   },
@@ -83,7 +84,7 @@ export const DEMO_STEPS = [
     click: 'My reservations (updates by itself, #444)',
     watchFor: 'Booking B now on Unit 2, with the badge "Moved from Rigol … 1"',
     say: 'Same time, different unit, and the booking stays confirmed.',
-    drivable: false,
+    drivable: true,
     routeHint: '/reservations',
     verifyKey: 'bookingBMoved',
   },
@@ -95,7 +96,7 @@ export const DEMO_STEPS = [
     click: 'Incident queue → the new incident # → Incident details',
     watchFor: 'Description, photo, history, "Booking: Reported during booking #A"',
     say: 'The report knows which booking it came from.',
-    drivable: false,
+    drivable: true,
     routeHint: '/admin/incidents',
     verifyKey: 'incidentReported',
   },
@@ -120,7 +121,7 @@ export const DEMO_STEPS = [
     click: 'Reassignment log',
     watchFor: 'A row: booking B, Unit 1 → Unit 2, incident #N, strategy',
     say: 'Every automatic move is logged with its reason.',
-    drivable: false,
+    drivable: true,
     routeHint: '/admin/reassignments',
     verifyKey: 'bookingBMoved',
   },
@@ -132,7 +133,7 @@ export const DEMO_STEPS = [
     click: 'Equipment health (/admin/reliability)',
     watchFor: 'Unit 1 at the top (INSPECT if P4 was done: 3rd failure)',
     say: 'Failures per 100 hours of real use, compared with its twins. This one keeps breaking.',
-    drivable: false,
+    drivable: true,
     routeHint: '/admin/reliability',
     verifyKey: null,
   },
@@ -156,7 +157,7 @@ export const DEMO_STEPS = [
     click: 'Toast: "Your problem report #N was resolved… Admin note: Replaced the display"',
     watchFor: 'Only fires if the student reported it; admin closing their own report is not notified (#420)',
     say: 'And the student hears how it ended. (only if the reporter is the student: report from A in a rehearsal variant, see §4)',
-    drivable: false,
+    drivable: true,
     routeHint: '/reservations',
     verifyKey: null,
   },
