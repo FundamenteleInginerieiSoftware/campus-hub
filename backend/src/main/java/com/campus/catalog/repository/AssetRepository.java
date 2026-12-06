@@ -55,4 +55,10 @@ public interface AssetRepository extends JpaRepository<Asset, Long>, JpaSpecific
     boolean existsByCategoryId(Long categoryId);
 
     boolean existsByLabRoomId(Long labRoomId);
+
+    // Bug fixed (#468): findById() can return a stale AVAILABLE entity from Hibernate's L1 cache if an
+    // enclosing @Transactional preloaded the asset before lockForBooking(). A scalar JPQL query always
+    // reads the committed row status from PostgreSQL.
+    @Query("SELECT count(a) > 0 FROM Asset a WHERE a.id = :id AND a.status = :status")
+    boolean existsByIdAndStatus(@Param("id") Long id, @Param("status") AssetStatus status);
 }
