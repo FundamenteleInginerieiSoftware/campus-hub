@@ -1,6 +1,6 @@
 # What's left: per member, until the defense
 
-**As of Sat 5 Dec 2026 (W9).** This file is the one place for **what is still to do**. What is already done is in [status.md](status.md) (by module and PR) and [PROGRESS.md](../PROGRESS.md) (per member). The detailed plan for W5–W6 is `docs/plan-w4-w6.md`.
+**As of Sun 6 Dec 2026 (end of W9, M2 `v0.2.0` tagged).** This file is the one place for **what is still to do**. What is already done is in [status.md](status.md) (by module and PR) and [PROGRESS.md](../PROGRESS.md) (per member). The detailed plan for W5–W6 is `docs/plan-w4-w6.md`.
 
 **Keep it current (since 4 Dec 2026):** don't edit these tables in your PR. Write what it finishes and leaves open in your status note (`docs/status-notes/README.md`); once a week Matei folds the notes in (`python3 scripts/fold-status.py`), adding your `Left` lines under your section and striking the rows your `Done` lines finish. Notes not folded yet are in `docs/status-notes/`: read them together with this file. If a row is wrong for your module, fix it in a small `docs/` PR.
 
@@ -12,9 +12,10 @@
 |---|---|---|
 | W4 | Prototype demo in Swagger | ✅ runs on `main` since 31 Oct (tag `v0.1.0-prototype`) |
 | **Sun 15 Nov (end of W6)** | **M1 `v0.1.0`**: locally, a student registers, logs in, browses, books (conflicts rejected), sees My reservations; an admin adds assets; CI green; Swagger complete | ✅ flow run on a fresh database (API + browser), `v0.1.0` tagged on `b81e400` (11 Nov) |
-| **Sun 6 Dec (end of W9)** | **M2 `v0.2.0`**: everything locally **and on AWS**, incl. incident with photo → automatic reassignment → notification | First AWS deploy live on 17 Nov (#304), `deploy.yml` proved live 30 Nov (#434); AWS rehearsal moved from 3 Dec to Sun 6 Dec (#405 closed, tracked in #467–#471); not tagged yet |
-| Mon 7 Dec (W10) | **Feature freeze**: tests and bugs only; teacher demo | Not done yet |
-| W11–W12 (14–27 Dec) | Docs, diagrams, report, demo rehearsals, defense `v1.0.0` | Christmas break: finish before it. Real defense date still 🟡 |
+| **Sun 6 Dec (end of W9)** | **M2 `v0.2.0`**: everything locally **and on AWS**, incl. incident with photo → automatic reassignment → notification | ✅ `v0.2.0` tagged on `f79ed8a5` (6 Dec) after the AWS rehearsal of the whole chain passed on CloudFront (booking, desk Report damage, same-model reassignment, live toast, photo in S3, SES e-mail; #528, doc 112); `ci` and `deploy.yml` green on it |
+| Mon 7 Dec (W10) | **Feature freeze**: tests, bugs and docs only; teacher demo | Starts tomorrow (recorded in `docs/decisions.md` §6). Post-freeze doc refresh of 6 Dec is on `main` or in open docs PRs |
+| **Fri 11 Dec (W11)** | User manual, 2nd rehearsal with the break-it drill, backup video v3, final diagrams and report chapters | Open: see each member's section |
+| W12 (defense, `v1.0.0`) | Q&A prep, defense; `terraform destroy` after grading | Christmas break: finish before it. Real defense date still 🟡 |
 
 ## 2. M1 ✅ (11 Nov)
 
@@ -22,21 +23,11 @@ Every M1 part is on `main` (seed data #193, register #107, catalog + inventory p
 
 ## 3. Open PRs right now
 
-As of Sat 5 Dec 2026 (live list: `gh pr list`):
+As of Sun 6 Dec 2026 (live list: `gh pr list`): **none open**; everything is merged.
 
-| PR | Owner | Summary |
-|---|---|---|
-| #505 | Stefania | Phone menu close button, incident queue status column, role-safe login landing and copy fixes (Refs #467) |
-| #506 | Calin | 5 Dec design review and frontend bug-hunt fixes (Refs #469) |
-| #507 | Matei | Remove outer `@Transactional` on project reserve so `bookBundle` reads fresh asset status |
-| #508 | Matei | Desk tab-count and double-click races, cap projects search, handle expired slots |
-| #509 | Matei | Revoke JWTs and reset links on disable and publish `UserTokensRevokedEvent` |
-| #510 | Matei | Raise `maxTrackedClients` min to 7 and move register BCrypt outside DB tx |
-| #511 | Matei | Isolate SES sends in `SesEmailSender` so inbox and live pushes never queue |
+**Merged 5–6 Dec:** #512, #513, #517, #528 (Matei, docs), #507–#511, #518, #527 (Matei, fixes), #504, #505, #514, #519, #521, #524 (Stefania), #506, #515, #516, #520, #522 (Calin), #523, #525, #526 (Liviu). **Merged 4–5 Dec:** #499 (Matei, weekly fold of 4 Dec), #500 (Stefania, photo upload & user-admin review follow-ups), #501 (Matei, desk-helper Vitest tests, #471 item 10), #502 (Stefania, #500 review nits), #503 (Stefania, `docs/diagrams/use-case.png`, #467 P2-9); earlier on 4 Dec: #480, #481, #484, #485, #486, #487, #488, #497, #498 (Matei), #390, #424, #453, #479, #482, #483 (Liviu), #478, #489, #490, #491, #492, #493 (Stefania), #494, #495, #496 (Calin). Closed issues: #364, #397, #403, #404, #405, #430, #431, #432, #325.
 
-**Merged 4–5 Dec:** #499 (Matei, weekly fold of 4 Dec), #500 (Stefania, photo upload & user-admin review follow-ups), #501 (Matei, desk-helper Vitest tests, #471 item 10), #502 (Stefania, #500 review nits), #503 (Stefania, `docs/diagrams/use-case.png`, #467 P2-9); earlier on 4 Dec: #480, #481, #484, #485, #486, #487, #488, #497, #498 (Matei), #390, #424, #453, #479, #482, #483 (Liviu), #478, #489, #490, #491, #492, #493 (Stefania), #494, #495, #496 (Calin). Closed issues: #364, #397, #403, #404, #405, #430, #431, #432, #325.
-
-**Open issues (5 Dec, `gh issue list`):** **#471** (Matei), **#469** (Calin), **#468** (Liviu), **#467** (Stefania) — per-member checklists for M2 (Sun 6 Dec) and W11 (Fri 11 Dec); **#411** (Liviu, saved notification inbox — code on `main`, awaiting AWS bell check); **#409** (Stefania, "Was it working?" return feedback — code on `main`, ready to close).
+**Open issues (6 Dec, `gh issue list`):** **#471** (Matei), **#469** (Calin), **#468** (Liviu), **#467** (Stefania) — per-member checklists for M2 (Sun 6 Dec) and W11 (Fri 11 Dec); **#411** (Liviu, saved notification inbox) is **closed** (6 Dec: #454 + #484 + bell mounted); **#409** (Stefania, "Was it working?" return feedback — code on `main`, ready to close). #468 is 24/25 ticked (only P2-10, dropped); #471 items 3 and 7 are ticked.
 
 
 ---
@@ -55,9 +46,9 @@ As of Sat 5 Dec 2026 (live list: `gh pr list`):
 | ~~W7–W8~~ | ~~**First AWS deploy**: infrastructure applied on 17 Nov and live (#304: EC2 t3.small + Elastic IP + CloudFront, `db_enabled` true, SES sender, `MAIL_FROM` / `ADMIN_*` in SSM); SES sender verified, app live on CloudFront; live-check bugs fixed (#308: Swagger server URL, `HEAD /` 401); W8 `deploy.yml` proved live 30 Nov (#320, #434)~~ (✅) | – |
 | ~~W7~~ | ~~**AWS paused 17 Nov** to save credits (EC2 stopped, then RDS; observed ~$0.6/day paused vs ~$1.2/day running); RDS 7-day auto-restart SNS alert applied & confirmed (#309); resumed 30 Nov (runbook §3 worked as written, `documentation/Necula_Matei/86-w10-ops-results.md`)~~ (✅) | – |
 | ~~W8~~ | ~~**`deploy.yml`** with GitHub OIDC (no AWS keys in GitHub) (#320) · `S3StorageService` (#129, #177) · role + repo variables set 22 Nov · first live run 30 Nov after `ecr:BatchGetImage` fix (#434, doc 81); nothing left for `deploy.yml`~~ (✅) | – |
-| W9 | ~~`SesNotificationService`~~ (✅ #129, #177, live push #332, inbox save #484) · ~~SES sandbox + verified team emails~~ (✅ #304) · ~~all prod secrets in SSM~~ (✅ #250, #304, #417, #438) · M2 flow on AWS with Calin + Stefania (Sun 6 Dec, #471 item 3) · tag `v0.2.0` (#471 item 7) | – |
+| ~~W9~~ | ~~`SesNotificationService`~~ (✅ #129, #177, live push #332, inbox save #484) · ~~SES sandbox + verified team emails~~ (✅ #304) · ~~all prod secrets in SSM~~ (✅ #250, #304, #417, #438) · ~~M2 flow on AWS (Sun 6 Dec, #471 item 3)~~ (✅ #528, doc 112) · ~~tag `v0.2.0` (#471 item 7)~~ (✅ 6 Dec on `f79ed8a5`) | – |
 | ~~W9~~ | ~~Frontend: **admin reservations desk page** (#138, #194) · top-bar kiosk "Scan student pass", `userId` filter and student names (#377) · badge contrast (#488) · scanner hint contrast (#497) · desk-helper Vitest tests (#501, #471 item 10)~~ (✅) | – |
-| W9 | **Demo data for the M2 rehearsal (#405):** ~~committed idempotent `infra/scripts/demo-data.sh`~~ (written, `documentation/Necula_Matei/76-demo-data-script.md`) · ~~run it against AWS~~ (✅ 30 Nov: run 1 created 45, run 2 created 0, idempotent; #405, doc 86) · **left: Sun 6 Dec AWS rehearsal with Stefania (#471 item 3; #405 closed)** | Stefania |
+| ~~W9~~ | **Demo data for the M2 rehearsal (#405):** ~~committed idempotent `infra/scripts/demo-data.sh`~~ (written, `documentation/Necula_Matei/76-demo-data-script.md`) · ~~run it against AWS~~ (✅ 30 Nov: run 1 created 45, run 2 created 0, idempotent; #405, doc 86) · ~~Sun 6 Dec AWS rehearsal (#471 item 3; #405 closed)~~ (✅ 6 Dec, #528, doc 112) | – |
 | W9 (stretch) | SQS bridge + consumer + DLQ, only if M2 is done and there is time | – |
 | ~~W7~~ | ~~`UserApi.findActiveRole` reads the row fresh~~ (✅ #312; found in the review of Calin's #310, so a disable is seen by the re-check after the quota lock). Calin fixed the order in his paths (✅ #310) | – |
 | ~~W7~~ | ~~`UserDisabledEvent` Javadoc~~ (✅ #335: listener contract corrected, not `@Async` unlike the reassignment listeners, `REQUIRES_NEW` needed after commit; found in the review of Calin's #330, Refs #229) | – |
@@ -72,7 +63,7 @@ As of Sat 5 Dec 2026 (live list: `gh pr list`):
 | ~~W10~~ | ~~**Frontend accessibility & performance polish on Matei's pages** (#456)~~ (✅ #463, `documentation/Necula_Matei/88-frontend-a11y-and-bundle-polish.md`: lazy `ScanPassPanel` chunk, active-tab count reuse, scrollable project tables, `--app-surface` & `campus` theme tokens, non-color **Short** badge, ARIA labels / live pickup code, and larger phone desk buttons) | – |
 | ~~W10~~ | ~~**PIT & backend test hardening across Matei's modules**~~ (✅ #466, `documentation/Necula_Matei/89-matei-pit-and-backend-tests.md`: Matei's PIT kill rate 369/393 = 93.9% → 391/393 = 99.49% with 0 `NO_COVERAGE`, JaCoCo 99.26% lines / 97.66% branches, 1,721 JUnit tests, zero `src/main` changes; added `SesPasswordResetMailerTest`, `PasswordResetControllerTest`, `PasswordResetTokenRepositoryTest`, `ProjectFlowIT`, 3 fixtures, and 17 expanded test classes) | – |
 | ~~W6–W10~~ | ~~**Section 7a (agreed 16 Nov):** **pickup pass** (PR 1 backend #283, PR 2 student page + desk Verify dialog #284, PR 3 QR + camera scan #318; Calin's "Show pickup pass" button #328) · teammate asks: `SecurityConfig` rule for Calin's calendar feed (#295), live push call in `SesNotificationService` for Liviu (#332)~~ (✅) | – |
-| W11–W12 | ~~Deployment + component diagrams~~ (✅ #186, #378, #433) · ~~security chapter~~ (✅ #185, #378) · ~~AWS & CI/CD report chapter~~ (✅ #378) · ~~runbook~~ (✅ #378) · ~~reusable template blueprint~~ (✅ #378) · Impeccable re-audit Sun 6 Dec (#471 item 8) · post-freeze docs/diagrams/PROGRESS refresh (#471 item 9) · demo on AWS + local fallback + video v3 (#471 item 11) · 2nd rehearsal + break-it drill (#471 item 12) · `terraform destroy` after grading (#471 item 13) | – |
+| W11–W12 | ~~Deployment + component diagrams~~ (✅ #186, #378, #433) · ~~security chapter~~ (✅ #185, #378) · ~~AWS & CI/CD report chapter~~ (✅ #378) · ~~runbook~~ (✅ #378) · ~~reusable template blueprint~~ (✅ #378) · ~~Impeccable re-audit Sun 6 Dec (#471 item 8)~~ (dropped, Matei, 6 Dec) · ~~post-freeze docs/diagrams/PROGRESS refresh (#471 item 9)~~ (✅ #517, weekly shared lines in this fold) · demo on AWS + local fallback + video v3 (#471 item 11) · 2nd rehearsal + break-it drill (#471 item 12) · `terraform destroy` after grading (#471 item 13) | – |
 | ~~W8~~ | ~~**Scheduler pool**~~ (✅ #347): `@Scheduled` jobs run on 3 threads (`campus-sched-`) instead of 1, so Liviu's SSE heartbeat is not delayed by Calin's sweeps (CloudFront closes idle streams after 30 s) | – |
 | ~~W8~~ | ~~**Platform audit fixes**~~ (✅ #366): dedicated `campus-ses-` mail pool (`AsyncConfig`), whole-second `LiveEvent.at` in `SesNotificationService`, public `GET /api/v1/calendar/*` in `OpenApiConfig`, DST-safe 14-day horizon in `ProjectDetailsPage`, `docker image prune -f` in `user-data.sh.tftpl`, `actions/checkout@v7` in `sync-wiki.yml` | – |
 | ~~W8~~ | ~~**Change password endpoint**~~ (✅ #379): `PUT /api/v1/users/me/password` (`ChangePasswordRequest`, `UserService.changePassword`, 72-byte BCrypt & oracle-safe check order, `USER_PASSWORD_CHANGED` audit row, `ChangePasswordIT`; Stefania wired UI in #413/#441) | – |
@@ -81,6 +72,10 @@ As of Sat 5 Dec 2026 (live list: `gh pr list`):
 
 - ~~fold the first notes~~ (done in #481) · drop the old-way branch of `docs-check` after Fri 11 Dec (#480)
 - after-defense items from the audit (enum Endpoint in the rate limiter, apiChain rules method, MyAccountService split, ProjectLibrary.readProject rethrow, desk modals into ReservationsDeskParts, shared ItHttp login helper) (#486)
+- ~~Waits on: Liviu to close open SSE streams on UserTokensRevokedEvent (#468)~~ (✅ #523, `UserTokensRevokedLiveStreamListener`)
+- re-render component.png, deployment-aws.png, and deployment-local.png with PlantUML; ~~run terraform apply for /campus/APP_PUBLIC_URL before M2~~ (✅ applied 3 Dec) (#517)
+- ~~Waits on: Stefania adds the "Bookings" link on the Users page to /admin/reservations?userId=N (#518)~~ (✅ #524)
+- ~~SES e-mail check in the demo inbox~~ (✅ received 6 Dec, Matei confirmed) · ~~two-tab toast check (#468 P2-10)~~ (dropped, Matei, 6 Dec)
 
 ## 5. Liviu Nedelcu: catalog + shared services
 
@@ -98,9 +93,12 @@ As of Sat 5 Dec 2026 (live list: `gh pr list`):
 **From status notes** (folded weekly; strike a line or move it into the table when it is done):
 
 - ~~demo rehearsal check (#468)~~ (✅ #405 closed) · ~~Impeccable a11y + phone audit part 1 (#468)~~ (✅ #479 and the catalog a11y PR)
-- Open from #468 Part 2: ~~P2-6 @Version on categories/lab rooms, P2-7 remove the Promise.resolve lint workaround~~ (✅ #483) · P2-10 AWS 2-tab SSE check, P2-11 demo-script check, P2-12 close completed issues (#411 still open) · plain red text in `ContactUserModal.tsx:94` (same swap as #497)
-- `parseSseChunk` Vitest tests: Vitest is on `main` since #491, due Fri 11 Dec (#397)
+- Open from #468 Part 2: ~~P2-6 @Version on categories/lab rooms, P2-7 remove the Promise.resolve lint workaround~~ (✅ #483) · P2-10 AWS 2-tab SSE check (dropped, Matei, 6 Dec), ~~P2-11 demo-script check~~ (✅ Matei, 6 Dec), ~~P2-12 close completed issues (#411 still open)~~ (✅ #411 closed 6 Dec) · plain red text in `ContactUserModal.tsx:94` (same swap as #497)
+- ~~`parseSseChunk` Vitest tests: Vitest is on `main` since #491, due Fri 11 Dec (#397)~~ (✅ #525)
 - ~~Waits on: Stefania's #478 (PagedTable pagination aria-labels) for 100 Lighthouse on /admin/inventory and /admin/audit-log~~ (✅ #478 merged)
+- #468 P2-10 AWS 2-tab SSE check (dropped, Matei, 6 Dec), ~~P2-11 demo-script check~~ (✅ done, Matei confirmed 6 Dec), ~~P2-12 close completed issues~~ (✅ #411 closed 6 Dec)
+- ~~#468 5 Dec frontend bug-hunt items (#3-#5, #7-#10, #12), 5 Dec design review P1 items, parseSseChunk Vitest tests~~ (✅ #525) · ~~W11 post-freeze docs refresh~~ (✅ #526)
+- ~~#468 W11 post-freeze docs refresh (diagrams, module docs, api-contract, report)~~ (✅ #526) · P2-10 AWS 2-tab SSE check (dropped, Matei, 6 Dec) · ~~P2-11 demo-script check~~ (✅ Matei, 6 Dec) · ~~P2-12 close completed issues~~ (✅)
 
 ## 6. Calin Murariu: reservations + reassignment
 
@@ -122,7 +120,15 @@ As of Sat 5 Dec 2026 (live list: `gh pr list`):
 **From status notes** (folded weekly; strike a line or move it into the table when it is done):
 
 - ~~#469 P2-7 Vitest tests for bookingRules~~ (✅ #495) · ~~mount `ReturnFeedbackPrompt` on My reservations~~ (✅ #494)
-- Open from #469: P2-2 AWS time check, manual Narrator pass
+- Open from #469: ~~P2-2 AWS time check~~ (Europe/Bucharest times seen correct on AWS 6 Dec, #528; the remaining Lighthouse check, item 10 / P2-2, dropped, Matei, 6 Dec), ~~manual Narrator pass~~ (✅ #520)
+- Post-freeze docs refresh for report, test-plan, and booking sequence diagram (#469; backend bug-hunt items 1-5, 7, 9, 12-14 ✅ in PR #515; docs part ✅ #516)
+- Waits on: Matei (`user/`): `UserApi` e-mail lookup if P2P transfer by e-mail is added later (F9) (#469, #506)
+- ~~Post-freeze docs refresh in PR #516~~ (✅ #516) and frontend errorMessages entry for BOOKING_OWNER_DISABLED (#469)
+- Waits on: Stefania (`frontend/`): `BOOKING_OWNER_DISABLED` entry in `errorMessages.ts` (#469, #515)
+- #469 P2-2 AWS live deployment and UTC vs Europe/Bucharest time verification
+- Waits on: Matei AWS deployment (#469 P2-2) and Stefania frontend consumer for F40/F41
+- #469 P2-2 AWS live deployment and UTC vs Europe/Bucharest time verification
+- Waits on: Matei AWS deployment (#469 P2-2) and Stefania frontend consumer for F40/F41
 
 ## 7. Stefania: incidents, user admin, frontend lead
 
@@ -161,6 +167,15 @@ As of Sat 5 Dec 2026 (live list: `gh pr list`):
 - ~~photo upload outside the DB transaction (#364, #467 P2-6)~~ (✅ #493)
 - ~~Waits on: Matei: `DemoFlowIT` failure message~~ (✅ #498)
 - user manual, second rehearsal, demo video, break-it drill (#467 P2-11, by Fri 11 Dec)
+- the 5 Dec critique fixes on my pages (F1, F6, F8, F12, F16, F17, F23, F25, F27-F29, F37, F38, F40, F41, F44-F46) (#467, #504)
+- Waits on: Liviu, Calin, Matei: their findings in `docs/design-review-2026-12-05.md` (#467, #504)
+- critique batch 2-4 on my pages (F16, F23, F40, F41; F6, F8, F44, F45; F37, F38) (#467, #505)
+- critique batch 4 on Login (F37, F38); F40 / F41 and the Users "Bookings" link after Calin's and Matei's API changes (#467, #514, #519)
+- Waits on: Liviu, Matei: switch to `formatDateTime` / `formatDate` and Mantine date pickers on the Audit log and the Reservations desk (F6, their sections of `docs/design-review-2026-12-05.md`) (#467, #514, #519)
+- F40 "Affected bookings" on Incident details and F41 Reassignment log columns (after Calin's API change); "Bookings" link on Users (after Matei's `?userId=` on the desk); critique batch 3-4 (F6, F8, F44, F45; F37, F38) (#467, #514)
+- Waits on: Calin: `incidentId` / `outcome` filters and `userId` on `GET /api/v1/admin/reassignments` (#469); Matei: `?userId=` on the Reservations desk (#471)
+- F37 (Login panel) kept as is for now; AuthLayout panel text `opacity={0.9}` and the filled red "Send" in `ReturnFeedbackPrompt` (5 Dec audit, small) (#467, #518, #520, #524)
+- F37 (Login blue panel content), kept as it is for now by my choice; "Bookings" link on Users after Matei's #518
 
 ## 7a. New features, one per member (agreed 16 Nov)
 
