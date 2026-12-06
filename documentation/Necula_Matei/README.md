@@ -144,7 +144,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 116 | [116-matei-area-post-freeze.md](116-matei-area-post-freeze.md) | Post-freeze check of my own docs against `main` after the 5–6 Dec fixes: api-contract token/rate-limit rows (#509, #510, #507), security and AWS chapters (#509–#511, M2 tag, rehearsal), runbook reset-between-runs note, component/deployment/JWT diagrams | #532 |
 | 117 | [117-report-section-summary.md](117-report-section-summary.md) | Summary of my part for the final FIS report section: what I built (auth, security, AWS, deploy, Projects, desk, SES, ops) with files, PRs, docs and tests per area | #531 |
 | 118 | [118-diagrams-rerender-6-dec.md](118-diagrams-rerender-6-dec.md) | Component and deployment diagrams re-rendered with PlantUML from the post-freeze `.puml` sources (`UserTokensRevokedEvent`, `SesEmailSender`, 6 Dec live status, 27 migrations) | #534 |
-| 119 | [119-demo-prep-script.md](119-demo-prep-script.md) | `infra/scripts/demo-prep.sh`: one command each to check, prepare (book A + B, check out A), check out and reset the AWS teacher demo; only the demo student and the 5 demo oscilloscopes are touched; tested locally end to end | #TBD |
+| 119 | [119-demo-prep-script.md](119-demo-prep-script.md) | `infra/scripts/demo-prep.sh`: one command each to check, prepare (book A + B, check out A), check out and reset the AWS teacher demo; only the demo student and the 5 demo oscilloscopes are touched; tested locally end to end | #535 |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals

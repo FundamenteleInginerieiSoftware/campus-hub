@@ -2,7 +2,7 @@
 
 **Role:** Member 1, Cloud, Security & Auth
 **Date:** 2026-12-06
-**Branch / PR:** `feat/infra-demo-prep-script` (#TBD)
+**Branch / PR:** `feat/infra-demo-prep-script` (#535)
 **See also:** `docs/demo-script.md` §1 and §4b, `docs/runbook.md` §3, `documentation/Necula_Matei/76-demo-data-script.md`
 
 ---
