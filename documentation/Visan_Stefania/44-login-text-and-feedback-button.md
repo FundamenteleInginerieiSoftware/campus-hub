@@ -3,7 +3,7 @@
 **Role:** Member 4 (frontend lead, incidents)
 **Date:** 2026-12-06
 **Files:** `frontend/src/components/AuthLayout.tsx`, `frontend/src/components/ReturnFeedbackPrompt.tsx`, `docs/status-notes/Visan_Stefania/fix-frontend-login-text-and-feedback-button.md`, this folder's README
-**PR:** #PR (Refs #467; the 6 Dec check of my own pages against the team colour rules)
+**PR:** #536 (Refs #467; the 6 Dec check of my own pages against the team colour rules)
 
 ---
 
