@@ -137,6 +137,13 @@ export function connectLive(): () => void {
         })
 
         if (response.status === 401) {
+          // Bug fixed (#468): after a password change, client.ts saves the rotated JWT before the old SSE
+          // connection sees 401. Retry immediately if a newer token is already in storage; otherwise stop.
+          const currentToken = tokenStorage.get()
+          if (currentToken && currentToken !== token) {
+            attempt = 0
+            continue
+          }
           // Logged out or token expired; normal API calls handle redirecting to /login.
           break
         }

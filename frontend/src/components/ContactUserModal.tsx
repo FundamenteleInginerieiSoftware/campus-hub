@@ -91,7 +91,8 @@ function ContactUserForm({
 
         {error ? <ErrorAlert error={error} /> : null}
         {validationError ? (
-          <Text size="sm" c="red">
+          // Bug fixed (#468): plain c="red" was 3.28:1 on white; --mantine-color-error is WCAG AA in both themes.
+          <Text size="sm" c="var(--mantine-color-error)">
             {validationError}
           </Text>
         ) : null}
