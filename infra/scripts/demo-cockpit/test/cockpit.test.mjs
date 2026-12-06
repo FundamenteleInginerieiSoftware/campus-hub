@@ -1,8 +1,21 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+
+import {
+  DEMO_SERIALS,
+  DEMO_LABELS,
+  DEMO_STEPS,
+  PLAN_B,
+  VARIANTS,
+  WHO_ANSWERS,
+  SEED_CATALOG,
+} from '../steps.mjs';
+
+import { createDemoController } from '../api.mjs';
 
 import {
   CAMPUS_TZ,
@@ -460,6 +473,1157 @@ describe('config.mjs', () => {
       assert.deepEqual(calls[0][1].slice(-3), ['output', '-raw', 'app_url']);
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task 2: steps.mjs metadata & api.mjs controller tests (mock Campus Hub)
+// ---------------------------------------------------------------------------
+
+function createMockCampusServer({ initialSeeded = true, nowMs = campusIsoToUtcMs('2026-12-07T14:20:00') } = {}) {
+  let currentNowMs = nowMs;
+  let healthStatus = 'UP';
+  let force401OnceOnMe = false;
+
+  let nextId = 100;
+  let tokenSeq = 0;
+
+  const users = [
+    {
+      id: 1,
+      email: 'admin@campus.test',
+      password: 'admin-secret-password',
+      fullName: 'Lab Admin',
+      role: 'ADMIN',
+      createdAt: '2026-11-01T09:00:00',
+    },
+  ];
+  if (initialSeeded) {
+    users.push({
+      id: 2,
+      email: 'student1@campus.test',
+      password: 'student-secret-password',
+      fullName: 'Demo Student',
+      role: 'STUDENT',
+      createdAt: '2026-11-01T09:00:00',
+    });
+  }
+
+  const categories = [];
+  const rooms = [];
+  const assets = [];
+  const reservations = [];
+  const incidents = [];
+  const tokens = new Map(); // token -> user
+  const loginCalls = [];
+  const requests = [];
+
+  if (initialSeeded) {
+    for (const c of SEED_CATALOG.categories) {
+      categories.push({ id: ++nextId, name: c.name, description: c.description, version: 0 });
+    }
+    for (const r of SEED_CATALOG.rooms) {
+      rooms.push({ id: ++nextId, code: r.code, name: r.name, building: r.building, version: 0 });
+    }
+    for (const a of SEED_CATALOG.assets) {
+      const cat = categories.find((c) => c.name === a.category);
+      const rm = rooms.find((r) => r.code === a.labRoom);
+      assets.push({
+        id: ++nextId,
+        name: a.name,
+        model: a.model,
+        serialNumber: a.serialNumber,
+        description: a.description,
+        status: 'AVAILABLE',
+        categoryId: cat.id,
+        categoryName: cat.name,
+        labRoomId: rm.id,
+        labRoomCode: rm.code,
+        labRoomName: rm.name,
+        version: 0,
+      });
+    }
+  }
+
+  function readBody(req) {
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        if (!raw) return resolve(null);
+        try {
+          resolve(JSON.parse(raw));
+        } catch (err) {
+          reject(err);
+        }
+      });
+      req.on('error', reject);
+    });
+  }
+
+  function sendJson(res, status, body) {
+    const payload = JSON.stringify(body);
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(payload);
+  }
+
+  function problem(res, status, code, detail, instance) {
+    sendJson(res, status, {
+      type: 'about:blank',
+      title: 'Error',
+      status,
+      detail,
+      instance,
+      code,
+    });
+  }
+
+  function pageOf(items, page = 0, size = 20) {
+    const start = page * size;
+    const content = items.slice(start, start + size);
+    const totalElements = items.length;
+    const totalPages = totalElements === 0 ? 0 : Math.ceil(totalElements / size);
+    return { content, page, size, totalElements, totalPages };
+  }
+
+  function authUser(req) {
+    const h = req.headers.authorization;
+    if (!h || !h.startsWith('Bearer ')) return null;
+    const tok = h.slice('Bearer '.length).trim();
+    return tokens.get(tok) ?? null;
+  }
+
+  function overlaps(s1, e1, s2, e2) {
+    return s1 < e2 && s2 < e1;
+  }
+
+  function isAssetFree(assetId, startTime, endTime) {
+    const asset = assets.find((a) => a.id === assetId);
+    if (!asset || asset.status !== 'AVAILABLE') return { free: false, reason: 'ASSET_NOT_BOOKABLE' };
+    const active = new Set(['CONFIRMED', 'CHECKED_OUT', 'OVERDUE']);
+    const clash = reservations.some(
+      (r) =>
+        r.assetId === assetId &&
+        active.has(r.status) &&
+        overlaps(r.startTime, r.endTime, startTime, endTime),
+    );
+    if (clash) return { free: false, reason: 'RESERVATION_CONFLICT' };
+    return { free: true, reason: null };
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const pathname = url.pathname;
+    const method = req.method;
+    requests.push({ method, pathname, query: url.search });
+
+    try {
+      const body = method === 'POST' || method === 'PUT' || method === 'PATCH' ? await readBody(req) : null;
+
+      if (method === 'GET' && pathname === '/actuator/health') {
+        if (healthStatus !== 'UP') {
+          return sendJson(res, 503, { status: healthStatus });
+        }
+        return sendJson(res, 200, { status: 'UP' });
+      }
+
+      if (method === 'POST' && pathname === '/api/v1/auth/login') {
+        loginCalls.push(body?.email);
+        const email = String(body?.email ?? '').trim().toLowerCase();
+        const user = users.find((u) => u.email.toLowerCase() === email && u.password === body?.password);
+        if (!user) {
+          return problem(res, 401, 'INVALID_CREDENTIALS', 'Invalid email or password', pathname);
+        }
+        const tok = `tok-${user.id}-${++tokenSeq}`;
+        tokens.set(tok, user);
+        return sendJson(res, 200, {
+          accessToken: tok,
+          expiresIn: 28800,
+          user: {
+            id: user.id,
+            email: user.email,
+            fullName: user.fullName,
+            role: user.role,
+            createdAt: user.createdAt,
+          },
+        });
+      }
+
+      if (method === 'POST' && pathname === '/api/v1/auth/register') {
+        const email = String(body?.email ?? '').trim().toLowerCase();
+        if (users.some((u) => u.email.toLowerCase() === email)) {
+          return problem(res, 409, 'EMAIL_TAKEN', 'Email already registered', pathname);
+        }
+        const user = {
+          id: ++nextId,
+          email,
+          password: body?.password,
+          fullName: body?.fullName || 'Demo Student',
+          role: 'STUDENT',
+          createdAt: '2026-12-07T10:00:00',
+        };
+        users.push(user);
+        return sendJson(res, 201, {
+          id: user.id,
+          email: user.email,
+          fullName: user.fullName,
+          role: user.role,
+          createdAt: user.createdAt,
+        });
+      }
+
+      const user = authUser(req);
+      if (!user) {
+        return problem(res, 401, 'UNAUTHORIZED', 'Missing or invalid token', pathname);
+      }
+
+      if (pathname.startsWith('/api/v1/admin/') && user.role !== 'ADMIN') {
+        return problem(res, 403, 'FORBIDDEN', 'Admin role required', pathname);
+      }
+
+      if (method === 'GET' && pathname === '/api/v1/categories') {
+        return sendJson(res, 200, [...categories].sort((a, b) => a.name.localeCompare(b.name)));
+      }
+      if (method === 'POST' && pathname === '/api/v1/admin/categories') {
+        if (categories.some((c) => c.name === body.name)) {
+          return problem(res, 409, 'CATEGORY_NAME_TAKEN', 'Duplicate category', pathname);
+        }
+        const cat = { id: ++nextId, name: body.name, description: body.description, version: 0 };
+        categories.push(cat);
+        return sendJson(res, 201, cat);
+      }
+
+      if (method === 'GET' && pathname === '/api/v1/lab-rooms') {
+        return sendJson(res, 200, [...rooms].sort((a, b) => a.code.localeCompare(b.code)));
+      }
+      if (method === 'POST' && pathname === '/api/v1/admin/lab-rooms') {
+        if (rooms.some((r) => r.code === body.code)) {
+          return problem(res, 409, 'LAB_ROOM_CODE_TAKEN', 'Duplicate room', pathname);
+        }
+        const room = { id: ++nextId, code: body.code, name: body.name, building: body.building, version: 0 };
+        rooms.push(room);
+        return sendJson(res, 201, room);
+      }
+
+      if (method === 'GET' && pathname === '/api/v1/assets') {
+        const search = (url.searchParams.get('search') || '').toLowerCase();
+        const page = Number(url.searchParams.get('page') || 0);
+        const size = Number(url.searchParams.get('size') || 20);
+        let filtered = assets.filter((a) => user.role === 'ADMIN' || a.status !== 'RETIRED');
+        if (search) {
+          filtered = filtered.filter(
+            (a) =>
+              a.name.toLowerCase().includes(search) ||
+              a.model.toLowerCase().includes(search) ||
+              a.serialNumber.toLowerCase().includes(search),
+          );
+        }
+        return sendJson(res, 200, pageOf(filtered, page, size));
+      }
+      if (method === 'POST' && pathname === '/api/v1/admin/assets') {
+        if (assets.some((a) => a.serialNumber === body.serialNumber)) {
+          return problem(res, 409, 'SERIAL_NUMBER_TAKEN', 'Duplicate serial', pathname);
+        }
+        const cat = categories.find((c) => c.id === body.categoryId);
+        const rm = rooms.find((r) => r.id === body.labRoomId);
+        const asset = {
+          id: ++nextId,
+          name: body.name,
+          model: body.model,
+          serialNumber: body.serialNumber,
+          description: body.description,
+          status: 'AVAILABLE',
+          categoryId: cat?.id ?? body.categoryId,
+          categoryName: cat?.name ?? '',
+          labRoomId: rm?.id ?? body.labRoomId,
+          labRoomCode: rm?.code ?? '',
+          labRoomName: rm?.name ?? '',
+          version: 0,
+        };
+        assets.push(asset);
+        return sendJson(res, 201, asset);
+      }
+
+      if (method === 'GET' && pathname === '/api/v1/reservations/me') {
+        if (force401OnceOnMe) {
+          force401OnceOnMe = false;
+          return problem(res, 401, 'UNAUTHORIZED', 'Simulated token expiry', pathname);
+        }
+        const statuses = url.searchParams.getAll('status');
+        const page = Number(url.searchParams.get('page') || 0);
+        const size = Number(url.searchParams.get('size') || 20);
+        let mine = reservations.filter((r) => r.userId === user.id);
+        if (statuses.length > 0) {
+          mine = mine.filter((r) => statuses.includes(r.status));
+        }
+        return sendJson(res, 200, pageOf(mine, page, size));
+      }
+
+      if (method === 'GET' && pathname === '/api/v1/reservations/availability') {
+        const assetId = Number(url.searchParams.get('assetId'));
+        const startTime = url.searchParams.get('startTime');
+        const endTime = url.searchParams.get('endTime');
+        const chk = isAssetFree(assetId, startTime, endTime);
+        return sendJson(res, 200, {
+          assetId,
+          categoryId: null,
+          startTime,
+          endTime,
+          available: chk.free,
+          availableAssetIds: chk.free ? [assetId] : [],
+          conflictReason: chk.reason,
+        });
+      }
+
+      if (method === 'POST' && pathname === '/api/v1/reservations') {
+        const { assetId, startTime, endTime } = body;
+        const chk = isAssetFree(assetId, startTime, endTime);
+        if (!chk.free) {
+          return problem(res, 409, chk.reason, 'Asset unavailable for slot', pathname);
+        }
+        const active = new Set(['CONFIRMED', 'CHECKED_OUT', 'OVERDUE']);
+        if (user.role === 'STUDENT') {
+          const activeCount = reservations.filter((r) => r.userId === user.id && active.has(r.status)).length;
+          if (activeCount >= 2) {
+            return problem(res, 409, 'RESERVATION_LIMIT_REACHED', 'Max 2 active bookings', pathname);
+          }
+        }
+        const created = {
+          id: ++nextId,
+          userId: user.id,
+          assetId,
+          originalAssetId: null,
+          startTime,
+          endTime,
+          status: 'CONFIRMED',
+          createdAt: utcMsToCampusIso(currentNowMs),
+          checkedOutAt: null,
+          returnedAt: null,
+          cancelledAt: null,
+          cancelReason: null,
+          bundleId: null,
+        };
+        reservations.push(created);
+        return sendJson(res, 201, created);
+      }
+
+      const cancelMatch = /^\/api\/v1\/reservations\/(\d+)\/cancel$/.exec(pathname);
+      if (method === 'POST' && cancelMatch) {
+        const id = Number(cancelMatch[1]);
+        const r = reservations.find((x) => x.id === id);
+        if (!r || (user.role !== 'ADMIN' && r.userId !== user.id)) {
+          return problem(res, 404, 'RESERVATION_NOT_FOUND', 'Not found', pathname);
+        }
+        if (r.status !== 'CONFIRMED') {
+          return problem(res, 409, 'CANCELLATION_NOT_ALLOWED', 'Only CONFIRMED bookings can be cancelled', pathname);
+        }
+        if (user.role !== 'ADMIN' && campusIsoToUtcMs(r.startTime) <= currentNowMs) {
+          return problem(res, 409, 'CANCELLATION_NOT_ALLOWED', 'Start time has passed', pathname);
+        }
+        r.status = 'CANCELLED';
+        r.cancelledAt = utcMsToCampusIso(currentNowMs);
+        return sendJson(res, 200, r);
+      }
+
+      const checkoutMatch = /^\/api\/v1\/admin\/reservations\/(\d+)\/check-out$/.exec(pathname);
+      if (method === 'POST' && checkoutMatch) {
+        const id = Number(checkoutMatch[1]);
+        const r = reservations.find((x) => x.id === id);
+        if (!r) return problem(res, 404, 'RESERVATION_NOT_FOUND', 'Not found', pathname);
+        if (r.status !== 'CONFIRMED') {
+          return problem(res, 409, 'INVALID_RESERVATION_STATUS_TRANSITION', 'Not confirmed', pathname);
+        }
+        const win = checkoutWindowFor(r.startTime, currentNowMs);
+        if (win.state !== 'open') {
+          return problem(res, 409, 'CHECKOUT_WINDOW_CLOSED', 'Pick-up window closed', pathname);
+        }
+        r.status = 'CHECKED_OUT';
+        r.checkedOutAt = utcMsToCampusIso(currentNowMs);
+        return sendJson(res, 200, r);
+      }
+
+      const returnMatch = /^\/api\/v1\/admin\/reservations\/(\d+)\/return$/.exec(pathname);
+      if (method === 'POST' && returnMatch) {
+        const id = Number(returnMatch[1]);
+        const r = reservations.find((x) => x.id === id);
+        if (!r) return problem(res, 404, 'RESERVATION_NOT_FOUND', 'Not found', pathname);
+        if (r.status !== 'CHECKED_OUT' && r.status !== 'OVERDUE') {
+          return problem(res, 409, 'INVALID_RESERVATION_STATUS_TRANSITION', 'Not checked out', pathname);
+        }
+        r.status = 'RETURNED';
+        r.returnedAt = utcMsToCampusIso(currentNowMs);
+        return sendJson(res, 200, r);
+      }
+
+      if (method === 'GET' && pathname === '/api/v1/admin/incidents') {
+        const st = url.searchParams.get('status');
+        const page = Number(url.searchParams.get('page') || 0);
+        const size = Number(url.searchParams.get('size') || 20);
+        let list = [...incidents];
+        if (st) list = list.filter((i) => i.status === st);
+        return sendJson(res, 200, pageOf(list, page, size));
+      }
+
+      if (method === 'POST' && pathname === '/api/v1/incidents') {
+        const asset = assets.find((a) => a.id === body.assetId);
+        if (!asset) return problem(res, 404, 'ASSET_NOT_FOUND', 'Asset missing', pathname);
+        const inc = {
+          id: ++nextId,
+          assetId: asset.id,
+          reservationId: null,
+          reportedById: user.id,
+          description: body.description,
+          severity: body.severity,
+          status: 'OPEN',
+          hasPhoto: false,
+          createdAt: utcMsToCampusIso(currentNowMs),
+          resolvedAt: null,
+          resolvedById: null,
+          resolutionNotes: null,
+        };
+        incidents.push(inc);
+
+        // Mirror Stefania + Calin reassignment engine for HIGH/CRITICAL reports
+        if (inc.severity === 'HIGH' || inc.severity === 'CRITICAL') {
+          asset.status = 'UNDER_MAINTENANCE';
+          const futureConfirmed = reservations.filter(
+            (r) => r.assetId === asset.id && r.status === 'CONFIRMED',
+          );
+          for (const bk of futureConfirmed) {
+            const subs = assets.filter(
+              (cand) => cand.id !== asset.id && cand.model === asset.model && cand.status === 'AVAILABLE',
+            );
+            const freeSub = subs.find((s) => isAssetFree(s.id, bk.startTime, bk.endTime).free);
+            if (freeSub) {
+              bk.originalAssetId = asset.id;
+              bk.assetId = freeSub.id;
+            } else {
+              bk.status = 'CANCELLED';
+              bk.cancelReason = 'FORCE_CANCELLED';
+            }
+          }
+        }
+        return sendJson(res, 201, inc);
+      }
+
+      const resolveMatch = /^\/api\/v1\/admin\/incidents\/(\d+)\/resolve$/.exec(pathname);
+      if (method === 'POST' && resolveMatch) {
+        const id = Number(resolveMatch[1]);
+        const inc = incidents.find((x) => x.id === id);
+        if (!inc) return problem(res, 404, 'INCIDENT_NOT_FOUND', 'Not found', pathname);
+        inc.status = 'RESOLVED';
+        inc.resolvedAt = utcMsToCampusIso(currentNowMs);
+        inc.resolvedById = user.id;
+        inc.resolutionNotes = body?.resolutionNotes ?? null;
+        const stillBlocking = incidents.some(
+          (x) =>
+            x.assetId === inc.assetId &&
+            (x.status === 'IN_REPAIR' ||
+              (x.status === 'OPEN' && (x.severity === 'HIGH' || x.severity === 'CRITICAL'))),
+        );
+        if (!stillBlocking) {
+          const asset = assets.find((a) => a.id === inc.assetId);
+          if (asset && asset.status !== 'RETIRED') asset.status = 'AVAILABLE';
+        }
+        return sendJson(res, 200, inc);
+      }
+
+      return problem(res, 404, 'NOT_FOUND', `Unhandled mock route: ${method} ${pathname}`, pathname);
+    } catch (err) {
+      return problem(res, 500, 'INTERNAL_ERROR', err.message, pathname);
+    }
+  });
+
+  return {
+    async start() {
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const addr = server.address();
+      return `http://127.0.0.1:${addr.port}`;
+    },
+    async stop() {
+      await new Promise((resolve) => server.close(resolve));
+    },
+    setHealthStatus(st) {
+      healthStatus = st;
+    },
+    setNowMs(ms) {
+      currentNowMs = ms;
+    },
+    forceOne401OnMe() {
+      force401OnceOnMe = true;
+    },
+    state: { users, categories, rooms, assets, reservations, incidents, loginCalls, requests, tokens },
+    nextId: () => ++nextId,
+  };
+}
+
+describe('steps.mjs', () => {
+  it('exposes verbatim demo metadata, 12 steps, 7 Plan B rows, 4 variants, 4 owners, and 6+3+35 seed catalog', () => {
+    assert.deepEqual(DEMO_SERIALS, [
+      'RIGOL-DS1054Z-001',
+      'RIGOL-DS1054Z-002',
+      'RIGOL-DS1054Z-003',
+      'KEYSIGHT-1204G-001',
+      'KEYSIGHT-1204G-002',
+    ]);
+    assert.deepEqual(DEMO_LABELS, ['Unit 1', 'Unit 2', 'Rigol 3', 'Keysight 1', 'Keysight 2']);
+
+    assert.equal(DEMO_STEPS.length, 12);
+    assert.deepEqual(
+      DEMO_STEPS.map((s) => s.num),
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    );
+    for (const step of DEMO_STEPS) {
+      assert.ok(['A', 'B', 'NONE'].includes(step.window));
+      assert.equal(typeof step.title, 'string');
+      assert.equal(typeof step.windowLabel, 'string');
+      assert.equal(typeof step.click, 'string');
+      assert.equal(typeof step.watchFor, 'string');
+      assert.equal(typeof step.say, 'string');
+      assert.equal(typeof step.drivable, 'boolean');
+      assert.equal(typeof step.routeHint, 'string');
+      assert.ok(step.verifyKey === null || typeof step.verifyKey === 'string');
+    }
+    assert.equal(DEMO_STEPS[0].routeHint, '/reservations');
+    assert.equal(DEMO_STEPS[2].drivable, true);
+    assert.equal(DEMO_STEPS[3].window, 'NONE');
+    assert.equal(DEMO_STEPS[7].drivable, true);
+    assert.equal(DEMO_STEPS[9].routeHint, '/admin/reliability');
+    assert.equal(DEMO_STEPS[10].drivable, true);
+
+    assert.equal(PLAN_B.length, 7);
+    for (const row of PLAN_B) {
+      assert.ok(row.symptom && row.cause && row.planB);
+    }
+
+    assert.equal(VARIANTS.length, 4);
+    for (const v of VARIANTS) {
+      assert.ok(v.id && v.title && v.summary);
+      assert.ok(['p4', 'nosub', 'simulator', 'student-report', null].includes(v.action));
+    }
+
+    assert.equal(WHO_ANSWERS.length, 4);
+    assert.deepEqual(
+      WHO_ANSWERS.map((w) => w.owner),
+      ['Stefania', 'Calin', 'Liviu', 'Matei'],
+    );
+
+    assert.equal(SEED_CATALOG.categories.length, 6);
+    assert.equal(SEED_CATALOG.rooms.length, 3);
+    assert.equal(SEED_CATALOG.assets.length, 35);
+    for (const serial of DEMO_SERIALS) {
+      assert.ok(SEED_CATALOG.assets.some((a) => a.serialNumber === serial));
+    }
+  });
+});
+
+describe('api.mjs', () => {
+  it('single-flight JWT caching: 3 parallel + sequential getState() calls trigger exactly 1 admin and 1 student login', async () => {
+    const mock = createMockCampusServer();
+    const baseUrl = await mock.start();
+    const logs = [];
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => campusIsoToUtcMs('2026-12-07T14:20:00'),
+      onLog: (entry) => logs.push(entry),
+    });
+
+    try {
+      const parallel = await Promise.all([
+        controller.getState(),
+        controller.getState(),
+        controller.getState(),
+      ]);
+      for (const s of parallel) {
+        assert.equal(s.verdict, 'READY_FOR_PREP');
+        assert.equal(s.health.status, 'UP');
+        assert.equal(s.units.length, 5);
+      }
+
+      const seq = await controller.getState();
+      assert.equal(seq.verdict, 'READY_FOR_PREP');
+
+      assert.equal(
+        mock.state.loginCalls.filter((e) => e === 'admin@campus.test').length,
+        1,
+      );
+      assert.equal(
+        mock.state.loginCalls.filter((e) => e === 'student1@campus.test').length,
+        1,
+      );
+
+      // Verify zero secrets leak in returned state or logs
+      const dump = JSON.stringify({ parallel, seq, logs });
+      assert.equal(dump.includes('admin-secret-password'), false);
+      assert.equal(dump.includes('student-secret-password'), false);
+      assert.equal(dump.includes('admin@campus.test'), false);
+      assert.equal(dump.includes('student1@campus.test'), false);
+      assert.equal(dump.includes('tok-'), false);
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('401 auto-retry: clears only the affected role token, re-logs in once, and succeeds', async () => {
+    const mock = createMockCampusServer();
+    const baseUrl = await mock.start();
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => campusIsoToUtcMs('2026-12-07T14:20:00'),
+    });
+
+    try {
+      await controller.getState();
+      assert.equal(mock.state.loginCalls.filter((e) => e === 'admin@campus.test').length, 1);
+      assert.equal(mock.state.loginCalls.filter((e) => e === 'student1@campus.test').length, 1);
+
+      mock.forceOne401OnMe();
+      const afterRetry = await controller.getState();
+      assert.equal(afterRetry.verdict, 'READY_FOR_PREP');
+
+      // Only student re-logged in once; admin token stayed valid
+      assert.equal(mock.state.loginCalls.filter((e) => e === 'admin@campus.test').length, 1);
+      assert.equal(mock.state.loginCalls.filter((e) => e === 'student1@campus.test').length, 2);
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('returns clean NOT_READY state when health is down or unreachable without throwing', async () => {
+    const mock = createMockCampusServer();
+    const baseUrl = await mock.start();
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+    });
+
+    try {
+      mock.setHealthStatus('DOWN');
+      const down = await controller.getState();
+      assert.equal(down.verdict, 'NOT_READY');
+      assert.equal(down.health.ok, false);
+      assert.ok(down.reasons.length >= 1);
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+
+    const unreachable = await controller.getState();
+    assert.equal(unreachable.verdict, 'NOT_READY');
+    assert.equal(unreachable.health.ok, false);
+  });
+
+  it('prepareDemo() resets dirty demo state, books A & B, and checks A out when window is open', async () => {
+    // 14:20 -> default A is 14:30-15:30; pick-up opens at 14:15 so window is OPEN immediately
+    const nowMs = campusIsoToUtcMs('2026-12-07T14:20:00');
+    const mock = createMockCampusServer({ nowMs });
+    const baseUrl = await mock.start();
+
+    const unit1 = mock.state.assets.find((a) => a.serialNumber === 'RIGOL-DS1054Z-001');
+    // Seed dirty state: old booking on Unit 1 and open incident on Unit 2
+    const unit2 = mock.state.assets.find((a) => a.serialNumber === 'RIGOL-DS1054Z-002');
+    mock.state.reservations.push({
+      id: mock.nextId(),
+      userId: 2,
+      assetId: unit1.id,
+      originalAssetId: null,
+      startTime: '2026-12-08T10:00:00',
+      endTime: '2026-12-08T11:00:00',
+      status: 'CONFIRMED',
+    });
+    unit2.status = 'UNDER_MAINTENANCE';
+    mock.state.incidents.push({
+      id: mock.nextId(),
+      assetId: unit2.id,
+      severity: 'HIGH',
+      status: 'OPEN',
+      description: 'Stale test incident',
+    });
+
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+    });
+
+    try {
+      const state = await controller.prepareDemo();
+      assert.equal(state.verdict, 'READY_FOR_DEMO');
+      assert.equal(state.bookings.length, 2);
+      assert.equal(state.bookings[0].status, 'CHECKED_OUT');
+      assert.equal(state.bookings[0].startTime, '2026-12-07T14:30:00');
+      assert.equal(state.bookings[1].status, 'CONFIRMED');
+      assert.equal(state.bookings[1].startTime, '2026-12-07T16:00:00');
+      assert.equal(state.incidents.length, 0);
+      assert.equal(state.autoCheckout.armed, false);
+      assert.equal(state.detectedProgress.bookingAOut, true);
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('prepareDemo() arms autoCheckout when A start is >15 min in the future, and refuses non-demo bookings', async () => {
+    const nowMs = campusIsoToUtcMs('2026-12-07T10:00:00');
+    const mock = createMockCampusServer({ nowMs });
+    const baseUrl = await mock.start();
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+    });
+
+    try {
+      // Explicit A = 11:00 -> pick-up window opens at 10:45 (45 min away)
+      const state = await controller.prepareDemo({ date: '2026-12-07', a: '11:00', b: '16:00' });
+      assert.equal(state.verdict, 'NOT_READY');
+      assert.equal(state.bookings[0].status, 'CONFIRMED');
+      assert.equal(state.autoCheckout.armed, true);
+      assert.equal(state.autoCheckout.openAtMs, campusIsoToUtcMs('2026-12-07T10:45:00'));
+      assert.equal(state.autoCheckout.openHhmm, '10:45');
+      assert.equal(state.autoCheckout.closeHhmm, '11:30');
+
+      controller.cancelAutoCheckout();
+      const afterCancel = await controller.getState();
+      assert.equal(afterCancel.autoCheckout.armed, false);
+
+      // Non-demo booking must be refused clearly
+      const multimeter = mock.state.assets.find((a) => a.serialNumber === 'FLUKE-115-001');
+      await controller.resetDemo();
+      mock.state.reservations.push({
+        id: mock.nextId(),
+        userId: 2,
+        assetId: multimeter.id,
+        originalAssetId: null,
+        startTime: '2026-12-08T10:00:00',
+        endTime: '2026-12-08T11:00:00',
+        status: 'CONFIRMED',
+      });
+      await assert.rejects(() => controller.prepareDemo(), /non-demo/i);
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('checkoutNow() never checks out booking B when A is already CHECKED_OUT', async () => {
+    const nowMs = campusIsoToUtcMs('2026-12-07T15:50:00'); // inside B window too if someone were careless!
+    const mock = createMockCampusServer({ nowMs });
+    const baseUrl = await mock.start();
+    const unit1 = mock.state.assets.find((a) => a.serialNumber === 'RIGOL-DS1054Z-001');
+
+    const bookingAId = mock.nextId();
+    const bookingBId = mock.nextId();
+    mock.state.reservations.push(
+      {
+        id: bookingAId,
+        userId: 2,
+        assetId: unit1.id,
+        originalAssetId: null,
+        startTime: '2026-12-07T14:30:00',
+        endTime: '2026-12-07T15:30:00',
+        status: 'CHECKED_OUT',
+      },
+      {
+        id: bookingBId,
+        userId: 2,
+        assetId: unit1.id,
+        originalAssetId: null,
+        startTime: '2026-12-07T16:00:00',
+        endTime: '2026-12-07T17:00:00',
+        status: 'CONFIRMED',
+      },
+    );
+
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+    });
+
+    try {
+      const reqsBefore = mock.state.requests.length;
+      const state = await controller.checkoutNow();
+      const bAfter = state.bookings.find((b) => b.id === bookingBId);
+      assert.equal(bAfter.status, 'CONFIRMED');
+      const checkoutPosts = mock.state.requests
+        .slice(reqsBefore)
+        .filter((r) => r.method === 'POST' && r.pathname.endsWith('/check-out'));
+      assert.equal(checkoutPosts.length, 0);
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('setupVariantNoSub() books units 2-5 at B slot and resetDemo() cleans blockers, student demo bookings & incidents while keeping non-demo items untouched', async () => {
+    const nowMs = campusIsoToUtcMs('2026-12-07T14:20:00');
+    const mock = createMockCampusServer({ nowMs });
+    const baseUrl = await mock.start();
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+    });
+
+    try {
+      await controller.prepareDemo();
+      const afterNoSub = await controller.setupVariantNoSub();
+      assert.equal(afterNoSub.trackedBlockerIds, 4);
+      assert.equal(afterNoSub.verdict, 'NOT_READY'); // Unit 2 is no longer free at B's slot
+
+      // Add a non-demo booking for student and a non-demo open incident
+      const multimeter = mock.state.assets.find((a) => a.serialNumber === 'FLUKE-115-001');
+      const nonDemoBooking = {
+        id: mock.nextId(),
+        userId: 2,
+        assetId: multimeter.id,
+        originalAssetId: null,
+        startTime: '2026-12-09T10:00:00',
+        endTime: '2026-12-09T11:00:00',
+        status: 'CONFIRMED',
+      };
+      mock.state.reservations.push(nonDemoBooking);
+
+      const nonDemoIncident = {
+        id: mock.nextId(),
+        assetId: multimeter.id,
+        severity: 'LOW',
+        status: 'OPEN',
+        description: 'Loose battery cover',
+      };
+      mock.state.incidents.push(nonDemoIncident);
+
+      // Simulate step 3 on Unit 1 before resetting
+      const unit1 = mock.state.assets.find((a) => a.serialNumber === 'RIGOL-DS1054Z-001');
+      mock.state.incidents.push({
+        id: mock.nextId(),
+        assetId: unit1.id,
+        severity: 'HIGH',
+        status: 'OPEN',
+        description: 'Display cracked',
+      });
+      unit1.status = 'UNDER_MAINTENANCE';
+
+      const afterReset = await controller.resetDemo();
+      assert.equal(afterReset.trackedBlockerIds, 0);
+      assert.equal(afterReset.incidents.length, 0);
+      assert.equal(unit1.status, 'AVAILABLE');
+
+      // All 4 admin blockers should be CANCELLED
+      const adminBookings = mock.state.reservations.filter((r) => r.userId === 1);
+      assert.equal(adminBookings.length, 4);
+      assert.ok(adminBookings.every((r) => r.status === 'CANCELLED'));
+
+      // Non-demo student booking and non-demo incident remain untouched
+      assert.equal(nonDemoBooking.status, 'CONFIRMED');
+      assert.equal(nonDemoIncident.status, 'OPEN');
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('setupVariantP4() creates and resolves 2 LOW incidents on Unit 1', async () => {
+    const nowMs = campusIsoToUtcMs('2026-12-07T14:20:00');
+    const mock = createMockCampusServer({ nowMs });
+    const baseUrl = await mock.start();
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+    });
+
+    try {
+      const state = await controller.setupVariantP4();
+      assert.equal(state.verdict, 'READY_FOR_PREP');
+      const unit1 = mock.state.assets.find((a) => a.serialNumber === 'RIGOL-DS1054Z-001');
+      const unit1Incidents = mock.state.incidents.filter((i) => i.assetId === unit1.id);
+      assert.equal(unit1Incidents.length, 2);
+      assert.ok(unit1Incidents.every((i) => i.severity === 'LOW' && i.status === 'RESOLVED'));
+      assert.ok(unit1Incidents.every((i) => i.resolutionNotes === 'Demo P4 health setup'));
+      assert.equal(unit1.status, 'AVAILABLE');
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('seedDemoData() is idempotent (run 1 creates 6+3+35+1, run 2 creates 0)', async () => {
+    const mock = createMockCampusServer({ initialSeeded: false });
+    const baseUrl = await mock.start();
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'aws',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+    });
+
+    try {
+      const run1 = await controller.seedDemoData();
+      assert.equal(run1.created, 45);
+      assert.equal(run1.existed, 0);
+      assert.deepEqual(run1.breakdown, {
+        categories: { created: 6, existed: 0 },
+        rooms: { created: 3, existed: 0 },
+        assets: { created: 35, existed: 0 },
+        students: { created: 1, existed: 0 },
+      });
+
+      const run2 = await controller.seedDemoData();
+      assert.equal(run2.created, 0);
+      assert.equal(run2.existed, 45);
+      assert.deepEqual(run2.breakdown, {
+        categories: { created: 0, existed: 6 },
+        rooms: { created: 0, existed: 3 },
+        assets: { created: 0, existed: 35 },
+        students: { created: 0, existed: 1 },
+      });
+
+      const state = await controller.getState();
+      assert.equal(state.verdict, 'READY_FOR_PREP');
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('detectedProgress tracks live demo progression through move, return, and resolve', async () => {
+    const nowMs = campusIsoToUtcMs('2026-12-07T14:20:00');
+    const mock = createMockCampusServer({ nowMs });
+    const baseUrl = await mock.start();
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+    });
+
+    try {
+      const afterPrep = await controller.prepareDemo();
+      assert.equal(afterPrep.detectedProgress.bookingAOut, true);
+      assert.equal(afterPrep.detectedProgress.bMovedToUnit2, false);
+      assert.equal(afterPrep.detectedProgress.activeDemoCount, 2);
+
+      // Simulate Step 3: admin reports HIGH incident on Unit 1 (triggers move of B -> Unit 2)
+      const unit1 = mock.state.assets.find((a) => a.serialNumber === 'RIGOL-DS1054Z-001');
+      const incRes = await fetch(`${baseUrl}/api/v1/incidents`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${[...mock.state.tokens.entries()].find(([, u]) => u.role === 'ADMIN')[0]}`,
+        },
+        body: JSON.stringify({
+          assetId: unit1.id,
+          description: 'Display cracked',
+          severity: 'HIGH',
+        }),
+      });
+      const inc = await incRes.json();
+
+      const afterMove = await controller.getState();
+      assert.equal(afterMove.detectedProgress.incidentId, inc.id);
+      assert.equal(afterMove.detectedProgress.unit1Maintenance, true);
+      assert.equal(afterMove.detectedProgress.bMovedToUnit2, true);
+      assert.equal(afterMove.detectedProgress.aReturned, false);
+      assert.equal(afterMove.detectedProgress.incidentResolved, false);
+
+      // Simulate Step 8: return booking A
+      await fetch(`${baseUrl}/api/v1/admin/reservations/${afterPrep.bookings[0].id}/return`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${[...mock.state.tokens.entries()].find(([, u]) => u.role === 'ADMIN')[0]}`,
+        },
+      });
+
+      const afterReturn = await controller.getState();
+      assert.equal(afterReturn.detectedProgress.aReturned, true);
+      assert.equal(afterReturn.detectedProgress.bookingAReturned, true);
+      assert.equal(afterReturn.detectedProgress.bMovedToUnit2, true);
+      assert.equal(afterReturn.detectedProgress.incidentResolved, false);
+
+      // Simulate Step 11: resolve incident
+      await fetch(`${baseUrl}/api/v1/admin/incidents/${inc.id}/resolve`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${[...mock.state.tokens.entries()].find(([, u]) => u.role === 'ADMIN')[0]}`,
+        },
+        body: JSON.stringify({ resolutionNotes: 'Replaced the display' }),
+      });
+
+      const afterResolve = await controller.getState();
+      assert.equal(afterResolve.detectedProgress.unit1Maintenance, false);
+      assert.equal(afterResolve.detectedProgress.aReturned, true);
+      assert.equal(afterResolve.detectedProgress.incidentResolved, true);
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('prepareDemo() skips B slots where Unit 2 is busy, and resetDemo() leaves untracked admin bookings untouched', async () => {
+    const nowMs = campusIsoToUtcMs('2026-12-07T14:20:00');
+    const mock = createMockCampusServer({ nowMs });
+    const baseUrl = await mock.start();
+
+    const unit2 = mock.state.assets.find((a) => a.serialNumber === 'RIGOL-DS1054Z-002');
+    const unit3 = mock.state.assets.find((a) => a.serialNumber === 'RIGOL-DS1054Z-003');
+    // Someone else booked Unit 2 at 16:00-17:00
+    mock.state.reservations.push({
+      id: mock.nextId(),
+      userId: 999,
+      assetId: unit2.id,
+      originalAssetId: null,
+      startTime: '2026-12-07T16:00:00',
+      endTime: '2026-12-07T17:00:00',
+      status: 'CONFIRMED',
+    });
+    // Pre-existing untracked admin booking on Unit 3 at 17:00-18:00
+    const untrackedAdminBooking = {
+      id: mock.nextId(),
+      userId: 1,
+      assetId: unit3.id,
+      originalAssetId: null,
+      startTime: '2026-12-07T17:00:00',
+      endTime: '2026-12-07T18:00:00',
+      status: 'CONFIRMED',
+    };
+    mock.state.reservations.push(untrackedAdminBooking);
+
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+    });
+
+    try {
+      const state = await controller.prepareDemo();
+      assert.equal(state.verdict, 'READY_FOR_DEMO');
+      // 16:00 skipped because Unit 2 was occupied -> chose 17:00-18:00
+      assert.equal(state.bookings[1].startTime, '2026-12-07T17:00:00');
+      assert.equal(state.bookings[1].endTime, '2026-12-07T18:00:00');
+
+      // Unit 3 already occupied at 17:00 -> setupVariantNoSub skips Unit 3 and books 3 blockers (Units 2, 4, 5)
+      const noSub = await controller.setupVariantNoSub();
+      assert.equal(noSub.trackedBlockerIds, 3);
+
+      // resetDemo() cancels only the 3 tracked blockers and leaves the untracked admin booking intact
+      const afterReset = await controller.resetDemo();
+      assert.equal(afterReset.trackedBlockerIds, 0);
+      assert.equal(afterReset.verdict, 'READY_FOR_PREP');
+      assert.equal(untrackedAdminBooking.status, 'CONFIRMED');
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('invalidateTokens() clears cached JWTs + autoCheckout timer, and same admin/student email is rejected safely', async () => {
+    const nowMs = campusIsoToUtcMs('2026-12-07T10:00:00');
+    const mock = createMockCampusServer({ nowMs });
+    const baseUrl = await mock.start();
+    let useSameEmail = false;
+
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: useSameEmail ? 'ADMIN@campus.test' : 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+    });
+
+    try {
+      await controller.prepareDemo({ date: '2026-12-07', a: '11:00', b: '16:00' });
+      assert.equal(mock.state.loginCalls.length, 2);
+
+      controller.invalidateTokens();
+      const s2 = await controller.getState();
+      assert.equal(s2.autoCheckout.armed, false);
+      assert.equal(mock.state.loginCalls.length, 4);
+
+      useSameEmail = true;
+      controller.invalidateTokens();
+      const badState = await controller.getState();
+      assert.equal(badState.verdict, 'NOT_READY');
+      assert.match(badState.reasons[0], /differ/i);
+      await assert.rejects(() => controller.resetDemo(), /differ/i);
+    } finally {
+      controller.destroy();
+      await mock.stop();
     }
   });
 });
