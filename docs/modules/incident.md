@@ -5,6 +5,9 @@
 ## Purpose
 Students report a broken piece of equipment; admins triage the report (start repair, resolve, reject). A serious report takes the asset out of use at once and starts Calin's reassignment engine (`AssetDamagedEvent`). Endpoints, request/response shapes and error codes: `docs/api-contract.md` (Incidents section).
 
+## Public API
+Only `incident.api.AssetDamagedEvent(incidentId, assetId, reportedById, occurredAt)`: published after a report that takes the asset out of use (and after Start repair of a Low/Medium report); Calin's reassignment engine listens `AFTER_COMMIT` (Observer). JSON-serializable, so it can travel through SQS in prod. No other module imports anything else from `incident`.
+
 ## Asset status rules
 
 | Moment | What happens to the asset |
@@ -31,3 +34,12 @@ One photo per incident (JPEG, PNG or WebP, max 5 MB), upload while `OPEN` or `IN
 - Someone else's incident answers `404 INCIDENT_NOT_FOUND`, so ids are not revealed.
 - **"Was it working?" (#409):** `return_feedback`, one row per `RETURNED` booking (`UNIQUE reservation_id`, so a double click gets `409 FEEDBACK_ALREADY_GIVEN`). The booking comes from Calin's `ReservationApi.findById`, which does not check the owner: `ReturnFeedbackService` does, and someone else's booking is `404 RESERVATION_NOT_FOUND`. `asset_id` is copied from the booking, so the reliability report counts complaints (`ok = false`) per unit without reading Calin's table. Complaints are shown on Equipment health but never change INSPECT/WATCH. Frontend: `ReturnFeedbackPrompt`, mounted by Calin on returned rows of My reservations. Tests: `ReturnFeedbackServiceTest`, `ReturnFeedbackControllerTest`, `ReliabilityServiceTest`.
 - `incident_reports.reservation_id` links the report to the current check-out of the asset (Calin's `ReservationApi.findCurrentCheckout`), read after the asset row lock: when the student who has it reports, or when an admin reports (e.g. from the reservations desk, #415). A student reporting an item someone else has checked out gets no link, so the other student's booking id is not shown (#394).
+
+## Admin queue (`GET /api/v1/admin/incidents`, #514)
+- `status=OPEN` / `IN_REPAIR`: most urgent first, `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, then the oldest report (ties by id). `IncidentSpecifications.mostUrgentFirst` adds a `CASE` on the text `severity` column to the row query only (not to Spring Data's count query), and `IncidentService` passes an **unsorted** page request so Spring Data does not append its own order. Other statuses and no status: newest first.
+- Optional `reporterId` (only that user's reports; `< 1` → `400 INVALID_PARAMETER`), as a Criteria predicate (`IncidentSpecifications.adminQueue`). The Users page links to `/admin/incidents?reporterId=N`.
+- Frontend: Incident details shows admins an **Affected bookings** card from Calin's `GET /api/v1/admin/reassignments?incidentId=` (#520, #524), so the result of a report (moved / cancelled bookings, and whose) is visible next to it.
+
+## How to test
+- `cd backend`, then `./gradlew test --tests "com.campus.incident.*"` (unit tests, controller tests, `IncidentFlowIT` on PostgreSQL, the two concurrency ITs and `IncidentPhotoTransactionBoundaryIT`), and `--tests "com.campus.user.admin.*"` for user admin.
+- By hand: `docs/testing/e2e-checklist.md` (incident steps) and the demo script `docs/demo-script.md`; Swagger at <http://localhost:8080/swagger-ui.html> as `admin@campus.test`.

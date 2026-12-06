@@ -58,21 +58,34 @@ Shared files are changed in their own small PR, so everyone notices.
 
 ## Routes
 
+All routes live in `src/App.tsx` (pages are lazy chunks, #474). Menu entries per role: `src/layout/navigation.ts`.
+
 | Address | Page | Who | Owner |
 |---|---|---|---|
-| `/login` | Sign in | everyone | Stefania |
-| `/catalog` | Equipment (catalog, asset details, booking) | logged in | Liviu (catalog), Calin (booking) |
-| `/reservations` | My reservations | logged in | Calin |
-| `/incidents` | My incidents | logged in | Stefania |
-| `/admin/reservations` | Reservations desk | admin | Matei |
-| `/admin/incidents` | Incident queue | admin | Stefania |
+| `/login`, `/register` | Sign in, Create your account | everyone | Stefania |
+| `/forgot-password`, `/reset-password` | Forgot / reset password | everyone | Matei (pages), Stefania (routes, #440) |
+| `/` | → `/catalog` | logged in | – |
+| `/catalog` | Equipment catalog (filters, free-in-slot, quick book) | logged in | Liviu (catalog), Calin (quick book) |
+| `/catalog/:id` | Asset details + booking calendar (`CalendarBookingView`) | logged in | Liviu (details), Calin (calendar) |
+| `/reservations` | My reservations | student menu | Calin |
+| `/calendar-sync` | Calendar sync (private feed link) | student menu | Calin |
+| `/pickup-pass` | Pickup pass (code + QR) | student menu | Matei |
+| `/projects`, `/projects/:slug` | Projects (reserve a whole kit) | logged in | Matei |
+| `/incidents` | My incidents + Report a problem (`?assetId=` prefills it) | logged in | Stefania |
+| `/incidents/:id` | Incident details (reporter or admin; Affected bookings for admins) | logged in | Stefania |
+| `/account` | My account | logged in | Stefania |
+| `/admin` | → `/admin/reservations` | admin | – |
+| `/admin/reservations` | Reservations desk (`?userId=` filters to one student) | admin | Matei |
+| `/admin/incidents` | Incident queue (`?reporterId=` filters to one reporter) | admin | Stefania |
 | `/admin/reassignments` | Reassignment log | admin | Stefania |
-| `/admin/inventory` | Inventory | admin | Liviu |
-| `/admin/audit-logs` | Audit log | admin | Liviu |
+| `/admin/maintenance-simulator` | Maintenance simulator | admin | Calin |
+| `/admin/users` | Users | admin | Stefania |
+| `/admin/inventory` | Inventory (assets, categories, lab rooms) | admin | Liviu |
+| `/admin/reliability` | Equipment health | admin | Stefania |
+| `/admin/audit-logs` | Audit log (`/admin/audit-log` redirects here) | admin | Liviu |
+| `*` | Not found | everyone | Stefania |
 
-> [!NOTE]
-> **Liviu (@NliviuN): Equipment Catalog & Booking View Integration**  
-> Calin has built the reusable Google Calendar-style booking component at `src/components/CalendarBookingView.tsx`. When you build `/catalog` (`CatalogPage.tsx`), render your asset grid/filters; when an asset is selected, embed `<CalendarBookingView asset={selectedAsset} onBack={() => setSelectedAsset(null)} onSuccess={() => navigate('/reservations')} />`. Full details and props are documented in `documentation/Murariu_Calin/08-frontend-reservations-and-booking.md`.
+Shown on every page after login (`AppLayout.tsx`): `NotificationBell` (saved inbox, top bar, Liviu #411) and `LiveToasts` (live cards, Liviu #290). After login a user returns to the page they asked for only if their role has it (`canReturnTo`, #505).
 
 The frontend hides admin pages from students, but the real protection is the backend: `/api/v1/admin/**` answers 403.
 
