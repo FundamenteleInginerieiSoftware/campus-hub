@@ -450,7 +450,7 @@ A **failure** is an incident that was not `REJECTED`; `severeFailures` are the `
   "incidentId": 100,       // null when trigger is "RETIRED" (administrative asset retirement, #245)
   "trigger": "INCIDENT",   // "INCIDENT" | "RETIRED"
   "reservationId": 10,
-  "userId": 2,             // booking owner's user ID (batch-resolved from ReservationApi, #469)
+  "userId": 2,             // booking owner's user ID (batch-resolved from ReservationApi, or null if reservation is missing, #469)
   "fromAssetId": 501,
   "toAssetId": 502,
   "outcome": "REASSIGNED",

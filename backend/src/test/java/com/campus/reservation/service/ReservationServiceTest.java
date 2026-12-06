@@ -12,6 +12,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -5131,6 +5132,42 @@ class ReservationServiceTest {
                     .hasFieldOrPropertyWithValue("code", "INVALID_PARAMETER");
 
             verify(reservationRepository, never()).findCheckedOutOverlapping(any(), any());
+        }
+
+        @Test
+        @DisplayName("findOwnerIdsByReservationIds: returns empty map without querying when null or empty")
+        void findOwnerIdsByReservationIds_returnsEmptyMapWithoutQueryWhenNullOrEmpty() {
+            assertThat(reservationService.findOwnerIdsByReservationIds(null))
+                    .as(
+                            "null collection must return empty map without querying repository; see ReservationQueryService.findOwnerIdsByReservationIds")
+                    .isEmpty();
+            assertThat(reservationService.findOwnerIdsByReservationIds(List.of()))
+                    .as(
+                            "empty collection must return empty map without querying repository; see ReservationQueryService.findOwnerIdsByReservationIds")
+                    .isEmpty();
+
+            verify(reservationRepository, never()).findOwnerIdsByReservationIds(any());
+        }
+
+        @Test
+        @DisplayName("findOwnerIdsByReservationIds: maps repository projection rows to owner userIds")
+        void findOwnerIdsByReservationIds_mapsProjectionRowsToOwnerIds() {
+            ReservationRepository.ReservationOwnerProjection first =
+                    mock(ReservationRepository.ReservationOwnerProjection.class);
+            when(first.getId()).thenReturn(100L);
+            when(first.getUserId()).thenReturn(USER_ID);
+            ReservationRepository.ReservationOwnerProjection second =
+                    mock(ReservationRepository.ReservationOwnerProjection.class);
+            when(second.getId()).thenReturn(101L);
+            when(second.getUserId()).thenReturn(200L);
+
+            List<Long> ids = List.of(100L, 101L, 999L);
+            when(reservationRepository.findOwnerIdsByReservationIds(ids)).thenReturn(List.of(first, second));
+
+            assertThat(reservationService.findOwnerIdsByReservationIds(ids))
+                    .as(
+                            "non-empty lookup must map each returned projection to id -> userId; see ReservationQueryService.findOwnerIdsByReservationIds")
+                    .containsExactlyInAnyOrderEntriesOf(Map.of(100L, USER_ID, 101L, 200L));
         }
     }
 }

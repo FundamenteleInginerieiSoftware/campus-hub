@@ -193,14 +193,6 @@ public class ReassignmentService {
     }
 
     /**
-     * Retrieves a paginated history of reassignment logs for administrator review, newest first.
-     */
-    @Transactional(readOnly = true)
-    public PageResponse<ReassignmentLogResponse> getLogs(int page, int size) {
-        return getLogs(null, null, page, size);
-    }
-
-    /**
      * Retrieves a paginated, optionally filtered history of reassignment logs (F40/F41), newest first,
      * batch-resolving each reservation's {@code userId} in one cross-module query per page.
      */

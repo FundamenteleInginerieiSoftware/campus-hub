@@ -122,7 +122,7 @@ As of Sat 5 Dec 2026 (live list: `gh pr list`):
 **From status notes** (folded weekly; strike a line or move it into the table when it is done):
 
 - ~~#469 P2-7 Vitest tests for bookingRules~~ (✅ #495) · ~~mount `ReturnFeedbackPrompt` on My reservations~~ (✅ #494)
-- ~~manual Narrator pass~~ (✅) · Open from #469: P2-2 AWS time check
+- Open from #469: P2-2 AWS time check, manual Narrator pass
 
 ## 7. Stefania: incidents, user admin, frontend lead
 

@@ -436,7 +436,7 @@ class ReassignmentServiceTest {
         when(reservationApi.findOwnerIdsByReservationIds(List.of(1L))).thenReturn(Map.of(1L, USER_ID));
 
         com.campus.common.paging.PageResponse<com.campus.reassignment.web.ReassignmentLogResponse> response =
-                reassignmentService.getLogs(0, 10);
+                reassignmentService.getLogs(null, null, 0, 10);
 
         assertThat(response.content()).hasSize(1);
         assertThat(response.page()).isEqualTo(0);
@@ -462,7 +462,7 @@ class ReassignmentServiceTest {
     @Test
     @DisplayName("getLogs rejects huge page offset overflow (#150)")
     void getLogsRejectsHugePageOffsetOverflow() {
-        assertThatThrownBy(() -> reassignmentService.getLogs(999_999_999, 100))
+        assertThatThrownBy(() -> reassignmentService.getLogs(null, null, 999_999_999, 100))
                 .isInstanceOf(InvalidParameterException.class)
                 .hasMessageContaining("Page offset exceeds maximum supported value");
     }
@@ -471,23 +471,23 @@ class ReassignmentServiceTest {
     @DisplayName("getLogs validates boundary conditions for page and size")
     void getLogsBoundaryValidation() {
         // Negative page
-        assertThatThrownBy(() -> reassignmentService.getLogs(-1, 10))
+        assertThatThrownBy(() -> reassignmentService.getLogs(null, null, -1, 10))
                 .isInstanceOf(InvalidParameterException.class)
                 .hasMessageContaining("Page index must not be negative");
 
         // Size < 1 (0)
-        assertThatThrownBy(() -> reassignmentService.getLogs(0, 0))
+        assertThatThrownBy(() -> reassignmentService.getLogs(null, null, 0, 0))
                 .isInstanceOf(InvalidParameterException.class)
                 .hasMessageContaining("Page size must be between 1 and 100");
 
         // Size > 100 (101)
-        assertThatThrownBy(() -> reassignmentService.getLogs(0, 101))
+        assertThatThrownBy(() -> reassignmentService.getLogs(null, null, 0, 101))
                 .isInstanceOf(InvalidParameterException.class)
                 .hasMessageContaining("Page size must be between 1 and 100");
 
         // Overflow: (long) page * size > Integer.MAX_VALUE
         long half = ((long) Integer.MAX_VALUE / 2) + 1;
-        assertThatThrownBy(() -> reassignmentService.getLogs((int) half, 2))
+        assertThatThrownBy(() -> reassignmentService.getLogs(null, null, (int) half, 2))
                 .isInstanceOf(InvalidParameterException.class)
                 .hasMessageContaining("Page offset exceeds maximum supported value");
 
@@ -496,14 +496,16 @@ class ReassignmentServiceTest {
                         ArgumentMatchers.<Specification<ReassignmentLog>>any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
 
-        assertThatCode(() -> reassignmentService.getLogs(0, 1)).doesNotThrowAnyException();
-        assertThatCode(() -> reassignmentService.getLogs(0, 100)).doesNotThrowAnyException();
-        assertThatCode(() -> reassignmentService.getLogs(Integer.MAX_VALUE, 1)).doesNotThrowAnyException();
+        assertThatCode(() -> reassignmentService.getLogs(null, null, 0, 1)).doesNotThrowAnyException();
+        assertThatCode(() -> reassignmentService.getLogs(null, null, 0, 100)).doesNotThrowAnyException();
+        assertThatCode(() -> reassignmentService.getLogs(null, null, Integer.MAX_VALUE, 1))
+                .doesNotThrowAnyException();
     }
 
     @Test
-    @DisplayName("getLogs applies optional filters, newest-first sort, and deduplicated single batch owner lookup")
-    void getLogsWithFiltersAndBatchOwnerLookup() {
+    @DisplayName(
+            "getLogs forwards non-null Specification, newest-first sort, and deduplicated single batch owner lookup")
+    void getLogsForwardsFiltersNewestFirstSortAndBatchOwnerLookup() {
         LocalDateTime now = LocalDateTime.of(2026, 11, 2, 10, 0);
         ReassignmentLog first = new ReassignmentLog(
                 INCIDENT_ID,
