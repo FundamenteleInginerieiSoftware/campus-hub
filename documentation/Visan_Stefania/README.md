@@ -64,6 +64,7 @@ Every document has two parts:
 | 42 | [`42-login-test-account-buttons.md`](./42-login-test-account-buttons.md) | Login: test-account buttons | #521 (Refs #467) | light grey buttons with an icon and "Fill" instead of bordered rows that looked like inputs; blue panel kept as it is |
 | 43 | [`43-affected-bookings-and-log-filters.md`](./43-affected-bookings-and-log-filters.md) | Affected bookings, reassignment log filters, Bookings link | #524 (Refs #467) | admin card on Incident details, Student column + Outcome filter on the log, desk links via `?userId=` |
 | 45 | [`45-post-freeze-docs-refresh.md`](./45-post-freeze-docs-refresh.md) | Post-freeze refresh of my report chapter and incident module doc | #537 (Refs #467) | everything merged 3–6 Dec written into the report and `docs/modules/incident.md`, test counts of 6 Dec |
+| 46 | [`46-theme-text-colours.md`](./46-theme-text-colours.md) | Readable coloured text in both themes | #539 (Refs #467, #469) | light/dark `--mantine-color-<name>-text` values in `theme.ts`, all 14 colours at 4.5:1 or more |
 
 ---
 
