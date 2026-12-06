@@ -1,3 +1,0 @@
-Done: incident queue most urgent first on Open / In repair (Critical to Low, then oldest), `reporterId` filter on `GET /api/v1/admin/incidents` with a "Reports" link on Users, "Change role" confirm in campus blue and two colour-rule exceptions (#514, Refs #467)
-Left: F40 "Affected bookings" on Incident details and F41 Reassignment log columns (after Calin's API change); "Bookings" link on Users (after Matei's `?userId=` on the desk); critique batch 3-4 (F6, F8, F44, F45; F37, F38)
-Waits on: Calin: `incidentId` / `outcome` filters and `userId` on `GET /api/v1/admin/reassignments` (#469); Matei: `?userId=` on the Reservations desk (#471)
