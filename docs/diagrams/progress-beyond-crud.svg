@@ -30,7 +30,7 @@
     <!-- Summary pill on top right -->
     <rect x="920" y="24" width="252" height="30" rx="15" fill="#ecfdf5" stroke="#10b981" stroke-width="1.25"/>
     <circle cx="936" cy="39" r="4" fill="#059669"/>
-    <text x="947" y="43" font-size="11.2" font-weight="700" fill="#065f46">1,641 JUnit + 52 Vitest · 2.44x</text>
+    <text x="947" y="43" font-size="11.2" font-weight="700" fill="#065f46">1,681 JUnit + 80 Vitest · 2.45x</text>
   </g>
 
   <!-- ==================== LEFT PANEL: ONE-SHOT CRUD PROMPT (x=28..540, y=92..678) ==================== -->
@@ -156,7 +156,7 @@
     <rect x="626" y="142" width="5" height="80" rx="2.5" fill="#059669"/>
     <text x="640" y="162" font-size="11.2" font-weight="700" fill="#065f46">Multi-Layer PostgreSQL 18 Locking</text>
     <rect x="978" y="148" width="172" height="19" rx="9.5" fill="#ecfdf5" stroke="#34d399" stroke-width="1"/>
-    <text x="1064" y="161" font-size="9.8" font-weight="700" fill="#065f46" text-anchor="middle">18 FOR UPDATE · 2 advisory</text>
+    <text x="1064" y="161" font-size="9.8" font-weight="700" fill="#065f46" text-anchor="middle">19 FOR UPDATE · 2 advisory</text>
     <text x="640" y="185" font-size="10.4" fill="#334155">Sorted Asset locks → <tspan font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-size="9.8" font-weight="600" fill="#047857">pg_advisory_xact_lock(1, uid)</tspan> → fresh role</text>
     <text x="640" y="204" font-size="10.4" fill="#475569">8 <tspan font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-size="9.8" font-weight="600" fill="#047857">@Version</tspan> entities + <tspan font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-size="9.8" font-weight="600" fill="#047857">Idempotency-Key</tspan> (REQUIRES_NEW) + 18 race ITs</text>
 
@@ -192,7 +192,7 @@
     <rect x="626" y="498" width="5" height="80" rx="2.5" fill="#059669"/>
     <text x="640" y="518" font-size="11.2" font-weight="700" fill="#065f46">5-Layer Pyramid + Adversarial Proof</text>
     <rect x="1032" y="504" width="118" height="19" rx="9.5" fill="#ecfdf5" stroke="#34d399" stroke-width="1"/>
-    <text x="1091" y="517" font-size="9.8" font-weight="700" fill="#065f46" text-anchor="middle">1,641 JUnit · PIT</text>
+    <text x="1091" y="517" font-size="9.8" font-weight="700" fill="#065f46" text-anchor="middle">1,681 JUnit · PIT</text>
     <text x="640" y="541" font-size="10.4" fill="#334155"><tspan font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-size="9.8" font-weight="600" fill="#047857">DemoFlowIT</tspan> (13-step E2E) + <tspan font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-size="9.8" font-weight="600" fill="#047857">SecurityPassIT</tspan> (runtime admin route scan)</text>
     <text x="640" y="560" font-size="10.4" fill="#475569"><tspan font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-size="9.8" font-weight="600" fill="#047857">pg_stat_activity</tspan> lock proofs, 7-test <tspan font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-size="9.8" font-weight="600" fill="#047857">IdempotencyServiceIT</tspan>, PIT mutation testing</text>
 
@@ -210,14 +210,14 @@
   <g font-family="&quot;Segoe UI&quot;, -apple-system, BlinkMacSystemFont, &quot;Helvetica Neue&quot;, Arial, sans-serif">
     <rect x="28" y="692" width="1144" height="32" rx="10" fill="#0f172a"/>
     <text x="600" y="712" font-size="11" fill="#e2e8f0" text-anchor="middle">
-      <tspan font-weight="700" fill="#6ee7b7">Verified on main (64368b95):</tspan>
-      <tspan font-weight="700" fill="#ffffff"> 364</tspan> merged PRs
+      <tspan font-weight="700" fill="#6ee7b7">Verified on main (f79ed8a5):</tspan>
+      <tspan font-weight="700" fill="#ffffff"> 389</tspan> merged PRs
       <tspan fill="#94a3b8"> · </tspan>
-      <tspan font-weight="700" fill="#ffffff">810</tspan> cross-team peer reviews
+      <tspan font-weight="700" fill="#ffffff">856</tspan> cross-team peer reviews
       <tspan fill="#94a3b8"> · </tspan>
       <tspan font-weight="700" fill="#ffffff">46</tspan> real bugs closed with regression tests
       <tspan fill="#94a3b8"> · </tspan>
-      <tspan font-weight="700" fill="#ffffff">43,918</tspan> test lines (<tspan font-weight="700" fill="#6ee7b7">2.44x</tspan> backend prod)
+      <tspan font-weight="700" fill="#ffffff">45,245</tspan> test lines (<tspan font-weight="700" fill="#6ee7b7">2.45x</tspan> backend prod)
     </text>
   </g>
 </svg>

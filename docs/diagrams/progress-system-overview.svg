@@ -224,7 +224,7 @@
     <rect x="938" y="114" width="234" height="90" rx="11" fill="#f8fafc" stroke="#475569" stroke-width="1.5"/>
     <rect x="938" y="114" width="6" height="90" rx="3" fill="#475569"/>
     <text x="955" y="139" font-size="13" font-weight="700" fill="#0f172a">PostgreSQL 18</text>
-    <text x="955" y="164" font-size="11.2" fill="#334155">16 tables · 26 migrations</text>
+    <text x="955" y="164" font-size="11.2" fill="#334155">16 tables · 27 migrations</text>
     <text x="955" y="183" font-size="11.2" fill="#334155">row &amp; advisory locks</text>
 
     <!-- Card R2: Photo Storage (y=219..309, Teal/Blue) -->

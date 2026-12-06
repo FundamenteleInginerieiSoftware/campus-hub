@@ -28,7 +28,7 @@
   <!-- ==================== HEADER (y=18..96) ==================== -->
   <g font-family="&quot;Segoe UI&quot;, -apple-system, BlinkMacSystemFont, &quot;Helvetica Neue&quot;, Arial, sans-serif">
     <text x="32" y="42" font-size="20" font-weight="700" fill="#0f172a">Database Schema Map — 16 PostgreSQL 18 Tables</text>
-    <text x="32" y="62" font-size="12.5" fill="#475569">26 Flyway migrations<tspan dx="10">·</tspan><tspan dx="10">28 foreign keys</tspan><tspan dx="10">·</tspan><tspan dx="10">40 indexes</tspan><tspan dx="10">·</tspan><tspan dx="10">Cross-module references use plain IDs + real SQL FKs (no JPA cross-module @ManyToOne)</tspan></text>
+    <text x="32" y="62" font-size="12.5" fill="#475569">27 Flyway migrations<tspan dx="10">·</tspan><tspan dx="10">29 foreign keys</tspan><tspan dx="10">·</tspan><tspan dx="10">40 indexes</tspan><tspan dx="10">·</tspan><tspan dx="10">Cross-module references use plain IDs + real SQL FKs (no JPA cross-module @ManyToOne)</tspan></text>
 
     <!-- 4-Owner Legend Pills -->
     <!-- Matei (Blue) -->
@@ -395,6 +395,6 @@
 
     <!-- Right-side compact metrics pill -->
     <rect x="844" y="596" width="312" height="30" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2"/>
-    <text x="1000" y="615" text-anchor="middle" font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-size="10.2" font-weight="600" fill="#475569">16 tables · 26 migrations · 28 FKs · 40 indexes</text>
+    <text x="1000" y="615" text-anchor="middle" font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-size="10.2" font-weight="600" fill="#475569">16 tables · 27 migrations · 29 FKs · 40 indexes</text>
   </g>
 </svg>
