@@ -32,11 +32,6 @@ export function timeOf(iso: string): string {
   return iso.split("T")[1]?.slice(0, 5) ?? "";
 }
 
-export function dayOf(iso: string): string {
-  const [year, month, day] = iso.split("T")[0].split("-");
-  return `${day}.${month}.${year}`;
-}
-
 export function defaultContactSubject(
   reservation: Reservation,
   assetName: string,
