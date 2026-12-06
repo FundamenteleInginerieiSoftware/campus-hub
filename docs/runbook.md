@@ -97,6 +97,15 @@ infra/scripts/demo-prep.sh reset        # resolve incidents on the 5 units ("Dem
 
 Every run logs in twice (admin + student): don't loop it, the login limit counts per IP (§3). Details: `documentation/Necula_Matei/119-demo-prep-script.md`.
 
+**Interactive presenter cockpit (browser desk + optional live Playwright driver).** For rehearsal or live presentation, `infra/scripts/demo-cockpit.mjs` serves a local-only web desk (`http://127.0.0.1:4321`) that auto-loads AWS (`terraform output` / SSM / `~/.config/campus/demo-student.env`) or local settings, runs one-click Prepare Demo / Auto-Checkout / Reset / Seed / Q&A Variants, walks through all 12 steps of `docs/demo-script.md` with live verification, and optionally drives Window A (Student) and Window B (Admin) side by side via Playwright (`demo-prep.sh` stays intact as the CLI fallback):
+
+```bash
+node infra/scripts/demo-cockpit.mjs           # AWS target (auto-opens http://127.0.0.1:4321)
+node infra/scripts/demo-cockpit.mjs --local   # local target (http://localhost:8080)
+```
+
+Details: `documentation/Necula_Matei/124-demo-cockpit.md`.
+
 ---
 
 ## 4. Trigger a Deploy or Roll Back to an Older Commit SHA
