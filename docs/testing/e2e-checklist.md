@@ -10,8 +10,6 @@
 3. AWS: the CloudFront URL, the demo student from `infra/scripts/demo-data.sh` and the admin from SSM (ask Matei).
 4. Something fails: write the ID, the screen and the error text in the **Found** table at the end, then open an issue. Booking rules to remember: Mon–Fri 08:00–20:00 campus time, half-hour marks, 30 min to 4 h, at most 14 days ahead, at most 2 active bookings.
 
-Rows A5–A12 need #440 (forgot password link) and #441 (My account) on `main`; until then skip them or run them on those branches.
-
 Two browser windows help: **A** normal (student), **B** private (admin).
 
 ---
@@ -92,6 +90,19 @@ Two browser windows help: **A** normal (student), **B** private (admin).
 | E7 | Audit log → filter by action | Rows for the actions above | ☐ | ☐ |
 | E8 | Maintenance simulator → Unit 1 | Which bookings would move, nothing changed | ☐ | ☐ |
 | E9 | As a student, open `/admin/users` | Sent back to the start page (`RequireAdmin`) | ☐ | ☐ |
+
+## 5b. Added since 4 Dec
+
+| ID | Steps | Expected | Local | AWS |
+|---|---|---|---|---|
+| N1 | Desk: check out and return a booking of `student1`; as `student1`, My reservations → **Past** → thumbs down, a note, **Send** (#409) | "Thanks" shown instead of the buttons; Equipment health counts one complaint for that unit | ☐ | ☐ |
+| N2 | Any page after login → the bell in the top bar (#411) | Unread count on the bell; the list opens; **Mark all read** clears the count | ☐ | ☐ |
+| N3 | Incident queue → **Contact** on a report (or Contact on a desk row), send a message (#432) | The student gets a live toast and the message in the bell | ☐ | ☐ |
+| N4 | As admin, asset details → **Print label** (#403) | A label with the asset's QR code opens and prints | ☐ | ☐ |
+| N5 | Catalog → **Free in this slot**: pick a weekday and a time (#404) | Only units free in that slot can be shown, with a count | ☐ | ☐ |
+| N6 | Incident queue → Open tab with a Low and a High report (#514) | High above Low; Users → **Reports** on a student shows only their reports with a banner | ☐ | ☐ |
+| N7 | Incident details of a High report that moved a booking, as admin (#524) | **Affected bookings** lists it; Reassignment log → **Cancelled** filter and Student column work; Users → **Bookings** opens the desk filtered | ☐ | ☐ |
+| N8 | Phone width: open the side menu, press the X (or Escape) (#505) | The menu closes and focus returns to the menu button | ☐ | ☐ |
 
 ## 6. Robustness
 

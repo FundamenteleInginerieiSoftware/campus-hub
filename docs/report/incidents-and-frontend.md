@@ -173,5 +173,5 @@ Every assertion carries a message naming the rule and the method that owns it (A
 ## 10. What I would do differently
 
 - **Frontend tests:** Vitest covers the pure helpers (#491), but no page is tested in a browser automatically; the pages are checked by hand with the E2E checklist and axe-core scans. Component tests (React Testing Library) would be the next step.
-- **One language:** the app is in English; the RO/EN choice for the whole app (#140) is still open.
+- **One language:** the app is in English; the team decided on 24 Nov to keep the RO/EN switch local to Projects and not translate the whole app before the freeze (`docs/decisions.md`). A whole-app i18n would be the next step.
 - **Photos:** one photo per incident is enough for the demo; several photos would need a separate table.
