@@ -140,7 +140,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 112 | [112-aws-rehearsal-6-dec.md](112-aws-rehearsal-6-dec.md) | Write-up of the 6 Dec AWS rehearsal of the M2 chain on the live app: booking, damage report, same-model reassignment, live toast, reassignment log, photo in S3, Bucharest times; cleanup.mjs problem and workaround; SES e-mail received in the demo inbox (confirmed 6 Dec); two-tab toast check dropped | #528 |
 | 113 | [113-status-fold-6-dec.md](113-status-fold-6-dec.md) | Weekly fold of 22 status notes (6 Dec), finished rows struck in `docs/whats-left.md`, shared lines and milestones refreshed; M2 `v0.2.0` tag, feature freeze and the dropped leftovers recorded in `docs/decisions.md` (#471 item 9) | #530 |
 | 114 | [114-agents-post-freeze-6-dec.md](114-agents-post-freeze-6-dec.md) | Post-freeze sync of `AGENTS.md` (6 Dec): §7 date line, §8 plan status (M2 `v0.2.0` tagged, freeze Mon 7 Dec), §9 adds `UserTokensRevokedEvent` and `ReservationApi.findOwnerIdsByReservationIds` | #529 |
-| 117 | [117-report-section-summary.md](117-report-section-summary.md) | Summary of my part for the final FIS report section: what I built (auth, security, AWS, deploy, Projects, desk, SES, ops) with files, PRs, docs and tests per area | #TBD |
+| 117 | [117-report-section-summary.md](117-report-section-summary.md) | Summary of my part for the final FIS report section: what I built (auth, security, AWS, deploy, Projects, desk, SES, ops) with files, PRs, docs and tests per area | #531 |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
