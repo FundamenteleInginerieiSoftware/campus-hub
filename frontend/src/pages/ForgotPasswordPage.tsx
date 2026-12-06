@@ -6,19 +6,39 @@ import { errorMessage } from '../api/errorMessages.ts'
 import { requestPasswordReset } from '../api/passwordReset.ts'
 import AuthLayout from '../components/AuthLayout.tsx'
 
+// Matches Login/Register on blank input and catches malformed addresses before hitting the API.
+function emailProblem(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (trimmed === '') {
+    return 'Enter your university email.'
+  }
+  if (!/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(trimmed)) {
+    return 'Enter a valid university email address.'
+  }
+  return null
+}
+
 // "Forgot password?" from the login page (#430). Public route /forgot-password (Stefania's router).
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
+  const [emailError, setEmailError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setError(null)
+    // Bug fixed (#471, F12): `required` + `type="email"` without `noValidate` showed the browser's own
+    // pop-up instead of an inline message under the field. Fix: validate here and set `emailError` like LoginPage.
+    const problem = emailProblem(email)
+    setEmailError(problem)
+    if (problem) {
+      return
+    }
     setSubmitting(true)
     try {
-      await requestPasswordReset(email)
+      await requestPasswordReset(email.trim())
       setSent(true)
     } catch (err) {
       // More specific than the generic text in Stefania's errorMessages.ts: the rate limit counts per network.
@@ -45,7 +65,7 @@ export default function ForgotPasswordPage() {
           too.
         </Alert>
       ) : (
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <Stack>
             {error && <Alert color="red">{error}</Alert>}
             <TextInput
@@ -55,7 +75,11 @@ export default function ForgotPasswordPage() {
               required
               maxLength={255}
               value={email}
-              onChange={(event) => setEmail(event.currentTarget.value)}
+              error={emailError}
+              onChange={(event) => {
+                setEmail(event.currentTarget.value)
+                setEmailError(null)
+              }}
             />
             <Button type="submit" loading={submitting} fullWidth>
               Send the link
