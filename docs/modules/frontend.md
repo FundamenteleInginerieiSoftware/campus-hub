@@ -92,7 +92,7 @@ Every colour lives in `src/theme.ts` (palettes and CSS variables) and `src/theme
 
 1. **One date format:** `formatDateTime` ("3 Nov 2026, 14:05") for a moment, `formatDate` ("3 Nov 2026") for a day, both from `src/format/dates.ts`. Don't write a new formatter, `toLocaleDateString` or `new Date(...)` for display: the backend sends campus time as text without an offset, and `dates.ts` reads it as text, so no browser time zone can move it. 24-hour clock, no AM/PM.
 2. **Badges are sentence case, 12 px:** write the label as people read it (`Open`, `In repair`, `Under maintenance`), never a raw enum (`IN_REPAIR`); `theme.ts` stops Mantine's ALL CAPS and sets the size for every badge. Map enum values to labels in your `api/<module>.ts`, like `statusLabel` in `api/incidents.ts`.
-3. **Placeholders and gray chips** get their colour from `theme.ts` (placeholder 4.7:1 light / 5.1:1 dark, gray light and outline chips 6.9:1 or more); don't override them in pages.
+3. **Placeholders, gray chips and coloured text** get their colour from `theme.ts` (coloured text: `c="teal"`, `c="red"`… use `--mantine-color-<name>-text`, set to at least 4.5:1 on white, the page, striped rows and the colour's own tint, 6 Dec); don't override them in pages. Error text: `c="var(--mantine-color-error)"` or `c="red"`, both pass.
 
 ## Rules
 
