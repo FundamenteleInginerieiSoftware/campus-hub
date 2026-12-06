@@ -30,6 +30,6 @@ Only documentation changes; no code.
 | `docs/api-contract.md` | 400 `MALFORMED_REQUEST` (unreadable JSON, `GlobalExceptionHandler.handleMalformedRequest`) on `POST /incidents`, resolve, reject and return-feedback; 400 `INVALID_PARAMETER` (`MethodArgumentTypeMismatchException`) on `GET /admin/reliability?days=abc`; the disable row now says it raises `token_version` and cancels unused reset links (#509) |
 | `docs/testing/e2e-checklist.md` | the obsolete "#440/#441 not on main" note removed; new section 5b with checks N1–N8 for #409, #411, #432, #403, #404, #514, #524 and the phone menu (#505) |
 | `docs/demo-script.md` | rehearsal line: 3 Dec, Matei's 6 Dec M2 run on AWS, the second full rehearsal with the break-it drill by Fri 11 Dec |
-| `docs/report/incidents-and-frontend.md` | "RO/EN still open" replaced by the 24 Nov decision (switch stays local to Projects) |
+| `docs/report/incidents-and-frontend.md` | "RO/EN still open" replaced by the 24 Nov decision (switch stays local to Projects); #492 (user-admin Swagger errors) and #500 / #502 (photo review follow-ups) named |
 
 **Checked:** every class, method, endpoint and PR number named in the two files exists on `main` (6 Dec); test counts are the `@Test`/`@ParameterizedTest` methods per class on `main`, and the Vitest total (80 tests, 13 files) is what `npm test` prints.

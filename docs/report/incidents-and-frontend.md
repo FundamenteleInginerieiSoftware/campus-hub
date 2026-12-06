@@ -66,7 +66,7 @@ Calin's listener receives it **after the transaction commits** (`@TransactionalE
 | Storage | Through Liviu's `StorageService`: local disk in dev, S3 in prod (Matei). The storage key never leaves the server: responses only say `hasPhoto` (#412) |
 | Viewing | `GET /api/v1/incidents/{id}/photo` runs the same owner check as the incident itself |
 | Replacing | The old file is deleted **after the commit**; if the commit outcome is unknown, both files are kept and a warning is logged (#368), so a database row never points to a deleted file |
-| Outside the DB transaction | `IncidentPhotoService` (no `@Transactional`) checks the incident in a short read, stores the file, then saves the key in a short transaction, so a slow 5 MB upload to S3 never holds a database connection; a failure deletes the new file (#493, `IncidentPhotoTransactionBoundaryIT`) |
+| Outside the DB transaction | `IncidentPhotoService` (no `@Transactional`) checks the incident in a short read, stores the file, then saves the key in a short transaction, so a slow 5 MB upload to S3 never holds a database connection; a failure deletes the new file (#493, `IncidentPhotoTransactionBoundaryIT`; review follow-ups with the exact error per rollback case in #500, #502) |
 | Phone photos | The frontend shrinks photos above 1.5 MB to at most 1600 px, JPEG 0.85, respecting the EXIF rotation (`photoResize.ts`), and offers **Take photo** (opens the phone camera) and **Choose file** (#419) |
 
 ---
@@ -107,6 +107,8 @@ Search, details, enable/disable and role change, all under `/api/v1/admin/**`, w
 | `LAST_ADMIN_REQUIRED`: the last enabled admin cannot be disabled or demoted, checked under a lock (`AdminUserConcurrencyIT`) | Two admins demoting each other at the same moment must not leave zero admins |
 | Disable publishes `UserDisabledEvent`; Calin's listener cancels the user's upcoming bookings after the commit | The disabled student's slots are freed for others; a failing listener never undoes the disable |
 | A disabled user loses access at once | Matei's token check reads the account on every request (#128) |
+
+Swagger lists every error code of these endpoints, and a test covers the `enabled` filter (#492).
 
 `CurrentUser` (`common.security`) is the small bean every module uses to read the logged-in user's id and role from the JWT, so no module trusts an id sent in the request body.
 
