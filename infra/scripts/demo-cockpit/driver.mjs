@@ -19,9 +19,11 @@ const UNIT_1_NAME = 'Rigol DS1054Z Digital Oscilloscope 1';
 const TOAST_RE = /Reservation Reassigned|has been moved|cancelled due to equipment failure/i;
 const DEFAULT_WORK_AREA = Object.freeze({ x: 0, y: 0, width: 1440, height: 900 });
 const WSL_POWERSHELL_PATH = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
+const WSL_CMD_PATH = '/mnt/c/Windows/System32/cmd.exe';
 const PS_WORK_AREA_CMD =
   "Add-Type -AssemblyName System.Windows.Forms; $w = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea; Write-Output ($w.X.ToString() + ',' + $w.Y.ToString() + ',' + $w.Width.ToString() + ',' + $w.Height.ToString())";
-const DOCK_URL_RE = /^http:\/\/127\.0\.0\.1:\d+\/\?dock=1$/;
+const DOCK_URL_RE = /^http:\/\/127\.0\.0\.1:(\d+)\/\?dock=1$/;
+const RETRYABLE_RM_CODES = new Set(['EBUSY', 'EACCES', 'ENOTEMPTY', 'EPERM']);
 
 // Standard IEEE 802.3 CRC-32 lookup table used by PNG chunk trailers.
 const CRC_TABLE = (() => {
@@ -499,25 +501,32 @@ function createTempProfileDir(prefix = 'campus-cockpit-chrome-') {
   const suffix = `${prefix}${crypto.randomBytes(6).toString('hex')}`;
   try {
     // Create the isolated profile inside Windows %TEMP% so WSL2 chrome.exe never touches the presenter's real profile.
-    const winTempRaw = execFileSync('cmd.exe', ['/c', 'echo', '%TEMP%'], {
-      cwd: '/mnt/c',
-      timeout: 4000,
-      encoding: 'utf8',
-    }).trim();
-    if (winTempRaw && !winTempRaw.includes('%TEMP%')) {
-      const linuxTemp = execFileSync('wslpath', ['-u', winTempRaw], {
+    const cmdBin = hasExecutableInPath('cmd.exe')
+      ? 'cmd.exe'
+      : isFile(WSL_CMD_PATH)
+        ? WSL_CMD_PATH
+        : null;
+    if (cmdBin) {
+      const winTempRaw = execFileSync(cmdBin, ['/c', 'echo', '%TEMP%'], {
+        cwd: '/mnt/c',
         timeout: 4000,
         encoding: 'utf8',
       }).trim();
-      if (linuxTemp) {
-        const linuxDir = path.join(linuxTemp, suffix);
-        fs.mkdirSync(linuxDir, { recursive: true });
-        const winDir = execFileSync('wslpath', ['-w', linuxDir], {
+      if (winTempRaw && !winTempRaw.includes('%TEMP%')) {
+        const linuxTemp = execFileSync('wslpath', ['-u', winTempRaw], {
           timeout: 4000,
           encoding: 'utf8',
         }).trim();
-        if (winDir) {
-          return { linuxDir, winDir };
+        if (linuxTemp) {
+          const linuxDir = path.join(linuxTemp, suffix);
+          fs.mkdirSync(linuxDir, { recursive: true });
+          const winDir = execFileSync('wslpath', ['-w', linuxDir], {
+            timeout: 4000,
+            encoding: 'utf8',
+          }).trim();
+          if (winDir) {
+            return { linuxDir, winDir };
+          }
         }
       }
     }
@@ -528,17 +537,21 @@ function createTempProfileDir(prefix = 'campus-cockpit-chrome-') {
   return { linuxDir, winDir: linuxDir };
 }
 
-function scheduleProfileCleanup(linuxDir) {
+// Try immediate removal first, then retry on Windows/WSL file lock errors so handle.close() deletes temp profiles before exit.
+export async function removeDirWithRetry(linuxDir, { attempts = 5, delayMs = 100, rmSync = fs.rmSync } = {}) {
   if (!linuxDir) return;
-  // Delay slightly so Windows Chrome releases file handles before recursive removal.
-  const timer = setTimeout(() => {
+  const totalAttempts = Math.max(1, Math.trunc(attempts));
+  for (let attempt = 0; attempt < totalAttempts; attempt += 1) {
     try {
-      fs.rmSync(linuxDir, { recursive: true, force: true });
-    } catch {
-      // Ignore EACCES/EBUSY file locks cleanly during Windows Chrome teardown.
+      rmSync(linuxDir, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (!RETRYABLE_RM_CODES.has(err?.code) || attempt === totalAttempts - 1) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
-  }, 400);
-  timer.unref?.();
+  }
 }
 
 function isChildAlive(child) {
@@ -583,20 +596,40 @@ function defaultSpawnChrome(bin, args, opts) {
   return child;
 }
 
+function detachChildListener(child, event, handler) {
+  if (typeof child?.off === 'function') {
+    child.off(event, handler);
+  } else if (typeof child?.removeListener === 'function') {
+    child.removeListener(event, handler);
+  }
+}
+
 async function waitForCdpReady(port, child, assertActive, timeoutMs = 8000) {
   const deadline = Date.now() + timeoutMs;
-  let childExited = false;
-  let exitCode = null;
+  let childExited = child?.exitCode != null || child?.signalCode != null;
+  let exitCode = child?.exitCode ?? null;
+  let spawnErr = null;
+  let wakeSleep = null;
   const onExit = (code) => {
     childExited = true;
     exitCode = code;
+    wakeSleep?.();
+  };
+  const onError = (err) => {
+    spawnErr = err || new Error('Failed to spawn Google Chrome');
+    wakeSleep?.();
   };
   child?.once?.('exit', onExit);
+  child?.once?.('error', onError);
   try {
     while (Date.now() < deadline) {
       assertActive();
-      if (childExited) {
-        throw new Error(`Google Chrome exited early before CDP became ready (code ${exitCode ?? 'unknown'})`);
+      if (spawnErr) {
+        throw new Error(`Google Chrome failed to start: ${spawnErr.message || 'spawn error'}`);
+      }
+      if (childExited || child?.exitCode != null || child?.signalCode != null) {
+        const code = exitCode ?? child?.exitCode;
+        throw new Error(`Google Chrome exited early before CDP became ready (code ${code ?? 'unknown'})`);
       }
       try {
         const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
@@ -612,15 +645,26 @@ async function waitForCdpReady(port, child, assertActive, timeoutMs = 8000) {
         // CDP socket not listening yet; retry shortly.
       }
       assertActive();
-      await new Promise((r) => setTimeout(r, 120));
+      if (spawnErr || childExited || child?.exitCode != null || child?.signalCode != null) {
+        continue;
+      }
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          wakeSleep = null;
+          resolve();
+        }, 120);
+        wakeSleep = () => {
+          clearTimeout(timer);
+          wakeSleep = null;
+          resolve();
+        };
+      });
     }
     throw new Error(`Timed out waiting for Google Chrome CDP on 127.0.0.1:${port}`);
   } finally {
-    if (typeof child?.off === 'function') {
-      child.off('exit', onExit);
-    } else if (typeof child?.removeListener === 'function') {
-      child.removeListener('exit', onExit);
-    }
+    wakeSleep = null;
+    detachChildListener(child, 'exit', onExit);
+    detachChildListener(child, 'error', onError);
   }
 }
 
@@ -655,6 +699,7 @@ export function createBrowserDriver({
   let activeConfig = null;
   let sessionEpoch = 0;
   let closeEpoch = 0;
+  let dockEpoch = 0;
   let toastEpoch = 0;
   let inFlightLaunch = null;
   let lastToastSeen = false;
@@ -741,12 +786,13 @@ export function createBrowserDriver({
       await sendBestEffortCdpBrowserClose(browser);
       await safeCloseResource(browser);
       killChildBestEffort(child);
-      scheduleProfileCleanup(profileDir);
+      await removeDirWithRetry(profileDir);
       return;
     }
     await safeCloseResource(page);
     await safeCloseResource(ctx);
     await safeCloseResource(browser);
+    await removeDirWithRetry(profileDir);
   }
 
   async function closeWindowsInternal() {
@@ -772,13 +818,13 @@ export function createBrowserDriver({
     return getDriverStatus();
   }
 
-  async function closeDockWindow() {
+  async function closeDockWindowInternal() {
     const child = dockChild;
     const profileDir = dockProfileDir;
     dockChild = null;
     dockProfileDir = null;
     killChildBestEffort(child);
-    scheduleProfileCleanup(profileDir);
+    await removeDirWithRetry(profileDir);
     return {
       ok: true,
       dockOpen: false,
@@ -786,24 +832,27 @@ export function createBrowserDriver({
     };
   }
 
-  async function closeWindows() {
+  async function closeDockWindow() {
+    dockEpoch += 1;
+    return closeDockWindowInternal();
+  }
+
+  async function closeWindows({ includeDock = true } = {}) {
     closeEpoch += 1;
     inFlightLaunch = null;
-    await closeDockWindow();
+    if (includeDock) {
+      await closeDockWindow();
+    }
     return closeWindowsInternal();
   }
 
   async function openDockWindow(cockpitUrl) {
-    if (typeof cockpitUrl !== 'string' || !DOCK_URL_RE.test(cockpitUrl)) {
+    const match = typeof cockpitUrl === 'string' ? DOCK_URL_RE.exec(cockpitUrl) : null;
+    if (!match) {
       throw new Error('Invalid dock URL: expected http://127.0.0.1:<port>/?dock=1');
     }
-    let parsed;
-    try {
-      parsed = new URL(cockpitUrl);
-    } catch {
-      throw new Error('Invalid dock URL');
-    }
-    const portNum = Number(parsed.port);
+    // Capture port directly from DOCK_URL_RE because WHATWG new URL() strips default :80 to "".
+    const portNum = Number(match[1]);
     if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
       throw new Error('Invalid dock URL port');
     }
@@ -818,7 +867,16 @@ export function createBrowserDriver({
       };
     }
 
-    await closeDockWindow();
+    const epoch = (dockEpoch += 1);
+    await closeDockWindowInternal();
+    if (dockEpoch !== epoch) {
+      return {
+        ok: false,
+        dockOpen: isChildAlive(dockChild),
+        layout,
+        message: 'Dock launch superseded by another dock operation.',
+      };
+    }
 
     const rect = layout.dock;
     const isWslChrome = resolvedChromeInfo.kind === 'wsl-windows-chrome';
@@ -843,20 +901,25 @@ export function createBrowserDriver({
     try {
       child = runSpawnChrome(resolvedChromeInfo.path, args, spawnOpts);
     } catch (err) {
-      scheduleProfileCleanup(linuxDir);
+      await removeDirWithRetry(linuxDir);
       throw err;
     }
 
     dockChild = child;
     dockProfileDir = linuxDir;
-    child?.once?.('exit', () => {
+    const cleanupDockChild = () => {
       if (dockChild === child) {
         dockChild = null;
         const dirToClean = dockProfileDir;
         dockProfileDir = null;
-        scheduleProfileCleanup(dirToClean);
+        void removeDirWithRetry(dirToClean);
       }
-    });
+    };
+    child?.once?.('exit', cleanupDockChild);
+    child?.once?.('error', cleanupDockChild);
+    if (child?.exitCode != null || child?.signalCode != null) {
+      cleanupDockChild();
+    }
 
     log('info', 'Launched frameless Chrome Dock launcher');
     return {
@@ -1030,6 +1093,7 @@ export function createBrowserDriver({
         launchEpoch,
         assertLaunchActive,
       });
+      assertLaunchActive(launchEpoch);
       browserA = launchedA.browser;
       ctxA = launchedA.ctx;
       pageA = launchedA.page;
@@ -1043,7 +1107,7 @@ export function createBrowserDriver({
           childA = null;
           const dirToClean = profileDirA;
           profileDirA = null;
-          scheduleProfileCleanup(dirToClean);
+          void removeDirWithRetry(dirToClean);
         }
       });
 
@@ -1071,6 +1135,7 @@ export function createBrowserDriver({
         launchEpoch,
         assertLaunchActive,
       });
+      assertLaunchActive(launchEpoch);
       browserB = launchedB.browser;
       ctxB = launchedB.ctx;
       pageB = launchedB.page;
@@ -1084,7 +1149,7 @@ export function createBrowserDriver({
           childB = null;
           const dirToClean = profileDirB;
           profileDirB = null;
-          scheduleProfileCleanup(dirToClean);
+          void removeDirWithRetry(dirToClean);
         }
       });
 
@@ -1101,6 +1166,20 @@ export function createBrowserDriver({
       if (closeEpoch === startCloseEpoch && sessionEpoch === launchEpoch) {
         await closeWindowsInternal();
       } else {
+        if (launchedA && (browserA === launchedA.browser || pageA === launchedA.page)) {
+          pageA = null;
+          ctxA = null;
+          browserA = null;
+          childA = null;
+          profileDirA = null;
+        }
+        if (launchedB && (browserB === launchedB.browser || pageB === launchedB.page)) {
+          pageB = null;
+          ctxB = null;
+          browserB = null;
+          childB = null;
+          profileDirB = null;
+        }
         await Promise.all([
           launchedA ? teardownSlot(launchedA) : Promise.resolve(),
           launchedB ? teardownSlot(launchedB) : Promise.resolve(),

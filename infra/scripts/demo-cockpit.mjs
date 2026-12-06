@@ -761,7 +761,11 @@ export async function startCockpitServer(opts = {}) {
     }
 
     if (pathname === '/api/driver/close') {
-      await driver.closeWindows();
+      if (body.keepDock !== undefined && typeof body.keepDock !== 'boolean') {
+        throw new HttpError(400, 'keepDock must be a boolean');
+      }
+      const keepDock = body.keepDock ?? false;
+      await driver.closeWindows({ includeDock: !keepDock });
       sendJson(res, 200, { driver: scrubDriverForUi(driver.getDriverStatus()), logs: getLogs() });
       return;
     }

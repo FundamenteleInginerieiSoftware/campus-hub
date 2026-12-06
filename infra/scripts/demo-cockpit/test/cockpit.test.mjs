@@ -18,6 +18,7 @@ import {
   findGoogleChrome,
   findPlaywrightModule,
   createBrowserDriver,
+  removeDirWithRetry,
 } from '../driver.mjs';
 
 import {
@@ -3573,6 +3574,341 @@ describe('driver.mjs', () => {
     assert.ok(fake.launches[1].launchOpts.args.includes('--window-size=720,711'));
     await driver.closeWindows();
   });
+
+  it('accepts port 80 dock URL, awaits temp profile dir cleanup on teardown, supports keepDock, and aborts CDP polling on spawn error/exitCode', async () => {
+    // 1. removeDirWithRetry retries on EBUSY / EACCES / ENOTEMPTY and exits cleanly on success or permanent errors
+    let busyAttempts = 0;
+    await removeDirWithRetry('/tmp/mock-retry-dir', {
+      attempts: 4,
+      delayMs: 5,
+      rmSync: () => {
+        busyAttempts += 1;
+        if (busyAttempts === 1) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+        if (busyAttempts === 2) throw Object.assign(new Error('locked'), { code: 'EACCES' });
+        if (busyAttempts === 3) throw Object.assign(new Error('not empty'), { code: 'ENOTEMPTY' });
+      },
+    });
+    assert.equal(busyAttempts, 4);
+
+    let permAttempts = 0;
+    await removeDirWithRetry('/tmp/mock-perm-dir', {
+      attempts: 5,
+      delayMs: 5,
+      rmSync: () => {
+        permAttempts += 1;
+        throw Object.assign(new Error('invalid'), { code: 'EINVAL' });
+      },
+    });
+    assert.equal(permAttempts, 1);
+
+    // 2. Real profile dir cleanup awaited on closeWindows({ includeDock: false }) and closeWindows()
+    const resolveLinuxProfileDir = async (winOrPosixDir) => {
+      if (/^[A-Za-z]:\\/.test(winOrPosixDir)) {
+        const { stdout } = await execFileAsync('wslpath', ['-u', winOrPosixDir]);
+        return stdout.trim();
+      }
+      return winOrPosixDir;
+    };
+    const pathExists = (p) => fs.access(p).then(() => true, () => false);
+
+    const spawned = [];
+    const cdpServers = [];
+    let sideSeq = 0;
+    const mockCdpPw = {
+      chromium: {
+        async connectOverCDP() {
+          const side = sideSeq === 0 ? 'A' : 'B';
+          sideSeq += 1;
+          const page = {
+            setDefaultTimeout() {},
+            url: () => 'https://demo.example.com/catalog',
+            isClosed: () => false,
+            on() {},
+            async goto() {},
+            async waitForURL(pred) {
+              pred(new URL('https://demo.example.com/catalog'));
+            },
+            async waitForResponse() {
+              return {};
+            },
+            async close() {},
+            getByLabel: () => ({ async fill() {} }),
+            getByRole: () => ({ async fill() {}, async click() {} }),
+            getByText: () => ({
+              first: () => ({ async waitFor() {}, isVisible: async () => true, async click() {} }),
+            }),
+          };
+          const ctx = {
+            pages: () => [page],
+            async addInitScript() {},
+            async newPage() {
+              return page;
+            },
+            async close() {},
+          };
+          return {
+            contexts: () => [ctx],
+            on() {},
+            async newBrowserCDPSession() {
+              return { async send() {}, async detach() {} };
+            },
+            async close() {},
+            _side: side,
+          };
+        },
+      },
+    };
+
+    const driver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-password',
+      }),
+      getState: async () => ({}),
+      chromeInfo: { path: '/mock/chrome.exe', kind: 'wsl-windows-chrome' },
+      detectWorkArea: () => ({ x: 0, y: 0, width: 1440, height: 900 }),
+      loadPlaywright: async () => mockCdpPw,
+      spawnChrome: (bin, args) => {
+        const entry = { bin, args, killed: false, exitHandlers: [], errorHandlers: [], srv: null };
+        spawned.push(entry);
+        const portArg = args.find((a) => a.startsWith('--remote-debugging-port='));
+        if (portArg) {
+          const port = Number(portArg.split('=')[1]);
+          const srv = http.createServer((req, res) => {
+            if (req.url === '/json/version') {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ Browser: 'Chrome/131.0' }));
+              return;
+            }
+            res.writeHead(404);
+            res.end();
+          });
+          srv.listen(port, '127.0.0.1');
+          cdpServers.push(srv);
+          entry.srv = srv;
+        }
+        return {
+          pid: 3000 + spawned.length,
+          once(ev, fn) {
+            if (ev === 'exit') entry.exitHandlers.push(fn);
+            if (ev === 'error') entry.errorHandlers.push(fn);
+          },
+          off(ev, fn) {
+            if (ev === 'exit') entry.exitHandlers = entry.exitHandlers.filter((h) => h !== fn);
+            if (ev === 'error') entry.errorHandlers = entry.errorHandlers.filter((h) => h !== fn);
+          },
+          kill() {
+            entry.killed = true;
+            entry.srv?.close();
+          },
+        };
+      },
+    });
+
+    try {
+      await driver.launchWindows();
+      // Port 80 dock URL must be accepted (new URL().port is "" for :80!)
+      const port80Dock = await driver.openDockWindow('http://127.0.0.1:80/?dock=1');
+      assert.equal(port80Dock.ok, true);
+      assert.equal(port80Dock.dockOpen, true);
+      assert.ok(spawned[2].args.includes('--app=http://127.0.0.1:80/?dock=1'));
+
+      const profileDirs = await Promise.all(
+        spawned.map((s) => resolveLinuxProfileDir(s.args.find((a) => a.startsWith('--user-data-dir=')).slice('--user-data-dir='.length))),
+      );
+      for (const dir of profileDirs) {
+        assert.equal(await pathExists(dir), true, `Expected temp profile dir to exist before close: ${dir}`);
+      }
+
+      // closeWindows({ includeDock: false }) closes A & B + awaits their dir cleanup, while keeping Dock open
+      const afterPartialClose = await driver.closeWindows({ includeDock: false });
+      assert.equal(afterPartialClose.launched, false);
+      assert.equal(afterPartialClose.dockOpen, true);
+      assert.equal(await pathExists(profileDirs[0]), false, 'Window A temp profile dir must be removed on close');
+      assert.equal(await pathExists(profileDirs[1]), false, 'Window B temp profile dir must be removed on close');
+      assert.equal(await pathExists(profileDirs[2]), true, 'Dock temp profile dir must stay while keepDock is active');
+
+      // Default closeWindows() closes Dock too and awaits its dir cleanup
+      const afterFullClose = await driver.closeWindows();
+      assert.equal(afterFullClose.dockOpen, false);
+      assert.equal(await pathExists(profileDirs[2]), false, 'Dock temp profile dir must be removed on full close');
+
+      // Child 'error' event on dock cleans up dockOpen & profile dir
+      await driver.openDockWindow('http://127.0.0.1:80/?dock=1');
+      const dockEntry = spawned[3];
+      const errDockDir = await resolveLinuxProfileDir(
+        dockEntry.args.find((a) => a.startsWith('--user-data-dir=')).slice('--user-data-dir='.length),
+      );
+      assert.equal(dockEntry.errorHandlers.length >= 1, true);
+      for (const fn of dockEntry.errorHandlers) fn(new Error('ENOENT'));
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(driver.getDriverStatus().dockOpen, false);
+      assert.equal(await pathExists(errDockDir), false);
+    } finally {
+      for (const srv of cdpServers) srv.close();
+    }
+
+    // 3. waitForCdpReady aborts immediately on child error or pre-set exitCode instead of waiting 8s
+    const errDriver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-password',
+      }),
+      getState: async () => ({}),
+      chromeInfo: { path: '/mock/chrome.exe', kind: 'wsl-windows-chrome' },
+      detectWorkArea: () => ({ x: 0, y: 0, width: 1440, height: 900 }),
+      loadPlaywright: async () => mockCdpPw,
+      spawnChrome: () => {
+        const errorHandlers = [];
+        setTimeout(() => {
+          for (const fn of errorHandlers) fn(new Error('spawn ENOENT'));
+        }, 10);
+        return {
+          pid: 4001,
+          once(ev, fn) {
+            if (ev === 'error') errorHandlers.push(fn);
+          },
+          off() {},
+          kill() {},
+        };
+      },
+    });
+    const t0 = Date.now();
+    await assert.rejects(() => errDriver.launchWindows(), /failed to start|spawn ENOENT/i);
+    assert.ok(Date.now() - t0 < 1500, 'Spawn error should abort CDP polling immediately, not wait 8s');
+
+    const exitCodeDriver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-password',
+      }),
+      getState: async () => ({}),
+      chromeInfo: { path: '/mock/chrome.exe', kind: 'wsl-windows-chrome' },
+      detectWorkArea: () => ({ x: 0, y: 0, width: 1440, height: 900 }),
+      loadPlaywright: async () => mockCdpPw,
+      spawnChrome: () => ({
+        pid: 4002,
+        exitCode: 21,
+        once() {},
+        off() {},
+        kill() {},
+      }),
+    });
+    const t1 = Date.now();
+    await assert.rejects(() => exitCodeDriver.launchWindows(), /exited early.*21/i);
+    assert.ok(Date.now() - t1 < 1500, 'Non-null child.exitCode should abort CDP polling immediately');
+
+    // 4. Concurrent openDockWindow + closeDockWindow dockEpoch guard prevents orphaned dock process
+    const raceSpawned = [];
+    const raceDriver = createBrowserDriver({
+      getConfig: () => ({}),
+      getState: async () => ({}),
+      chromeInfo: { path: '/mock/chrome.exe', kind: 'wsl-windows-chrome' },
+      detectWorkArea: () => ({ x: 0, y: 0, width: 1440, height: 900 }),
+      spawnChrome: (bin, args) => {
+        const entry = { bin, args, killed: false };
+        raceSpawned.push(entry);
+        return {
+          pid: 5000 + raceSpawned.length,
+          once() {},
+          off() {},
+          kill() {
+            entry.killed = true;
+          },
+        };
+      },
+    });
+    await raceDriver.openDockWindow('http://127.0.0.1:4321/?dock=1');
+    const firstOpen = raceDriver.openDockWindow('http://127.0.0.1:4321/?dock=1');
+    const secondOpen = raceDriver.openDockWindow('http://127.0.0.1:4322/?dock=1');
+    const [res1, res2] = await Promise.all([firstOpen, secondOpen]);
+    assert.equal(res1.ok, false);
+    assert.equal(res2.ok, true);
+    assert.equal(raceSpawned.length, 2, 'Superseded concurrent openDockWindow must not spawn an orphaned dock');
+    assert.equal(raceSpawned[0].killed, true);
+    assert.equal(raceSpawned[1].killed, false);
+    assert.ok(raceSpawned[1].args.includes('--app=http://127.0.0.1:4322/?dock=1'));
+    await raceDriver.closeWindows();
+
+    // 5. Cancelling launchWindows() mid-loginAt with keepDock keeps dockOpen:true and clears launched A state cleanly
+    let releaseLogin;
+    const loginGate = new Promise((resolve) => {
+      releaseLogin = resolve;
+    });
+    let loginStartedResolve;
+    const loginStarted = new Promise((resolve) => {
+      loginStartedResolve = resolve;
+    });
+    const fakeLoginCancel = createFakePlaywright();
+    const originalLaunch = fakeLoginCancel.pw.chromium.launch;
+    const cancelDriver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-password',
+      }),
+      getState: async () => ({}),
+      chromeInfo: { path: '/usr/bin/google-chrome', kind: 'native-chrome' },
+      detectWorkArea: () => ({ x: 0, y: 0, width: 1440, height: 900 }),
+      loadPlaywright: async () => ({
+        chromium: {
+          async launch(opts) {
+            const browser = await originalLaunch(opts);
+            const origNewCtx = browser.newContext;
+            browser.newContext = async (ctxOpts) => {
+              const ctx = await origNewCtx(ctxOpts);
+              const origNewPage = ctx.newPage;
+              ctx.newPage = async () => {
+                const page = await origNewPage();
+                const origGoto = page.goto;
+                page.goto = async (url) => {
+                  if (url.endsWith('/login')) {
+                    loginStartedResolve();
+                    await loginGate;
+                  }
+                  return origGoto(url);
+                };
+                return page;
+              };
+              return ctx;
+            };
+            return browser;
+          },
+        },
+      }),
+      spawnChrome: (bin, args) => {
+        const entry = { bin, args, killed: false };
+        return {
+          pid: 6001,
+          once() {},
+          off() {},
+          kill() {
+            entry.killed = true;
+          },
+        };
+      },
+    });
+    await cancelDriver.openDockWindow('http://127.0.0.1:4321/?dock=1');
+    const midLaunch = cancelDriver.launchWindows();
+    await loginStarted;
+    await cancelDriver.closeWindows({ includeDock: false });
+    releaseLogin();
+    await assert.rejects(() => midLaunch, /cancelled/i);
+    assert.equal(cancelDriver.getDriverStatus().launched, false);
+    assert.equal(cancelDriver.getDriverStatus().dockOpen, true);
+    await cancelDriver.closeWindows();
+  });
 });
 
 const execFileAsync = promisify(execFile);
@@ -3593,6 +3929,7 @@ function createMockCockpitDeps() {
     destroy: 0,
     launchWindows: 0,
     closeWindows: 0,
+    closeWindowsOpts: [],
     openDockWindow: 0,
     closeDockWindow: 0,
     dockUrls: [],
@@ -3696,10 +4033,13 @@ function createMockCockpitDeps() {
         emit({ timestamp: Date.now(), level: 'info', message: 'Launched mock windows' });
         return status();
       },
-      closeWindows: async () => {
+      closeWindows: async ({ includeDock = true } = {}) => {
         calls.closeWindows += 1;
+        calls.closeWindowsOpts.push({ includeDock });
         windowsOpen = false;
-        dockOpen = false;
+        if (includeDock) {
+          dockOpen = false;
+        }
         return status();
       },
       openDockWindow: async (cockpitUrl) => {
@@ -4708,6 +5048,55 @@ describe('demo-cockpit.mjs (BFF server & security)', () => {
       assert.equal(dockCloseJson.result.dockOpen, false);
       assert.equal(dockCloseJson.driver.dockOpen, false);
       assert.equal(deps.calls.closeDockWindow, 1);
+
+      // POST /api/driver/close with { keepDock: true } closes A & B while leaving dockOpen: true
+      await fetch(`${handle.url}/api/driver/launch`, { method: 'POST', headers: authHeaders, body: '{}' });
+      await fetch(`${handle.url}/api/driver/dock`, { method: 'POST', headers: authHeaders, body: '{}' });
+
+      const badKeepDockRes = await fetch(`${handle.url}/api/driver/close`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ keepDock: 'yes' }),
+      });
+      assert.equal(badKeepDockRes.status, 400);
+
+      const keepDockCloseRes = await fetch(`${handle.url}/api/driver/close`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ keepDock: true }),
+      });
+      assert.equal(keepDockCloseRes.status, 200);
+      const keepDockCloseJson = await keepDockCloseRes.json();
+      assert.equal(keepDockCloseJson.driver.launched, false);
+      assert.equal(keepDockCloseJson.driver.dockOpen, true);
+      assert.deepEqual(deps.calls.closeWindowsOpts.at(-1), { includeDock: false });
+
+      // Default POST /api/driver/close with {} closes A, B, and dock together
+      await fetch(`${handle.url}/api/driver/launch`, { method: 'POST', headers: authHeaders, body: '{}' });
+      const defaultCloseRes = await fetch(`${handle.url}/api/driver/close`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: '{}',
+      });
+      assert.equal(defaultCloseRes.status, 200);
+      const defaultCloseJson = await defaultCloseRes.json();
+      assert.equal(defaultCloseJson.driver.launched, false);
+      assert.equal(defaultCloseJson.driver.dockOpen, false);
+      assert.deepEqual(deps.calls.closeWindowsOpts.at(-1), { includeDock: true });
+
+      // Explicit { keepDock: false } closes all 3 as well
+      await fetch(`${handle.url}/api/driver/launch`, { method: 'POST', headers: authHeaders, body: '{}' });
+      await fetch(`${handle.url}/api/driver/dock`, { method: 'POST', headers: authHeaders, body: '{}' });
+      const falseKeepDockRes = await fetch(`${handle.url}/api/driver/close`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ keepDock: false }),
+      });
+      assert.equal(falseKeepDockRes.status, 200);
+      const falseKeepDockJson = await falseKeepDockRes.json();
+      assert.equal(falseKeepDockJson.driver.launched, false);
+      assert.equal(falseKeepDockJson.driver.dockOpen, false);
+      assert.deepEqual(deps.calls.closeWindowsOpts.at(-1), { includeDock: true });
     } finally {
       await handle.close();
     }
@@ -4914,6 +5303,19 @@ describe('demo-cockpit public UI (DOM safety, CSP & Lab Cue Desk assets)', () =>
     assert.match(js, /Chrome/);
     assert.match(js, /Chromium/);
     assert.match(js, /Manual mode/);
+
+    // Dock visual polish & specificity + focus preservation + dock close keepDock assertions
+    assert.match(css, /body\.dock-mode\s+\.dock-bar\[data-channel='A'\]/);
+    assert.match(css, /body\.dock-mode\s+\.dock-bar\[data-channel='B'\]/);
+    assert.match(css, /body\.dock-mode\s+\.dock-bar\[data-channel='NONE'\]/);
+    assert.match(css, /body\.dock-mode\s+\.dock-bar\s*\{[\s\S]*?justify-content:\s*center;[\s\S]*?gap:\s*10px;/);
+    assert.match(css, /\.dock-row-1\s*\{[\s\S]*?padding-bottom:\s*8px;[\s\S]*?border-bottom:\s*1px\s+solid\s+var\(--border\);/);
+    assert.match(css, /\.dock-cue-col\s*\{[\s\S]*?background:\s*(?:var\(--bg\)|#F6F7F4);[\s\S]*?padding:\s*8px\s+12px;[\s\S]*?border-radius:\s*8px;/);
+
+    assert.match(js, /keepDock:\s*true/);
+    assert.match(js, /dataset\.step\s*=/);
+    assert.match(js, /document\.activeElement/);
+    assert.match(js, /el\.dockBtnFullView[\s\S]*?el\.btnToggleDock/);
   });
 
   it('serves /, /?dock=1, /styles.css, and /app.js with 200, proper Content-Type, strict CSP headers, and runtime token injection', async () => {

@@ -1202,8 +1202,8 @@ body.dock-mode .cockpit-shell {
 body.dock-mode .dock-bar {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 0.38rem;
+  justify-content: center;
+  gap: 10px;
   width: 100%;
   min-height: min(148px, 100vh);
   padding: 0.44rem 0.85rem 0.48rem 0.78rem;
@@ -1212,15 +1212,16 @@ body.dock-mode .dock-bar {
   border-bottom: 1px solid var(--border);
 }
 
-.dock-bar[data-channel='A'] {
+/* Match body.dock-mode .dock-bar specificity so channel color overrides the default blue border. */
+body.dock-mode .dock-bar[data-channel='A'] {
   border-left-color: var(--ch-a);
 }
 
-.dock-bar[data-channel='B'] {
+body.dock-mode .dock-bar[data-channel='B'] {
   border-left-color: var(--ch-b);
 }
 
-.dock-bar[data-channel='NONE'] {
+body.dock-mode .dock-bar[data-channel='NONE'] {
   border-left-color: var(--muted);
 }
 
@@ -1230,6 +1231,8 @@ body.dock-mode .dock-bar {
   justify-content: space-between;
   gap: 0.65rem;
   min-width: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
 }
 
 .dock-identity {
@@ -1319,6 +1322,9 @@ body.dock-mode .dock-bar {
   display: flex;
   flex-direction: column;
   gap: 0.22rem;
+  background: var(--bg);
+  padding: 8px 12px;
+  border-radius: 8px;
 }
 
 .dock-say {

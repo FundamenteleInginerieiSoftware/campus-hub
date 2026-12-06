@@ -399,10 +399,29 @@ function renderDockModeButton() {
     : 'Switch this window to the Single-Screen Compact Dock view';
 }
 
-function setDockMode(enabled) {
-  document.body.classList.toggle('dock-mode', Boolean(enabled));
+function getFocusedStepIn(container) {
+  const activeEl = document.activeElement;
+  if (activeEl instanceof HTMLElement && container.contains(activeEl)) {
+    return activeEl.dataset.step || null;
+  }
+  return null;
+}
+
+function restoreFocusedStep(buttons, focusedStep) {
+  if (!focusedStep) return;
+  const nextBtn = buttons.find((b) => b.dataset.step === focusedStep);
+  nextBtn?.focus?.({ preventScroll: true });
+}
+
+function setDockMode(enabled, { transferFocus = false } = {}) {
+  const inDock = Boolean(enabled);
+  document.body.classList.toggle('dock-mode', inDock);
   renderDockModeButton();
   renderDockBar();
+  if (transferFocus) {
+    const focusTarget = inDock ? el.dockBtnFullView : el.btnToggleDock;
+    focusTarget?.focus?.();
+  }
 }
 
 function formatCountdownMs(ms) {
@@ -722,6 +741,7 @@ function renderActiveCueCard() {
 }
 
 function renderCueRail() {
+  const focusedStep = getFocusedStepIn(el.cueRail);
   const progress = appState.state?.detectedStepProgress;
   const driver = appState.driver;
   let verifiedCount = 0;
@@ -734,6 +754,7 @@ function renderCueRail() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'rail-btn';
+    btn.dataset.step = String(step.num);
     btn.dataset.channel = step.window || 'NONE';
     btn.title = step.title;
     if (step.num === appState.currentStepNum) {
@@ -777,6 +798,7 @@ function renderCueRail() {
   });
 
   el.cueRail.replaceChildren(...buttons);
+  restoreFocusedStep(buttons, focusedStep);
   const verifiableCount = appState.steps.filter((s) => Boolean(s.verifyKey)).length;
   el.railProgressSummary.textContent = `${verifiedCount} / ${verifiableCount || 8} live milestones verified`;
 }
@@ -1160,6 +1182,7 @@ function renderReferencePanel() {
 }
 
 function renderDockBar() {
+  const focusedDockStep = getFocusedStepIn(el.dockStepStrip);
   const steps = appState.steps;
   const total = steps.length || 12;
   const step = steps.find((s) => s.num === appState.currentStepNum) || steps[0];
@@ -1284,6 +1307,7 @@ function renderDockBar() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'dock-step-btn';
+    btn.dataset.step = String(s.num);
     btn.dataset.channel = s.window || 'NONE';
     if (s.num === appState.currentStepNum) {
       btn.setAttribute('aria-current', 'step');
@@ -1307,6 +1331,7 @@ function renderDockBar() {
     return btn;
   });
   el.dockStepStrip.replaceChildren(...stepDots);
+  restoreFocusedStep(stepDots, focusedDockStep);
 }
 
 function renderAll() {
@@ -1377,20 +1402,22 @@ async function runPrepareDemo() {
   await runAction('prep', '/api/action/prep', payload, 'Demo prepared: Booking A & Booking B ready on Unit 1.');
 }
 
-async function runToggleWindows() {
+async function runToggleWindows({ keepDock = false } = {}) {
   if (appState.busyAction || appState.inFlightPosts > 0) return;
   const isLaunched = Boolean(appState.driver?.launched);
+  const inDockMode = document.body.classList.contains('dock-mode');
   const endpoint = isLaunched ? '/api/driver/close' : '/api/driver/launch';
+  const body = isLaunched && (keepDock || inDockMode) ? { keepDock: true } : {};
   const okMsg = isLaunched
     ? 'Closed Playwright demo windows.'
-    : document.body.classList.contains('dock-mode')
+    : inDockMode
       ? 'Launched Window A (Student) and Window B (Admin).'
       : 'Launched Window A (Student) and Window B (Admin). Click Dock strip for bottom presenter bar.';
 
   appState.busyAction = 'windows';
   renderAll();
   try {
-    const data = await postJson(endpoint, {});
+    const data = await postJson(endpoint, body);
     applyPayload(data);
     appState.stepResultsByNum.clear();
     setFeedback('ok', okMsg);
@@ -1680,20 +1707,19 @@ function wireEvents() {
   el.btnReset.addEventListener('click', () => {
     runAction('reset', '/api/action/reset', {}, 'Demo state reset cleanly.');
   });
-  el.btnWindows.addEventListener('click', runToggleWindows);
+  el.btnWindows.addEventListener('click', () => runToggleWindows({ keepDock: false }));
   el.btnPopDock.addEventListener('click', runToggleDockWindow);
   el.btnToggleDock.addEventListener('click', () => {
     const inDock = document.body.classList.toggle('dock-mode');
-    renderDockModeButton();
-    if (inDock) renderDockBar();
+    setDockMode(inDock, { transferFocus: true });
   });
   el.btnRefresh.addEventListener('click', () => refreshState({ quiet: false }));
 
-  el.dockBtnWindows.addEventListener('click', runToggleWindows);
+  el.dockBtnWindows.addEventListener('click', () => runToggleWindows({ keepDock: true }));
   el.dockBtnReset.addEventListener('click', () => {
     runAction('reset', '/api/action/reset', {}, 'Demo state reset cleanly.');
   });
-  el.dockBtnFullView.addEventListener('click', () => setDockMode(false));
+  el.dockBtnFullView.addEventListener('click', () => setDockMode(false, { transferFocus: true }));
   el.dockBtnDrive.addEventListener('click', runDriveCurrentStep);
   el.dockBtnPrev.addEventListener('click', () => selectStep(appState.currentStepNum - 1));
   el.dockBtnNext.addEventListener('click', () => selectStep(appState.currentStepNum + 1));
