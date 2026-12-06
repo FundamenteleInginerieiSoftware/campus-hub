@@ -168,13 +168,22 @@ export function findPlaywrightModule(searchPaths) {
 // Injected into both browser contexts via addInitScript so real demo emails never show on projector/recordings.
 // Mirrors the email-masking behavior of ~/campus-demo-video/record.mjs.
 function installEmailMasker({ pairs }) {
+  function escapeRegExp(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  const matchers = [];
+  for (const [raw, replacement] of pairs) {
+    if (typeof raw === 'string' && raw.length > 0) {
+      matchers.push([new RegExp(escapeRegExp(raw), 'gi'), replacement]);
+    }
+  }
+
   function mask(text) {
     if (!text) return text;
     let out = text;
-    for (const [raw, replacement] of pairs) {
-      if (raw && out.includes(raw)) {
-        out = out.split(raw).join(replacement);
-      }
+    for (const [re, replacement] of matchers) {
+      out = out.replace(re, () => replacement);
     }
     return out;
   }
@@ -230,11 +239,34 @@ function installEmailMasker({ pairs }) {
   }
 }
 
-function scrubSecrets(msg, cfg) {
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function scrubSecrets(msg, cfg) {
   let out = String(msg || 'Unknown browser driver error');
-  for (const secret of [cfg?.adminPassword, cfg?.studentPassword, cfg?.adminEmail, cfg?.studentEmail]) {
-    if (typeof secret === 'string' && secret.length > 0) {
-      out = out.split(secret).join('***');
+  // Scrub Bearer tokens first so a short password that is a token substring cannot leave part of the token behind.
+  out = out.replace(/Bearer\s+[A-Za-z0-9._+/=-]+/gi, 'Bearer ***');
+
+  const candidates = [];
+  for (const email of [cfg?.adminEmail, cfg?.studentEmail]) {
+    if (typeof email === 'string' && email.trim() !== '') {
+      candidates.push({ value: email.trim(), caseInsensitive: true });
+    }
+  }
+  for (const password of [cfg?.adminPassword, cfg?.studentPassword]) {
+    if (typeof password === 'string' && password.length > 0) {
+      candidates.push({ value: password, caseInsensitive: false });
+    }
+  }
+  // Sort longest-first so a short password inside an email never blocks full email redaction.
+  candidates.sort((a, b) => b.value.length - a.value.length);
+
+  for (const { value, caseInsensitive } of candidates) {
+    if (caseInsensitive) {
+      out = out.replace(new RegExp(escapeRegExp(value), 'gi'), '***');
+    } else if (out.includes(value)) {
+      out = out.split(value).join('***');
     }
   }
   return out;
@@ -306,6 +338,7 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
 
   let activeConfig = null;
   let sessionEpoch = 0;
+  let closeEpoch = 0;
   let toastEpoch = 0;
   let inFlightLaunch = null;
   let lastToastSeen = false;
@@ -366,9 +399,16 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
     };
   }
 
+  function clearIncidentTracking() {
+    toastEpoch += 1;
+    pendingToastPromise = null;
+    lastToastSeen = false;
+    lastToastText = null;
+    lastIncidentId = null;
+  }
+
   async function closeWindowsInternal() {
     sessionEpoch += 1;
-    toastEpoch += 1;
     await Promise.all([
       safeCloseResource(pageA).then(() => safeCloseResource(ctxA)).then(() => safeCloseResource(browserA)),
       safeCloseResource(pageB).then(() => safeCloseResource(ctxB)).then(() => safeCloseResource(browserB)),
@@ -380,14 +420,12 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
     ctxB = null;
     browserB = null;
     activeConfig = null;
-    lastToastSeen = false;
-    lastToastText = null;
-    lastIncidentId = null;
-    pendingToastPromise = null;
+    clearIncidentTracking();
     return getDriverStatus();
   }
 
   async function closeWindows() {
+    closeEpoch += 1;
     inFlightLaunch = null;
     return closeWindowsInternal();
   }
@@ -401,8 +439,18 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
   }
 
   async function performLaunch() {
+    // Capture closeEpoch before any await so an early closeWindows() aborts even if resolvePlaywright() was still pending.
+    const startCloseEpoch = closeEpoch;
+    const assertLaunchActive = (launchEpoch) => {
+      if (closeEpoch !== startCloseEpoch || (launchEpoch !== undefined && sessionEpoch !== launchEpoch)) {
+        throw new Error('Browser launch cancelled');
+      }
+    };
+
     const pw = await resolvePlaywright();
+    assertLaunchActive();
     const cfg = await resolveNormalizedConfig();
+    assertLaunchActive();
 
     if (!cfg.baseUrl) {
       throw new Error('Target BASE_URL is not configured');
@@ -412,6 +460,7 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
     }
 
     await closeWindowsInternal();
+    assertLaunchActive();
     const launchEpoch = sessionEpoch;
     activeConfig = cfg;
 
@@ -431,10 +480,7 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
         headless: false,
         args: ['--window-position=0,0', '--window-size=960,1040'],
       });
-      if (sessionEpoch !== launchEpoch) {
-        await safeCloseResource(localBrowserA);
-        throw new Error('Browser launch cancelled');
-      }
+      assertLaunchActive(launchEpoch);
       browserA = localBrowserA;
       browserA.on?.('disconnected', () => {
         if (browserA === localBrowserA) {
@@ -448,14 +494,18 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
         timezoneId: CAMPUS_TZ,
         locale: 'en-GB',
       });
+      assertLaunchActive(launchEpoch);
       await ctxA.addInitScript(installEmailMasker, { pairs: maskPairs });
+      assertLaunchActive(launchEpoch);
       pageA = await ctxA.newPage();
+      assertLaunchActive(launchEpoch);
       pageA.setDefaultTimeout?.(20_000);
       pageA.on?.('close', () => {
         log('info', 'Window A was closed');
       });
 
       await loginAt(pageA, cfg.baseUrl, cfg.studentEmail, cfg.studentPassword);
+      assertLaunchActive(launchEpoch);
       // Register after login redirect so we wait for /reservations' live SSE stream, not /catalog's aborted one.
       const ssePromise =
         typeof pageA.waitForResponse === 'function'
@@ -464,18 +514,17 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
               .catch(() => null)
           : Promise.resolve(null);
       await pageA.goto(`${cfg.baseUrl}/reservations`);
+      assertLaunchActive(launchEpoch);
       await safeClickIfVisible(pageA.getByText(/^Active \(/).first(), 4000);
       await awaitWithTimeout(ssePromise, 10_000);
+      assertLaunchActive(launchEpoch);
       log('info', 'Window A signed in and opened My reservations');
 
       localBrowserB = await pw.chromium.launch({
         headless: false,
         args: ['--window-position=960,0', '--window-size=960,1040'],
       });
-      if (sessionEpoch !== launchEpoch) {
-        await safeCloseResource(localBrowserB);
-        throw new Error('Browser launch cancelled');
-      }
+      assertLaunchActive(launchEpoch);
       browserB = localBrowserB;
       browserB.on?.('disconnected', () => {
         if (browserB === localBrowserB) {
@@ -489,24 +538,27 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
         timezoneId: CAMPUS_TZ,
         locale: 'en-GB',
       });
+      assertLaunchActive(launchEpoch);
       await ctxB.addInitScript(installEmailMasker, { pairs: maskPairs });
+      assertLaunchActive(launchEpoch);
       pageB = await ctxB.newPage();
+      assertLaunchActive(launchEpoch);
       pageB.setDefaultTimeout?.(20_000);
       pageB.on?.('close', () => {
         log('info', 'Window B was closed');
       });
 
       await loginAt(pageB, cfg.baseUrl, cfg.adminEmail, cfg.adminPassword);
+      assertLaunchActive(launchEpoch);
       await pageB.goto(`${cfg.baseUrl}/admin/reservations`);
+      assertLaunchActive(launchEpoch);
       await safeClickIfVisible(pageB.getByText(/^Out now/).first(), 4000);
-      if (sessionEpoch !== launchEpoch) {
-        throw new Error('Browser launch cancelled');
-      }
+      assertLaunchActive(launchEpoch);
       log('info', 'Window B signed in and opened Reservations desk');
 
       return getDriverStatus();
     } catch (err) {
-      if (sessionEpoch === launchEpoch) {
+      if (closeEpoch === startCloseEpoch && sessionEpoch === launchEpoch) {
         await closeWindowsInternal();
       } else {
         await Promise.all([safeCloseResource(localBrowserA), safeCloseResource(localBrowserB)]);
@@ -541,10 +593,17 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
     if (typeof getState !== 'function') return null;
     try {
       const st = await Promise.resolve(getState());
-      const found = st?.detectedStepProgress?.incidentId ?? st?.openIncidents?.[0]?.id ?? null;
+      if (!st || typeof st !== 'object') return null;
+      const found = st.detectedStepProgress?.incidentId ?? st.openIncidents?.[0]?.id ?? null;
       if (found !== null && found !== undefined) {
         lastIncidentId = String(found);
         return lastIncidentId;
+      }
+      if (
+        st.detectedStepProgress?.incidentId == null &&
+        (!st.openIncidents || st.openIncidents.length === 0)
+      ) {
+        lastIncidentId = null;
       }
     } catch {
       // Ignore state lookup error here; caller handles null cleanly.
@@ -866,5 +925,6 @@ export function createBrowserDriver({ getConfig, getState, onLog = () => {}, sea
     driveStep,
     driveVariant,
     closeWindows,
+    clearIncidentTracking,
   };
 }

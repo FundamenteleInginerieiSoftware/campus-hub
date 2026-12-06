@@ -7,6 +7,7 @@ import {
   checkoutWindowFor,
   chooseDefaultSlots,
   formatSlot,
+  toCampusParts,
 } from './time.mjs';
 import { maskEmail, sanitizeConfigForUi } from './config.mjs';
 import { DEMO_LABELS, DEMO_SERIALS, SEED_CATALOG } from './steps.mjs';
@@ -17,6 +18,31 @@ const AUTO_CHECKOUT_BUFFER_MS = 1500;
 const ACTIVE_STATUSES = ['CONFIRMED', 'CHECKED_OUT', 'OVERDUE'];
 const INCIDENT_STATUSES = ['OPEN', 'IN_REPAIR'];
 const MAX_PAGES = 50;
+const AUTH_401_COOLDOWN_SEC = 30;
+const DEFAULT_429_COOLDOWN_SEC = 60;
+const MIN_429_COOLDOWN_SEC = 5;
+const MAX_429_COOLDOWN_SEC = 300;
+
+function problemCode(res) {
+  return typeof res?.data?.code === 'string' ? res.data.code : '';
+}
+
+function parseRetryAfterSeconds(raw) {
+  if (typeof raw !== 'string') return DEFAULT_429_COOLDOWN_SEC;
+  const trimmed = raw.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return DEFAULT_429_COOLDOWN_SEC;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return DEFAULT_429_COOLDOWN_SEC;
+  return Math.max(MIN_429_COOLDOWN_SEC, Math.min(MAX_429_COOLDOWN_SEC, Math.ceil(parsed)));
+}
+
+function formatCampusClock(ms) {
+  const p = toCampusParts(new Date(ms));
+  const hh = String(p.hour).padStart(2, '0');
+  const mm = String(p.minute).padStart(2, '0');
+  const ss = String(p.second).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
 
 function problemMessage(res) {
   const code = res?.data?.code;
@@ -81,6 +107,12 @@ export function createDemoController({
   let studentLoginKey = '';
   let adminLoginPromise = null;
   let studentLoginPromise = null;
+  let adminCooldownUntil = 0;
+  let adminCooldownReason = '';
+  let adminCooldownKey = '';
+  let studentCooldownUntil = 0;
+  let studentCooldownReason = '';
+  let studentCooldownKey = '';
 
   let autoCheckoutTimer = null;
   let armedBookingId = null;
@@ -109,6 +141,31 @@ export function createDemoController({
     armedStartIso = null;
   }
 
+  function clearRoleCooldown(role) {
+    if (role === 'ADMIN') {
+      adminCooldownUntil = 0;
+      adminCooldownReason = '';
+      adminCooldownKey = '';
+    } else {
+      studentCooldownUntil = 0;
+      studentCooldownReason = '';
+      studentCooldownKey = '';
+    }
+  }
+
+  function setRoleCooldown(role, cfgKey, waitSec, reason) {
+    const untilMs = nowFn() + waitSec * 1000;
+    if (role === 'ADMIN') {
+      adminCooldownUntil = untilMs;
+      adminCooldownReason = reason;
+      adminCooldownKey = cfgKey;
+    } else {
+      studentCooldownUntil = untilMs;
+      studentCooldownReason = reason;
+      studentCooldownKey = cfgKey;
+    }
+  }
+
   function invalidateTokens() {
     authEpoch += 1;
     activeBaseUrl = '';
@@ -120,6 +177,8 @@ export function createDemoController({
     studentLoginKey = '';
     adminLoginPromise = null;
     studentLoginPromise = null;
+    clearRoleCooldown('ADMIN');
+    clearRoleCooldown('STUDENT');
     lastDemoIncidentId = null;
     trackedBlockerIds.clear();
     cancelAutoCheckout();
@@ -153,29 +212,35 @@ export function createDemoController({
       studentLoginKey = '';
       adminLoginPromise = null;
       studentLoginPromise = null;
+      clearRoleCooldown('ADMIN');
+      clearRoleCooldown('STUDENT');
       lastDemoIncidentId = null;
       trackedBlockerIds.clear();
       cancelAutoCheckout();
     } else {
       if (
         (adminToken && adminTokenKey !== nextAdminKey) ||
-        (adminLoginPromise && adminLoginKey !== nextAdminKey)
+        (adminLoginPromise && adminLoginKey !== nextAdminKey) ||
+        (adminCooldownUntil > 0 && adminCooldownKey !== nextAdminKey)
       ) {
         authEpoch += 1;
         adminToken = null;
         adminTokenKey = '';
         adminLoginKey = '';
         adminLoginPromise = null;
+        clearRoleCooldown('ADMIN');
       }
       if (
         (studentToken && studentTokenKey !== nextStudentKey) ||
-        (studentLoginPromise && studentLoginKey !== nextStudentKey)
+        (studentLoginPromise && studentLoginKey !== nextStudentKey) ||
+        (studentCooldownUntil > 0 && studentCooldownKey !== nextStudentKey)
       ) {
         authEpoch += 1;
         studentToken = null;
         studentTokenKey = '';
         studentLoginKey = '';
         studentLoginPromise = null;
+        clearRoleCooldown('STUDENT');
       }
     }
 
@@ -228,7 +293,11 @@ export function createDemoController({
         data = null;
       }
     }
-    return { status: res.status, ok: res.ok, data, text };
+    const retryAfter =
+      typeof res.headers?.get === 'function'
+        ? res.headers.get('retry-after')
+        : res.headers?.['retry-after'] ?? res.headers?.['Retry-After'] ?? null;
+    return { status: res.status, ok: res.ok, data, text, headers: res.headers, retryAfter };
   }
 
   async function performLogin(role, cfg, epoch) {
@@ -236,12 +305,34 @@ export function createDemoController({
     const email = isAdmin ? cfg.adminEmail : cfg.studentEmail;
     const password = isAdmin ? cfg.adminPassword : cfg.studentPassword;
     const label = isAdmin ? 'admin' : 'demo student';
+    const tokenKey = `${cfg.baseUrl}|${email.toLowerCase()}`;
 
     // Matei's SecurityConfig ignores Authorization on /api/v1/auth/**, so send no token header.
     const res = await sendHttp(cfg.baseUrl, '/api/v1/auth/login', {
       method: 'POST',
       body: { email, password },
     });
+    if (res.status === 429) {
+      const waitSec = parseRetryAfterSeconds(res.retryAfter);
+      const retryAt = formatCampusClock(nowFn() + waitSec * 1000);
+      const reason = `${label} login rate-limited (HTTP 429): retry allowed at ${retryAt} (in ${waitSec}s)`;
+      if (epoch === authEpoch) {
+        setRoleCooldown(role, tokenKey, waitSec, reason);
+        log('warn', reason);
+      }
+      throw new Error(reason);
+    }
+    if (res.status === 401) {
+      // Pause automatic UI-poller retries for 30s so a fresh DB or typoed password cannot trip #388's 10/min IP limit.
+      const waitSec = AUTH_401_COOLDOWN_SEC;
+      const retryAt = formatCampusClock(nowFn() + waitSec * 1000);
+      const reason = `${label} login failed: ${problemMessage(res)} (retry allowed at ${retryAt}, ${waitSec}s cooldown)`;
+      if (epoch === authEpoch) {
+        setRoleCooldown(role, tokenKey, waitSec, reason);
+        log('warn', reason);
+      }
+      throw new Error(reason);
+    }
     if (!res.ok) {
       throw new Error(`${label} login failed: ${problemMessage(res)}`);
     }
@@ -255,7 +346,7 @@ export function createDemoController({
 
     // Only commit the token if no invalidation or target switch occurred while login was in flight.
     if (epoch === authEpoch) {
-      const tokenKey = `${cfg.baseUrl}|${email.toLowerCase()}`;
+      clearRoleCooldown(role);
       if (isAdmin) {
         adminToken = token;
         adminTokenKey = tokenKey;
@@ -271,8 +362,12 @@ export function createDemoController({
   // Single-flight token cache: concurrent callers share one login HTTP request so we never trip #388 rate limits.
   async function ensureToken(role, cfg) {
     syncTokensWithConfig(cfg);
+    const nowMs = nowFn();
     if (role === 'ADMIN') {
       if (adminToken) return adminToken;
+      if (nowMs < adminCooldownUntil) {
+        throw new Error(adminCooldownReason);
+      }
       if (!adminLoginPromise) {
         const epoch = authEpoch;
         adminLoginKey = `${cfg.baseUrl}|${cfg.adminEmail.toLowerCase()}`;
@@ -288,6 +383,9 @@ export function createDemoController({
     }
 
     if (studentToken) return studentToken;
+    if (nowMs < studentCooldownUntil) {
+      throw new Error(studentCooldownReason);
+    }
     if (!studentLoginPromise) {
       const epoch = authEpoch;
       studentLoginKey = `${cfg.baseUrl}|${cfg.studentEmail.toLowerCase()}`;
@@ -836,14 +934,22 @@ export function createDemoController({
         log('info', `Returned booking #${bk.id} on ${labelOf(bk.assetId)}`);
       } else if (bk.status === 'CONFIRMED') {
         // Students can cancel only before startTime; past-start missed pick-ups must be cancelled by admin.
-        const role = campusIsoToUtcMs(bk.startTime) > nowMs ? 'STUDENT' : 'ADMIN';
-        const res = await apiRequest(role, `/api/v1/reservations/${bk.id}/cancel`, {
+        let role = campusIsoToUtcMs(bk.startTime) > nowMs ? 'STUDENT' : 'ADMIN';
+        let res = await apiRequest(role, `/api/v1/reservations/${bk.id}/cancel`, {
           method: 'POST',
           cfg,
         });
+        // Retry once as ADMIN when laptop/AWS clock skew makes a past-start booking appear future locally.
+        if (role === 'STUDENT' && res.status === 409 && problemCode(res) === 'CANCELLATION_NOT_ALLOWED') {
+          role = 'ADMIN';
+          res = await apiRequest('ADMIN', `/api/v1/reservations/${bk.id}/cancel`, {
+            method: 'POST',
+            cfg,
+          });
+        }
         if (res.ok) {
           log('info', `Cancelled booking #${bk.id} on ${labelOf(bk.assetId)}`);
-        } else if (res.data?.code === 'CANCELLATION_NOT_ALLOWED') {
+        } else if (problemCode(res) === 'CANCELLATION_NOT_ALLOWED') {
           log('info', `Booking #${bk.id} already closed meanwhile`);
         } else {
           throw new Error(`Cancel of booking #${bk.id} failed: ${problemMessage(res)}`);
@@ -1103,38 +1209,57 @@ export function createDemoController({
       }
     }
 
-    // 4. Demo student account (check login first; register only if login returned 401)
-    const studentEpoch = authEpoch;
-    const loginRes = await sendHttp(cfg.baseUrl, '/api/v1/auth/login', {
-      method: 'POST',
-      body: { email: cfg.studentEmail, password: cfg.studentPassword },
-    });
-    if (loginRes.status === 200) {
+    // 4. Demo student account (skip login probe when token is already cached; otherwise probe and register on 401)
+    const studentKey = `${cfg.baseUrl}|${cfg.studentEmail.toLowerCase()}`;
+    if (studentToken && studentTokenKey === studentKey) {
       breakdown.students.existed += 1;
-      if (
-        studentEpoch === authEpoch &&
-        loginRes.data?.user?.role === 'STUDENT' &&
-        typeof loginRes.data?.accessToken === 'string'
-      ) {
-        studentToken = loginRes.data.accessToken;
-        studentTokenKey = `${cfg.baseUrl}|${cfg.studentEmail.toLowerCase()}`;
-      }
-    } else if (loginRes.status === 401) {
-      const regRes = await sendHttp(cfg.baseUrl, '/api/v1/auth/register', {
-        method: 'POST',
-        body: {
-          email: cfg.studentEmail,
-          password: cfg.studentPassword,
-          fullName: 'Demo Student',
-        },
-      });
-      if (regRes.status !== 201) {
-        throw new Error(`Register demo student failed: ${problemMessage(regRes)}`);
-      }
-      breakdown.students.created += 1;
-      log('info', `Registered demo student (${maskEmail(cfg.studentEmail)})`);
     } else {
-      throw new Error(`Demo student check failed: ${problemMessage(loginRes)}`);
+      const studentEpoch = authEpoch;
+      const loginRes = await sendHttp(cfg.baseUrl, '/api/v1/auth/login', {
+        method: 'POST',
+        body: { email: cfg.studentEmail, password: cfg.studentPassword },
+      });
+      if (loginRes.status === 200) {
+        breakdown.students.existed += 1;
+        if (studentEpoch === authEpoch) {
+          clearRoleCooldown('STUDENT');
+          if (
+            loginRes.data?.user?.role === 'STUDENT' &&
+            typeof loginRes.data?.accessToken === 'string'
+          ) {
+            studentToken = loginRes.data.accessToken;
+            studentTokenKey = studentKey;
+          }
+        }
+      } else if (loginRes.status === 401) {
+        const regRes = await sendHttp(cfg.baseUrl, '/api/v1/auth/register', {
+          method: 'POST',
+          body: {
+            email: cfg.studentEmail,
+            password: cfg.studentPassword,
+            fullName: 'Demo Student',
+          },
+        });
+        if (regRes.status !== 201) {
+          throw new Error(`Register demo student failed: ${problemMessage(regRes)}`);
+        }
+        if (studentEpoch === authEpoch) {
+          clearRoleCooldown('STUDENT');
+        }
+        breakdown.students.created += 1;
+        log('info', `Registered demo student (${maskEmail(cfg.studentEmail)})`);
+      } else if (loginRes.status === 429) {
+        const waitSec = parseRetryAfterSeconds(loginRes.retryAfter);
+        const retryAt = formatCampusClock(nowFn() + waitSec * 1000);
+        const reason = `demo student login rate-limited (HTTP 429): retry allowed at ${retryAt} (in ${waitSec}s)`;
+        if (studentEpoch === authEpoch) {
+          setRoleCooldown('STUDENT', studentKey, waitSec, reason);
+          log('warn', reason);
+        }
+        throw new Error(reason);
+      } else {
+        throw new Error(`Demo student check failed: ${problemMessage(loginRes)}`);
+      }
     }
 
     const created =

@@ -376,21 +376,29 @@ export async function startCockpitServer(opts = {}) {
   }
 
   function scrubText(input) {
-    let out = String(input ?? '');
-    const entries = [...secretReplacements.entries()].sort((a, b) => b[0].length - a[0].length);
-    for (const [secret, replacement] of entries) {
-      if (secret && out.includes(secret)) {
-        out = out.split(secret).join(replacement);
+    // Scrub Bearer tokens first so a short password that is a token substring cannot leave part of the token behind.
+    let out = String(input ?? '').replace(/Bearer\s+[A-Za-z0-9._+/=-]+/gi, 'Bearer ***');
+
+    // Merge exact-case secrets and case-insensitive email patterns longest-first so short passwords inside emails can't break redaction.
+    const rules = [];
+    for (const [secret, replacement] of secretReplacements.entries()) {
+      if (secret) rules.push({ key: secret, replacement, caseInsensitive: false });
+    }
+    for (const lowerEmail of emailSecrets) {
+      if (lowerEmail) rules.push({ key: lowerEmail, replacement: maskEmail(lowerEmail), caseInsensitive: true });
+    }
+    rules.sort((a, b) => b.key.length - a.key.length);
+
+    for (const { key, replacement, caseInsensitive } of rules) {
+      if (caseInsensitive) {
+        if (out.toLowerCase().includes(key)) {
+          out = out.replace(new RegExp(escapeRegExp(key), 'gi'), () => replacement);
+        }
+      } else if (out.includes(key)) {
+        out = out.split(key).join(replacement);
       }
     }
-    // Catch any remaining case variations of configured emails (e.g. uppercased error messages).
-    const emails = [...emailSecrets].sort((a, b) => b.length - a.length);
-    for (const lowerEmail of emails) {
-      if (lowerEmail && out.toLowerCase().includes(lowerEmail)) {
-        out = out.replace(new RegExp(escapeRegExp(lowerEmail), 'gi'), maskEmail(lowerEmail));
-      }
-    }
-    return out.replace(/Bearer\s+[A-Za-z0-9._+/=-]+/gi, 'Bearer ***');
+    return out;
   }
 
   function scrubDriverResult(result) {
@@ -398,6 +406,26 @@ export async function startCockpitServer(opts = {}) {
       return { ...result, message: scrubText(result.message) };
     }
     return result;
+  }
+
+  function scrubStateForUi(state) {
+    if (!state || typeof state !== 'object') return state;
+    const out = { ...state };
+    if (Array.isArray(state.reasons)) {
+      out.reasons = state.reasons.map((r) => (typeof r === 'string' ? scrubText(r) : r));
+    }
+    if (state.health && typeof state.health === 'object' && typeof state.health.detail === 'string') {
+      out.health = { ...state.health, detail: scrubText(state.health.detail) };
+    }
+    return out;
+  }
+
+  function scrubDriverForUi(driverStatus) {
+    if (!driverStatus || typeof driverStatus !== 'object') return driverStatus;
+    if (typeof driverStatus.lastToastText === 'string') {
+      return { ...driverStatus, lastToastText: scrubText(driverStatus.lastToastText) };
+    }
+    return { ...driverStatus };
   }
 
   let currentConfig = initialConfig
@@ -508,7 +536,7 @@ export async function startCockpitServer(opts = {}) {
           variants: VARIANTS,
           whoAnswers: WHO_ANSWERS,
           config: sanitizeConfigForUi(currentConfig),
-          driver: driver.getDriverStatus(),
+          driver: scrubDriverForUi(driver.getDriverStatus()),
           logs: getLogs(),
         });
         return;
@@ -517,9 +545,9 @@ export async function startCockpitServer(opts = {}) {
       if (pathname === '/api/state') {
         const state = await controller.getState();
         sendJson(res, 200, {
-          state,
+          state: scrubStateForUi(state),
           config: sanitizeConfigForUi(currentConfig),
-          driver: driver.getDriverStatus(),
+          driver: scrubDriverForUi(driver.getDriverStatus()),
           logs: getLogs(),
         });
         return;
@@ -538,6 +566,8 @@ export async function startCockpitServer(opts = {}) {
     const body = await readJsonBody(req);
 
     if (pathname === '/api/config') {
+      const prevTarget = currentConfig.target;
+      const prevBaseUrl = currentConfig.baseUrl;
       const update = validateAndBuildConfigUpdate(body, currentConfig);
       const base = update.shouldReload
         ? normalizeConfigObject(await loadAutoConfig({ target: update.nextTarget }), update.nextTarget)
@@ -567,6 +597,10 @@ export async function startCockpitServer(opts = {}) {
       rememberSecretsFromConfig(base);
       currentConfig = base;
       controller.invalidateTokens();
+      if (currentConfig.target !== prevTarget || currentConfig.baseUrl !== prevBaseUrl) {
+        // Close open Playwright windows so a target/URL switch never drives the previous environment.
+        await driver.closeWindows();
+      }
 
       const uiConfig = sanitizeConfigForUi(currentConfig);
       addLog({
@@ -574,7 +608,12 @@ export async function startCockpitServer(opts = {}) {
         message: `Updated cockpit configuration (target=${uiConfig.target}, baseUrl=${uiConfig.baseUrl || 'unset'})`,
       });
       const state = await controller.getState();
-      sendJson(res, 200, { config: uiConfig, state, logs: getLogs() });
+      sendJson(res, 200, {
+        config: uiConfig,
+        state: scrubStateForUi(state),
+        driver: scrubDriverForUi(driver.getDriverStatus()),
+        logs: getLogs(),
+      });
       return;
     }
 
@@ -589,57 +628,87 @@ export async function startCockpitServer(opts = {}) {
         }
         throw err;
       }
-      sendJson(res, 200, { state, driver: driver.getDriverStatus(), logs: getLogs() });
+      sendJson(res, 200, {
+        state: scrubStateForUi(state),
+        driver: scrubDriverForUi(driver.getDriverStatus()),
+        logs: getLogs(),
+      });
       return;
     }
 
     if (pathname === '/api/action/checkout') {
       const state = await controller.checkoutNow();
-      sendJson(res, 200, { state, driver: driver.getDriverStatus(), logs: getLogs() });
+      sendJson(res, 200, {
+        state: scrubStateForUi(state),
+        driver: scrubDriverForUi(driver.getDriverStatus()),
+        logs: getLogs(),
+      });
       return;
     }
 
     if (pathname === '/api/action/cancel-autocheckout') {
       controller.cancelAutoCheckout();
       const state = await controller.getState();
-      sendJson(res, 200, { state, driver: driver.getDriverStatus(), logs: getLogs() });
+      sendJson(res, 200, {
+        state: scrubStateForUi(state),
+        driver: scrubDriverForUi(driver.getDriverStatus()),
+        logs: getLogs(),
+      });
       return;
     }
 
     if (pathname === '/api/action/reset') {
       const state = await controller.resetDemo();
-      sendJson(res, 200, { state, driver: driver.getDriverStatus(), logs: getLogs() });
+      driver.clearIncidentTracking?.();
+      sendJson(res, 200, {
+        state: scrubStateForUi(state),
+        driver: scrubDriverForUi(driver.getDriverStatus()),
+        logs: getLogs(),
+      });
       return;
     }
 
     if (pathname === '/api/action/seed') {
       const seed = await controller.seedDemoData();
       const state = await controller.getState();
-      sendJson(res, 200, { seed, state, driver: driver.getDriverStatus(), logs: getLogs() });
+      sendJson(res, 200, {
+        seed,
+        state: scrubStateForUi(state),
+        driver: scrubDriverForUi(driver.getDriverStatus()),
+        logs: getLogs(),
+      });
       return;
     }
 
     if (pathname === '/api/action/variant-p4') {
       const state = await controller.setupVariantP4();
-      sendJson(res, 200, { state, driver: driver.getDriverStatus(), logs: getLogs() });
+      sendJson(res, 200, {
+        state: scrubStateForUi(state),
+        driver: scrubDriverForUi(driver.getDriverStatus()),
+        logs: getLogs(),
+      });
       return;
     }
 
     if (pathname === '/api/action/variant-nosub') {
       const state = await controller.setupVariantNoSub();
-      sendJson(res, 200, { state, driver: driver.getDriverStatus(), logs: getLogs() });
+      sendJson(res, 200, {
+        state: scrubStateForUi(state),
+        driver: scrubDriverForUi(driver.getDriverStatus()),
+        logs: getLogs(),
+      });
       return;
     }
 
     if (pathname === '/api/driver/launch') {
       await driver.launchWindows();
-      sendJson(res, 200, { driver: driver.getDriverStatus(), logs: getLogs() });
+      sendJson(res, 200, { driver: scrubDriverForUi(driver.getDriverStatus()), logs: getLogs() });
       return;
     }
 
     if (pathname === '/api/driver/close') {
       await driver.closeWindows();
-      sendJson(res, 200, { driver: driver.getDriverStatus(), logs: getLogs() });
+      sendJson(res, 200, { driver: scrubDriverForUi(driver.getDriverStatus()), logs: getLogs() });
       return;
     }
 
@@ -648,7 +717,7 @@ export async function startCockpitServer(opts = {}) {
         throw new HttpError(400, 'step must be an integer between 1 and 12');
       }
       const result = scrubDriverResult(await driver.driveStep(body.step));
-      sendJson(res, 200, { result, driver: driver.getDriverStatus(), logs: getLogs() });
+      sendJson(res, 200, { result, driver: scrubDriverForUi(driver.getDriverStatus()), logs: getLogs() });
       return;
     }
 
@@ -657,7 +726,7 @@ export async function startCockpitServer(opts = {}) {
         throw new HttpError(400, 'kind must be "simulator" or "student-report"');
       }
       const result = scrubDriverResult(await driver.driveVariant(body.kind));
-      sendJson(res, 200, { result, driver: driver.getDriverStatus(), logs: getLogs() });
+      sendJson(res, 200, { result, driver: scrubDriverForUi(driver.getDriverStatus()), logs: getLogs() });
       return;
     }
 

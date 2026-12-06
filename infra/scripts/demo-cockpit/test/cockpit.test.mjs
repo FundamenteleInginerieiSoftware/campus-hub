@@ -550,6 +550,65 @@ describe('config.mjs', () => {
     const regionIdx = validCalls[0].args.indexOf('--region');
     assert.equal(validCalls[0].args[regionIdx + 1], 'us-east-1');
   });
+
+  it('loadAutoConfig reads both demo-student.env and env.sh via envFilePaths and records per-file sources', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cockpit-multi-env-'));
+    const demoStudentEnv = path.join(tmpDir, 'demo-student.env');
+    const envSh = path.join(tmpDir, 'env.sh');
+    try {
+      await fs.writeFile(
+        demoStudentEnv,
+        [
+          'DEMO_STUDENT_EMAIL="student.override@campus.test"',
+          'DEMO_STUDENT_PASSWORD="student-env-password"',
+        ].join('\n'),
+        'utf8',
+      );
+      await fs.writeFile(
+        envSh,
+        [
+          'export APP_URL="https://demo-envsh.cloudfront.net/"',
+          'export DEMO_ADMIN_EMAIL="admin.envsh@campus.test"',
+          'export DEMO_ADMIN_PASSWORD="admin-envsh-password"',
+          'export DEMO_STUDENT_EMAIL="student.fallback@campus.test"',
+          'export DEMO_STUDENT_PASSWORD="fallback-password"',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const cfg = await loadAutoConfig({
+        target: 'aws',
+        env: {},
+        envFilePaths: [demoStudentEnv, envSh],
+        runCmd: async () => {
+          throw new Error('CLI fallback should not run when env files supply all values');
+        },
+      });
+
+      assert.equal(cfg.baseUrl, 'https://demo-envsh.cloudfront.net');
+      assert.equal(cfg.adminEmail, 'admin.envsh@campus.test');
+      assert.equal(cfg.adminPassword, 'admin-envsh-password');
+      assert.equal(cfg.studentEmail, 'student.override@campus.test');
+      assert.equal(cfg.studentPassword, 'student-env-password');
+      assert.equal(cfg.sources.baseUrl, 'env.sh');
+      assert.equal(cfg.sources.adminEmail, 'env.sh');
+      assert.equal(cfg.sources.adminPassword, 'env.sh');
+      assert.equal(cfg.sources.studentEmail, 'demo-student.env');
+      assert.equal(cfg.sources.studentPassword, 'demo-student.env');
+
+      // Missing demo-student.env cleanly falls back to env.sh
+      const fallbackCfg = await loadAutoConfig({
+        target: 'aws',
+        env: {},
+        envFilePaths: [path.join(tmpDir, 'missing-demo-student.env'), envSh],
+        runCmd: async () => '',
+      });
+      assert.equal(fallbackCfg.studentEmail, 'student.fallback@campus.test');
+      assert.equal(fallbackCfg.sources.studentEmail, 'env.sh');
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1981,6 +2040,235 @@ describe('api.mjs', () => {
       await mock.stop();
     }
   });
+
+  it('401 and 429 login cooldowns block repeated /login attempts across polls and clear on invalidateTokens() or config key change', async () => {
+    let nowMs = campusIsoToUtcMs('2026-12-07T14:20:00');
+    let studentEmail = 'student1@campus.test';
+    let loginMode = '401';
+    let retryAfterHeader = null;
+    const loginAttempts = [];
+
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl: 'http://mock-cooldown.invalid',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail,
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+      fetchFn: async (url, opts) => {
+        const u = new URL(url);
+        if (u.pathname === '/actuator/health') {
+          return new Response(JSON.stringify({ status: 'UP' }), { status: 200 });
+        }
+        if (u.pathname === '/api/v1/auth/login') {
+          const body = JSON.parse(opts.body);
+          loginAttempts.push(body.email);
+          if (body.email === 'admin@campus.test') {
+            return new Response(
+              JSON.stringify({ accessToken: 'adm-tok', user: { role: 'ADMIN' } }),
+              { status: 200 },
+            );
+          }
+          if (loginMode === '401') {
+            return new Response(
+              JSON.stringify({ code: 'INVALID_CREDENTIALS', detail: 'Bad credentials' }),
+              { status: 401 },
+            );
+          }
+          if (loginMode === '429') {
+            const headers = retryAfterHeader !== null ? { 'Retry-After': String(retryAfterHeader) } : {};
+            return new Response(
+              JSON.stringify({ code: 'RATE_LIMITED', detail: 'Too many login attempts' }),
+              { status: 429, headers },
+            );
+          }
+          return new Response(
+            JSON.stringify({ accessToken: 'stu-tok', user: { role: 'STUDENT' } }),
+            { status: 200 },
+          );
+        }
+        if (u.pathname === '/api/v1/assets') {
+          const serial = u.searchParams.get('search');
+          const idx = DEMO_SERIALS.indexOf(serial);
+          return new Response(
+            JSON.stringify({
+              content:
+                idx >= 0
+                  ? [{ id: idx + 1, serialNumber: serial, name: serial, model: 'M', status: 'AVAILABLE' }]
+                  : [],
+              totalPages: 1,
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ content: [], totalPages: 0 }), { status: 200 });
+      },
+    });
+
+    try {
+      // 1. 401 sets a 30s cooldown: repeated 3s polls must NOT hit /login again
+      const s1 = await controller.getState();
+      assert.equal(s1.verdict, 'NOT_READY');
+      assert.equal(loginAttempts.filter((e) => e !== 'admin@campus.test').length, 1);
+
+      nowMs += 3_000;
+      const s2 = await controller.getState();
+      assert.equal(s2.verdict, 'NOT_READY');
+      assert.equal(s2.reasons[0], s1.reasons[0]);
+      assert.equal(loginAttempts.filter((e) => e !== 'admin@campus.test').length, 1);
+
+      nowMs += 26_000; // 29s elapsed (< 30s)
+      await controller.getState();
+      assert.equal(loginAttempts.filter((e) => e !== 'admin@campus.test').length, 1);
+
+      // invalidateTokens() clears cooldown immediately
+      controller.invalidateTokens();
+      await controller.getState();
+      assert.equal(loginAttempts.filter((e) => e !== 'admin@campus.test').length, 2);
+
+      // Config key change clears student cooldown immediately
+      studentEmail = 'student2@campus.test';
+      await controller.getState();
+      assert.equal(loginAttempts.filter((e) => e === 'student2@campus.test').length, 1);
+
+      // Advancing past 30s allows retry
+      nowMs += 30_000;
+      loginMode = '429';
+      retryAfterHeader = '45';
+      const s429 = await controller.getState();
+      assert.equal(s429.verdict, 'NOT_READY');
+      assert.match(s429.reasons[0], /429/);
+      assert.match(s429.reasons[0], /\d{2}:\d{2}:\d{2}/);
+      const countAfter429 = loginAttempts.length;
+
+      nowMs += 44_000;
+      await controller.getState();
+      assert.equal(loginAttempts.length, countAfter429);
+
+      // Clamping checks: 1s -> 5s, 900s -> 300s, non-numeric -> 60s
+      nowMs += 1_000; // 45s elapsed -> unblocked
+      retryAfterHeader = '1';
+      await controller.getState();
+      const countAfterClampLow = loginAttempts.length;
+      nowMs += 4_000;
+      await controller.getState();
+      assert.equal(loginAttempts.length, countAfterClampLow);
+      nowMs += 1_000; // 5s elapsed -> unblocked
+
+      retryAfterHeader = '900';
+      await controller.getState();
+      const countAfterClampHigh = loginAttempts.length;
+      nowMs += 299_000;
+      await controller.getState();
+      assert.equal(loginAttempts.length, countAfterClampHigh);
+      nowMs += 1_000; // 300s elapsed -> unblocked
+
+      retryAfterHeader = 'not-a-number';
+      await controller.getState();
+      const countAfterDefault = loginAttempts.length;
+      nowMs += 59_000;
+      await controller.getState();
+      assert.equal(loginAttempts.length, countAfterDefault);
+      nowMs += 1_000; // 60s elapsed -> unblocked
+
+      loginMode = '200';
+      const okState = await controller.getState();
+      assert.equal(okState.verdict, 'READY_FOR_PREP');
+    } finally {
+      controller.destroy();
+    }
+  });
+
+  it('seedDemoData() skips student login probe when cached and clears 401 cooldown after registering student', async () => {
+    let nowMs = campusIsoToUtcMs('2026-12-07T14:20:00');
+    const mock = createMockCampusServer({ initialSeeded: false, nowMs });
+    const baseUrl = await mock.start();
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'aws',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => nowMs,
+    });
+
+    try {
+      // Fresh DB: getState() hits 401 on student login -> sets 30s student cooldown
+      const beforeSeed = await controller.getState();
+      assert.equal(beforeSeed.verdict, 'NOT_READY');
+
+      // seedDemoData() still registers the demo student and clears student cooldown so getState() works right away
+      const run1 = await controller.seedDemoData();
+      assert.equal(run1.breakdown.students.created, 1);
+
+      const afterRun1 = await controller.getState();
+      assert.equal(afterRun1.verdict, 'READY_FOR_PREP');
+
+      // Now studentToken IS cached: seedDemoData() must skip POST /api/v1/auth/login probe!
+      const loginsBeforeSeed2 = mock.state.loginCalls.length;
+      const run2 = await controller.seedDemoData();
+      assert.equal(run2.breakdown.students.existed, 1);
+      assert.equal(run2.breakdown.students.created, 0);
+      assert.equal(mock.state.loginCalls.length, loginsBeforeSeed2);
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
+
+  it('resetDemo() falls back from STUDENT to ADMIN when STUDENT cancel returns 409 CANCELLATION_NOT_ALLOWED', async () => {
+    // Clock skew: controller thinks now is 14:29:55 (before 14:30 start), server clock is 14:30:05 (past start)
+    const controllerNowMs = campusIsoToUtcMs('2026-12-07T14:29:55');
+    const serverNowMs = campusIsoToUtcMs('2026-12-07T14:30:05');
+    const mock = createMockCampusServer({ nowMs: serverNowMs });
+    const baseUrl = await mock.start();
+
+    const unit1 = mock.state.assets.find((a) => a.serialNumber === 'RIGOL-DS1054Z-001');
+    const bookingId = mock.nextId();
+    mock.state.reservations.push({
+      id: bookingId,
+      userId: 2,
+      assetId: unit1.id,
+      originalAssetId: null,
+      startTime: '2026-12-07T14:30:00',
+      endTime: '2026-12-07T15:30:00',
+      status: 'CONFIRMED',
+    });
+
+    const controller = createDemoController({
+      getConfig: () => ({
+        target: 'local',
+        baseUrl,
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-secret-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-secret-password',
+      }),
+      nowFn: () => controllerNowMs,
+    });
+
+    try {
+      const reqsBefore = mock.state.requests.length;
+      const state = await controller.resetDemo();
+      assert.equal(state.verdict, 'READY_FOR_PREP');
+      assert.equal(state.studentBookings.length, 0);
+      assert.equal(mock.state.reservations[0].status, 'CANCELLED');
+
+      const cancelReqs = mock.state.requests
+        .slice(reqsBefore)
+        .filter((r) => r.method === 'POST' && r.pathname === `/api/v1/reservations/${bookingId}/cancel`);
+      assert.equal(cancelReqs.length, 2);
+    } finally {
+      controller.destroy();
+      await mock.stop();
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -2662,6 +2950,165 @@ describe('driver.mjs', () => {
 
     await driver.closeWindows();
   });
+
+  it('scrubSecrets sorts longest-first, scrubs emails case-insensitively + Bearer tokens, and installEmailMasker masks mixed-case emails', async () => {
+    const cfg = {
+      baseUrl: 'https://demo.example.com',
+      adminEmail: 'Admin.Boss+Demo@Campus.EDU',
+      adminPassword: 'campus', // intentional substring of email!
+      studentEmail: 'Student.One+Demo@Campus.EDU',
+      studentPassword: 'tok', // intentional substring of Bearer token!
+    };
+
+    const driverMod = await import('../driver.mjs');
+    assert.equal(typeof driverMod.scrubSecrets, 'function');
+    const scrubbed = driverMod.scrubSecrets(
+      'Failed for admin.boss+demo@campus.edu and STUDENT.ONE+DEMO@CAMPUS.EDU with Bearer abc.tok.xyz== using campus',
+      cfg,
+    );
+    assert.equal(scrubbed.toLowerCase().includes('admin.boss+demo@campus.edu'), false);
+    assert.equal(scrubbed.toLowerCase().includes('student.one+demo@campus.edu'), false);
+    assert.equal(scrubbed.includes('abc.tok.xyz=='), false);
+    assert.equal(scrubbed.includes('campus'), false);
+    assert.match(scrubbed, /Bearer \*\*\*/);
+
+    // installEmailMasker must match mixed-case and regex-metacharacter emails case-insensitively in page DOM
+    const fake = createFakePlaywright();
+    const driver = createBrowserDriver({
+      getConfig: () => cfg,
+      getState: async () => ({}),
+      loadPlaywright: async () => fake.pw,
+    });
+    await driver.launchWindows();
+
+    const script = fake.initScripts[0];
+    const textNode = { nodeType: 3, nodeValue: 'Signed in as student.one+demo@campus.edu and ADMIN.BOSS+DEMO@CAMPUS.EDU' };
+    const attrNode = {
+      nodeType: 1,
+      attrs: { title: 'ADMIN.BOSS+DEMO@CAMPUS.EDU' },
+      getAttribute(k) {
+        return this.attrs[k] ?? null;
+      },
+      setAttribute(k, v) {
+        this.attrs[k] = v;
+      },
+      childNodes: [textNode],
+    };
+    const fakeDoc = {
+      readyState: 'complete',
+      documentElement: {
+        nodeType: 1,
+        appendChild() {},
+        getAttribute() {
+          return null;
+        },
+        childNodes: [attrNode],
+      },
+      createElement() {
+        return { textContent: '' };
+      },
+    };
+    const prevDoc = globalThis.document;
+    const prevMO = globalThis.MutationObserver;
+    globalThis.document = fakeDoc;
+    globalThis.MutationObserver = class {
+      observe() {}
+    };
+    try {
+      script.fn(script.arg);
+      assert.equal(textNode.nodeValue, 'Signed in as student@demo and admin@demo');
+      assert.equal(attrNode.attrs.title, 'admin@demo');
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.MutationObserver = prevMO;
+      await driver.closeWindows();
+    }
+  });
+
+  it('closeWindows() aborts an in-flight launchWindows() before resolvePlaywright finishes', async () => {
+    const fake = createFakePlaywright();
+    let releaseLoad;
+    const loadGate = new Promise((resolve) => {
+      releaseLoad = resolve;
+    });
+    let loadStartedResolve;
+    const loadStarted = new Promise((resolve) => {
+      loadStartedResolve = resolve;
+    });
+
+    const driver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-password',
+      }),
+      getState: async () => ({}),
+      loadPlaywright: async () => {
+        loadStartedResolve();
+        await loadGate;
+        return fake.pw;
+      },
+    });
+
+    const launchPromise = driver.launchWindows();
+    await loadStarted;
+    await driver.closeWindows();
+    releaseLoad();
+
+    await assert.rejects(() => launchPromise, /cancelled/i);
+    assert.equal(fake.launches.length, 0);
+    assert.equal(driver.getDriverStatus().launched, false);
+  });
+
+  it('clearIncidentTracking() clears state and resolveIncidentIdFromState() drops stale lastIncidentId when no incident is open', async () => {
+    const fake = createFakePlaywright();
+    let statePayload = {
+      detectedStepProgress: { incidentId: 77 },
+      openIncidents: [{ id: 77 }],
+    };
+
+    const driver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-password',
+      }),
+      getState: async () => statePayload,
+      loadPlaywright: async () => fake.pw,
+    });
+
+    await driver.launchWindows();
+    await driver.driveStep(3);
+    await driver.driveStep(5);
+    assert.equal(driver.getDriverStatus().lastIncidentId, '77');
+    assert.equal(driver.getDriverStatus().lastToastSeen, true);
+
+    driver.clearIncidentTracking();
+    assert.equal(driver.getDriverStatus().lastIncidentId, null);
+    assert.equal(driver.getDriverStatus().lastToastSeen, false);
+    assert.equal(driver.getDriverStatus().lastToastText, null);
+
+    // Report again to cache lastIncidentId = '77', then reset state externally so no incident exists
+    await driver.driveStep(3);
+    assert.equal(driver.getDriverStatus().lastIncidentId, '77');
+    statePayload = {
+      detectedStepProgress: { incidentId: null },
+      openIncidents: [],
+    };
+
+    const s7 = await driver.driveStep(7);
+    assert.equal(s7.ok, true);
+    assert.equal(s7.incidentId, null);
+    assert.equal(driver.getDriverStatus().lastIncidentId, null);
+    const lastBNav = [...fake.events].reverse().find((e) => e.side === 'B' && e.action === 'goto');
+    assert.equal(lastBNav.url, 'https://demo.example.com/admin/incidents');
+
+    await driver.closeWindows();
+  });
 });
 
 const execFileAsync = promisify(execFile);
@@ -2682,6 +3129,7 @@ function createMockCockpitDeps() {
     destroy: 0,
     launchWindows: 0,
     closeWindows: 0,
+    clearIncidentTracking: 0,
     driveStep: [],
     driveVariant: [],
   };
@@ -2776,6 +3224,9 @@ function createMockCockpitDeps() {
         calls.closeWindows += 1;
         windowsOpen = false;
         return status();
+      },
+      clearIncidentTracking: () => {
+        calls.clearIncidentTracking += 1;
       },
       driveStep: async (step) => {
         calls.driveStep.push(step);
@@ -3591,6 +4042,114 @@ describe('demo-cockpit.mjs (BFF server & security)', () => {
       assert.equal(varJson.result.message.toLowerCase().includes('secret.admin@campus.edu'), false);
       assert.equal(varJson.result.message.includes('xyz+123/456='), false);
       assert.match(varJson.result.message, /Bearer \*\*\*/);
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it('scrubs state.reasons, state.health.detail, and driver.lastToastText on 200 responses, closes windows on baseUrl/target switch, and clears incident tracking on reset', async () => {
+    const deps = createMockCockpitDeps();
+    let dirtyToastText = null;
+    const handle = await startCockpitServer({
+      port: 0,
+      initialConfig: { ...defaultInitialConfig },
+      controllerFactory: ({ getConfig, onLog }) => {
+        const base = deps.controllerFactory({ getConfig, onLog });
+        const leakyState = (s) => ({
+          ...s,
+          health: {
+            ok: false,
+            status: 'DOWN',
+            detail: `Health failed for SECRET.ADMIN@CAMPUS.EDU with UltraSecretAdminPassword!42 and Bearer hdr.pay.sig+1/2=`,
+          },
+          reasons: [
+            `Reason leaked secret.student@campus.edu and UltraSecretStudentPassword!99 and Bearer rsn.tok/3==`,
+          ],
+        });
+        return {
+          ...base,
+          getState: async () => leakyState(await base.getState()),
+          prepareDemo: async (o) => leakyState(await base.prepareDemo(o)),
+          resetDemo: async () => leakyState(await base.resetDemo()),
+        };
+      },
+      driverFactory: (ctx) => {
+        const base = deps.driverFactory(ctx);
+        return {
+          ...base,
+          getDriverStatus: () => ({
+            ...base.getDriverStatus(),
+            lastToastSeen: Boolean(dirtyToastText),
+            lastToastText: dirtyToastText,
+          }),
+        };
+      },
+    });
+
+    try {
+      const authHeaders = {
+        Cookie: `__cockpit_sid=${handle.sessionCookieValue}`,
+        'X-Cockpit-Token': handle.cockpitToken,
+        Origin: handle.url,
+        'Content-Type': 'application/json',
+      };
+      dirtyToastText =
+        'Reassigned for secret.student@campus.edu using UltraSecretStudentPassword!99 Bearer toast.tok/9==';
+
+      const responses = await Promise.all([
+        fetch(`${handle.url}/api/bootstrap`),
+        fetch(`${handle.url}/api/state`),
+        fetch(`${handle.url}/api/action/reset`, { method: 'POST', headers: authHeaders, body: '{}' }),
+        fetch(`${handle.url}/api/action/prep`, { method: 'POST', headers: authHeaders, body: '{}' }),
+        fetch(`${handle.url}/api/driver/launch`, { method: 'POST', headers: authHeaders, body: '{}' }),
+        fetch(`${handle.url}/api/driver/step`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ step: 1 }),
+        }),
+      ]);
+      assert.equal(deps.calls.clearIncidentTracking, 1);
+
+      const bodies = await Promise.all(
+        responses.map(async (r) => {
+          assert.equal(r.status, 200);
+          return r.text();
+        }),
+      );
+      for (const bodyText of bodies) {
+        const lower = bodyText.toLowerCase();
+        assert.equal(lower.includes('secret.admin@campus.edu'), false);
+        assert.equal(lower.includes('secret.student@campus.edu'), false);
+        assert.equal(bodyText.includes('UltraSecretAdminPassword!42'), false);
+        assert.equal(bodyText.includes('UltraSecretStudentPassword!99'), false);
+        assert.equal(bodyText.includes('hdr.pay.sig+1/2='), false);
+        assert.equal(bodyText.includes('rsn.tok/3=='), false);
+        assert.equal(bodyText.includes('toast.tok/9=='), false);
+      }
+
+      // Same target + baseUrl update must NOT close open driver windows
+      assert.equal(deps.calls.closeWindows, 0);
+      const sameUrlCfgRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ adminPassword: 'ChangedOnlyPassword!1' }),
+      });
+      assert.equal(sameUrlCfgRes.status, 200);
+      assert.equal(deps.calls.closeWindows, 0);
+
+      // Switching baseUrl MUST close open driver windows and scrub config response
+      const switchUrlRes = await fetch(`${handle.url}/api/config`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ baseUrl: 'https://other-campus.example.edu' }),
+      });
+      assert.equal(switchUrlRes.status, 200);
+      assert.equal(deps.calls.closeWindows, 1);
+      const switchJson = await switchUrlRes.json();
+      assert.equal(switchJson.driver.launched, false);
+      const switchDump = JSON.stringify(switchJson);
+      assert.equal(switchDump.toLowerCase().includes('secret.admin@campus.edu'), false);
+      assert.equal(switchDump.includes('hdr.pay.sig+1/2='), false);
     } finally {
       await handle.close();
     }

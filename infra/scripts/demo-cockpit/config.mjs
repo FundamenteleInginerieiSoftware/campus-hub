@@ -12,7 +12,10 @@ const execFileAsync = promisify(execFile);
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const INFRA_DIR = path.resolve(MODULE_DIR, '../..');
-const DEFAULT_ENV_FILE = path.join(os.homedir(), 'campus-demo-video', 'env.sh');
+const DEFAULT_ENV_FILE_PATHS = [
+  path.join(os.homedir(), '.config', 'campus', 'demo-student.env'),
+  path.join(os.homedir(), 'campus-demo-video', 'env.sh'),
+];
 const CLI_TIMEOUT_MS = 8000;
 
 const ENV_LINE_RE = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
@@ -127,10 +130,17 @@ async function readOptionalEnvFile(envFilePath) {
   }
 }
 
+function sourceLabelForEnvFile(filePath) {
+  const base = path.basename(String(filePath || ''));
+  if (base === 'demo-student.env' || base === 'env.sh') return base;
+  return 'env-file';
+}
+
 export async function loadAutoConfig({
   target = 'aws',
   env = process.env,
-  envFilePath = DEFAULT_ENV_FILE,
+  envFilePath,
+  envFilePaths,
   runCmd,
 } = {}) {
   if (target !== 'aws' && target !== 'local') {
@@ -157,11 +167,25 @@ export async function loadAutoConfig({
     };
   }
 
-  const envFile = await readOptionalEnvFile(envFilePath);
-  const lookupOrder = [
-    { label: 'env', obj: env },
-    { label: 'env-file', obj: envFile },
-  ];
+  // Read ~/.config/campus/demo-student.env then ~/campus-demo-video/env.sh by default,
+  // while keeping 'env-file' label compatibility when tests pass a single envFilePath string.
+  const envFilesToLoad =
+    envFilePaths !== undefined
+      ? (Array.isArray(envFilePaths) ? envFilePaths : [envFilePaths]).map((p) => ({
+          label: sourceLabelForEnvFile(p),
+          filePath: p,
+        }))
+      : envFilePath !== undefined
+        ? [{ label: 'env-file', filePath: envFilePath }]
+        : DEFAULT_ENV_FILE_PATHS.map((p) => ({ label: sourceLabelForEnvFile(p), filePath: p }));
+
+  const envFileSources = await Promise.all(
+    envFilesToLoad.map(async ({ label, filePath }) => ({
+      label,
+      obj: await readOptionalEnvFile(filePath),
+    })),
+  );
+  const lookupOrder = [{ label: 'env', obj: env }, ...envFileSources];
 
   const basePick = pickFirst(lookupOrder, ['BASE_URL', 'APP_URL']);
   const adminEmailPick = pickFirst(lookupOrder, ['ADMIN_EMAIL', 'DEMO_ADMIN_EMAIL']);
