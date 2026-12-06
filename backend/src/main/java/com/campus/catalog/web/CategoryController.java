@@ -53,7 +53,9 @@ public class CategoryController {
                 responseCode = "400",
                 description = "Validation failed or invalid category ID (VALIDATION_FAILED, INVALID_PARAMETER)"),
         @ApiResponse(responseCode = "404", description = "Category not found (CATEGORY_NOT_FOUND)"),
-        @ApiResponse(responseCode = "409", description = "Category name already exists (CATEGORY_NAME_TAKEN)")
+        @ApiResponse(
+                responseCode = "409",
+                description = "Category name already exists or stale version (CATEGORY_NAME_TAKEN, STALE_VERSION)")
     })
     public CategoryResponse update(@PathVariable Long id, @Valid @RequestBody CategoryRequest request) {
         return categoryService.update(id, request);

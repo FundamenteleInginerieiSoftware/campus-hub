@@ -44,7 +44,7 @@ The base class is `AppException(HttpStatus status, String code, String message)`
 | `BadRequestException` | `(code, msg)` only | `400 Bad Request` | — | `INVALID_PHOTO_TYPE` | Invalid request data or unsupported file type. |
 | `InvalidParameterException` | `(msg)` only | `400 Bad Request` | `INVALID_PARAMETER` | — | Extends `BadRequestException`. Invalid or out-of-range query/path parameters. |
 | `UnauthorizedException` | `(msg)`, `(code, msg)` | `401 Unauthorized` | `UNAUTHORIZED` | `INVALID_CREDENTIALS` | Thrown by `AuthService` on bad credentials, or `CurrentUser.id()` called on a public path with no login. |
-| `ForbiddenException` | `(msg)`, `(code, msg)` | `403 Forbidden` | `FORBIDDEN` | — | Exists in `common.error`, though nothing throws it on `main` yet (403 on `/api/v1/admin/**` comes from `SecurityErrorHandler`). |
+| `ForbiddenException` | `(msg)`, `(code, msg)` | `403 Forbidden` | `FORBIDDEN` | `USER_DISABLED` | Thrown by reservation flows (`ReservationServiceSupport`) when an authenticated user's account was disabled (disabled-user login is `401 INVALID_CREDENTIALS`; 403 on `/api/v1/admin/**` comes from `SecurityErrorHandler`). |
 | `PayloadTooLargeException` | `(code, msg)` only | `413 Payload Too Large` | — | `PHOTO_TOO_LARGE` | Uploaded file exceeds application limit (5 MB). |
 | `InvalidStateTransitionException` | `(msg)`, `(code, msg)` | `409 Conflict` | `INVALID_STATE_TRANSITION` | `INVALID_RESERVATION_STATUS_TRANSITION`, `ASSET_RETIRED` | Entity cannot move from current status to requested status (e.g. retiring or booking a `RETIRED` asset). |
 | `BusinessRuleException` | `(msg)`, `(code, msg)` | `409 Conflict` | `BUSINESS_RULE_VIOLATION` | `BOOKING_TOO_FAR_AHEAD`, `OUTSIDE_OPENING_HOURS`, `RESERVATION_LIMIT_REACHED`, `SLOT_NOT_ALIGNED`, `INVALID_DURATION` | Domain-specific business rule violations. |
@@ -60,7 +60,8 @@ The base class is `AppException(HttpStatus status, String code, String message)`
 - **`ObjectOptimisticLockingFailureException` (`@Version` conflicts):** Returns `409 STALE_VERSION` when concurrent modifications conflict.
 - **`PropertyReferenceException` (Invalid sort property):** Returns `400 INVALID_PARAMETER` when callers request non-whitelisted sorting.
 - **`MaxUploadSizeExceededException`:** Returns `413 PHOTO_TOO_LARGE`.
-- **Catch-all (`Exception.class` — `handleUnexpected`):** First checks `ex instanceof ErrorResponse`; if it is one, returns Spring's own HTTP status with `code = status.name()` (e.g. `405 METHOD_NOT_ALLOWED`, `404 NOT_FOUND` for unknown paths, `415 UNSUPPORTED_MEDIA_TYPE`). All other unhandled exceptions become `500 INTERNAL_ERROR` (logged at `ERROR` level; stack traces are never sent to the client).
+- **`MultipartException` (#523):** Malformed `multipart/form-data` (missing boundary, truncated body) returns `400 MALFORMED_REQUEST`.
+- **Catch-all (`Exception.class` — `handleUnexpected`):** Ignores normal client disconnects (`DisconnectedClientHelper`, #402). Otherwise checks `ex instanceof ErrorResponse`; if it is one, resolves the HTTP status safely (500 fallback for non-standard codes, #479; preserves `spring.getHeaders()` such as `Allow` on `405` in #523). All other unhandled exceptions become `500 INTERNAL_ERROR` (logged at `ERROR` level; stack traces are never sent to the client).
 
 ### RFC 9457 ProblemDetail Payload Example
 
@@ -151,10 +152,11 @@ public interface AuditService {
 - `actorId`: User ID performing the action (obtained from `CurrentUser.id()`). For automated background jobs, pass `null`.
 - `action`: Standardized uppercase action verb:
   - **Catalog:** `ASSET_CREATED`, `ASSET_UPDATED`, `ASSET_RETIRED`, `CATEGORY_CREATED`, `CATEGORY_UPDATED`, `CATEGORY_DELETED`, `LAB_ROOM_CREATED`, `LAB_ROOM_UPDATED`, `LAB_ROOM_DELETED`.
-  - **Reservation:** `CREATE_RESERVATION`, `CANCEL_RESERVATION`, `CHECK_OUT_RESERVATION`, `RETURN_RESERVATION`, `REASSIGN_RESERVATION`, `FORCE_CANCEL_RESERVATION`, `AUTO_NO_SHOW`, `MARK_OVERDUE`.
-  - **User (`AdminUserService`):** `USER_DISABLED`, `USER_ENABLED`, `USER_ROLE_CHANGED`.
+  - **Reservation:** `CREATE_RESERVATION`, `CREATE_BUNDLE_RESERVATION`, `EXTEND_RESERVATION`, `CANCEL_RESERVATION`, `CHECK_OUT_RESERVATION`, `RETURN_RESERVATION`, `HOLD_ACQUIRED`, `HOLD_RELEASED`, `TRANSFER_INITIATED`, `TRANSFER_ACCEPTED`, `TRANSFER_REJECTED`, `TRANSFER_CANCELLED`, `REASSIGN_RESERVATION`, `FORCE_CANCEL_RESERVATION`, `AUTO_NO_SHOW`, `MARK_OVERDUE`, `CALENDAR_FEED_CREATED`, `CALENDAR_FEED_REVOKED`, `JOIN_WAITLIST`, `CANCEL_WAITLIST`, `SKIP_WAITLIST_QUOTA_FULL`, `PROMOTE_WAITLIST`.
+  - **User (`AdminUserService`, `UserService`, `PasswordResetService`, `PickupPassService`):** `USER_DISABLED`, `USER_ENABLED`, `USER_ROLE_CHANGED`, `USER_PROFILE_UPDATED`, `USER_SETTINGS_CHANGED`, `USER_PASSWORD_CHANGED`, `USER_PASSWORD_RESET_REQUESTED`, `USER_PASSWORD_RESET`, `PICKUP_PASS_VERIFIED`.
   - **Incident (`IncidentService.audit`):** `INCIDENT_REPORTED`, `INCIDENT_REPAIR_STARTED`, `INCIDENT_RESOLVED`, `INCIDENT_REJECTED`, `INCIDENT_PHOTO_ADDED`, `INCIDENT_PHOTO_REPLACED`.
-- `entityType`: Domain entity identifier (`ASSET`, `CATEGORY`, `LAB_ROOM`, `USER`, `INCIDENT`, and `Reservation`).
+  - **Notifications (`AdminNotificationService`):** `ADMIN_MESSAGE_SENT` (#451).
+- `entityType`: Domain entity identifier (`ASSET`, `CATEGORY`, `LAB_ROOM`, `USER`, `INCIDENT`, `Reservation`, `ReservationBundle`, `ReservationHold`, `ReservationTransfer`, `WaitlistEntry`).
 - `entityId`: Numeric ID of the modified entity.
 - `details`: Plain human-readable summary of what changed (e.g. `status changed to UNDER_MAINTENANCE`).
 
@@ -203,10 +205,11 @@ public interface NotificationService {
 | `@Profile("!prod")` (Default / Dev / CI) | `LoggingNotificationService` | Emits structured SLF4J logs at `INFO` level. No external network dependencies. |
 | `@Profile("prod")` (AWS) | `SesNotificationService` | Managed by Matei Necula via AWS SES (Simple Email Service). |
 
-### Live Browser Stream (SSE)
+### Live Browser Stream (SSE), Saved Inbox & Admin Contact (`#290`, `#411`, `#432`, `#452`)
 
-- `LiveStreams` (`com.campus.notification.service`) keeps an in-memory registry of open `SseEmitter` streams per user (max 8 per user — dead closed-tab emitters are probed and evicted before returning `409 LIVE_STREAM_LIMIT`, 10 min lifetime, 20 s `:hb` heartbeat, `@Async send(...)`).
-- `LiveStreamController` (`com.campus.notification.web`) exposes `GET /api/v1/live/stream` (`text/event-stream`, `Cache-Control: no-store`), authenticated through the normal JWT filter.
+- **Saved Notification Inbox (`NotificationInboxService`, `NotificationController`, `#454`, `#484`):** persists every notification into `notifications` (`REQUIRES_NEW` so delivery failures never roll back the caller) and exposes `GET /api/v1/notifications/me`, `GET /api/v1/notifications/me/unread-count`, `POST /api/v1/notifications/me/{id}/read`, and `POST /api/v1/notifications/me/read-all` (`404 NOTIFICATION_NOT_FOUND`).
+- **Admin Contact (`AdminNotificationService`, `AdminNotificationController`, `#451`):** `POST /api/v1/admin/notifications/users/{userId}` sends a direct message to a student (after commit) and records `ADMIN_MESSAGE_SENT` in `audit_logs`.
+- **Live SSE (`LiveStreams`, `LiveStreamController`):** keeps an in-memory registry of open `SseEmitter` streams per user (max 8 per user — dead closed-tab emitters are probed and evicted before returning `409 LIVE_STREAM_LIMIT`, 10 min lifetime, 20 s `:hb` heartbeat, `@Async send(...)`), guarded by `GET /api/v1/live/stream` (`text/event-stream`, `Cache-Control: no-store`) plus `AFTER_COMMIT` listeners closing streams on account disable (`UserDisabledLiveStreamListener`) and password change/reset (`UserTokensRevokedLiveStreamListener`, #523).
 
 ---
 

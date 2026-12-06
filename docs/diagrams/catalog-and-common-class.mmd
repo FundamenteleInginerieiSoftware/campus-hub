@@ -35,6 +35,7 @@ classDiagram
             -Long id
             -String name
             -String description
+            -Long version
             +update(String name, String description) void
         }
         class LabRoom {
@@ -42,6 +43,7 @@ classDiagram
             -String code
             -String name
             -String building
+            -Long version
             +update(String code, String name, String building) void
         }
         class Asset {
@@ -115,6 +117,7 @@ classDiagram
             +from(Page~E~, Function~E,D~)$ PageResponse~D~
         }
         class PageRequests {
+            +validatePageBounds(int page, int size, int maxPageSize)$ void
             +of(int page, int size, Sort sort)$ Pageable
             +parseSort(String sort, String defaultSort, Set~String~ allowedFields)$ Sort
         }
@@ -142,8 +145,32 @@ classDiagram
         }
         class LoggingNotificationService {
             -LiveStreams liveStreams
+            -NotificationInboxService notificationInboxService
             -Clock clock
             +notifyUser(Long userId, String subject, String body) void
+        }
+        class NotificationInboxService {
+            -NotificationRepository notificationRepository
+            -CurrentUser currentUser
+            -Clock clock
+            +save(Long userId, String subject, String body) void
+            +listMyNotifications(int page, int size) PageResponse~NotificationResponse~
+            +countMyUnread() long
+            +markMyNotificationRead(Long id) void
+            +markAllMyNotificationsRead() int
+        }
+        class NotificationController {
+            -NotificationInboxService notificationInboxService
+        }
+        class AdminNotificationService {
+            -UserApi userApi
+            -AuditService auditService
+            -NotificationService notificationService
+            -CurrentUser currentUser
+            +sendMessageToUser(Long userId, String subject, String body) void
+        }
+        class AdminNotificationController {
+            -AdminNotificationService adminNotificationService
         }
         class LiveStreams {
             -ConcurrentHashMap~Long, List~SseEmitter~~ streamsByUser
@@ -186,7 +213,12 @@ classDiagram
     DatabaseAuditService --> PageRequests : validates paging & sort
     GlobalExceptionHandler --> AppException : maps to RFC 9457 ProblemDetail
     LoggingNotificationService ..|> NotificationService
+    LoggingNotificationService --> NotificationInboxService : saves inbox row
     LoggingNotificationService --> LiveStreams : pushes live SSE
+    NotificationController --> NotificationInboxService : reads & marks inbox
+    AdminNotificationController --> AdminNotificationService : admin contact
+    AdminNotificationService --> NotificationService : delivers after commit
+    AdminNotificationService --> AuditService : records ADMIN_MESSAGE_SENT
     LiveStreamController --> LiveStreams : opens & guards stream
     UserDisabledLiveStreamListener --> LiveStreams : closes streams AFTER_COMMIT
     LiveStreams ..> LiveEvent : serializes JSON

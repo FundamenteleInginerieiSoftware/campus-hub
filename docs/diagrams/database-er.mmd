@@ -6,6 +6,8 @@ erDiagram
         VARCHAR_100 full_name
         VARCHAR_32 role
         BOOLEAN enabled
+        BOOLEAN email_notifications
+        INTEGER token_version
         TIMESTAMP created_at
     }
 
@@ -13,6 +15,7 @@ erDiagram
         BIGINT id PK
         VARCHAR_100 name UK
         VARCHAR_500 description
+        BIGINT version
     }
 
     lab_rooms {
@@ -20,6 +23,7 @@ erDiagram
         VARCHAR_20 code UK
         VARCHAR_100 name
         VARCHAR_100 building
+        BIGINT version
     }
 
     assets {
@@ -148,6 +152,34 @@ erDiagram
         TIMESTAMP expires_at
     }
 
+    password_reset_tokens {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR_64 token_hash UK
+        TIMESTAMP expires_at
+        TIMESTAMP used_at
+        TIMESTAMP created_at
+    }
+
+    notifications {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR_255 subject
+        TEXT body
+        TIMESTAMP created_at
+        TIMESTAMP read_at
+    }
+
+    return_feedback {
+        BIGINT id PK
+        BIGINT reservation_id FK, UK
+        BIGINT user_id FK
+        BIGINT asset_id FK
+        BOOLEAN ok
+        VARCHAR_500 note
+        TIMESTAMP created_at
+    }
+
     categories ||--o{ assets : "category_id"
     lab_rooms ||--o{ assets : "lab_room_id"
     users ||--o{ reservations : "user_id"
@@ -167,3 +199,8 @@ erDiagram
     users ||--o{ reservation_holds : "user_id"
     users ||--o| calendar_feeds : "user_id"
     users ||--o{ idempotency_records : "user_id"
+    users ||--o{ password_reset_tokens : "user_id"
+    users ||--o{ notifications : "user_id"
+    reservations ||--o| return_feedback : "reservation_id"
+    users ||--o{ return_feedback : "user_id"
+    assets ||--o{ return_feedback : "asset_id"
