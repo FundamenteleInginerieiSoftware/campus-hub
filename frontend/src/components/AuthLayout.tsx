@@ -93,7 +93,9 @@ export default function AuthLayout({ title, subtitle, children }: Props) {
         <Title order={2} c="white" mb="sm">
           Book the bench. Report what breaks.
         </Title>
-        <Text maw={520} opacity={0.9}>
+        {/* Full white (5.82:1 on campus blue): colour rule "never dim text with opacity" (5 Dec audit); the title above
+            already gives the hierarchy. */}
+        <Text maw={520} c="white">
           Oscilloscopes, kits, headsets and cameras from three labs, in 30-minute slots up to 14 days ahead. If an item
           is reported broken, every upcoming booking moves to a matching item on its own.
         </Text>
