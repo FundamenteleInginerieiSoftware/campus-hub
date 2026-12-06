@@ -90,7 +90,7 @@ We employ a 5-tier testing hierarchy that balances execution speed, isolation, m
   - **Coding Conventions:** Entities must not define `equals`, `hashCode`, or `toString` (forbidden hand-written or via Lombok `@Data`, `@EqualsAndHashCode`, `@ToString`); `@CrossOrigin` is **forbidden** on controller classes and methods (dev proxy and CloudFront handle origin); `@Transactional` is **forbidden** on controller classes/methods and repository interfaces/methods (permitted on service methods only); constructor injection is enforced (no `@Autowired` on fields); Spring Boot 4 / Jakarta imports enforced (no `javax.*` or legacy Boot 2/3 annotations).
 
 ### Tier 5: Frontend Quality, Unit Tests & Manual E2E Verification
-- **Automated Frontend Verification:** `npm test` (**69** Vitest unit tests across **10** `*.test.ts` files on `main` covering pure helpers across reservation, incident, error mapping, navigation, and desk workflows), `npm run lint`, and `npm run build` executed in CI to verify TypeScript types, React component signatures, and CSS styling.
+- **Automated Frontend Verification:** `npm test` (**80** Vitest unit tests across **13** `*.test.ts` files on `main` covering pure helpers across reservation, incident, error mapping, navigation, live SSE, date formatting, and desk workflows), `npm run lint`, and `npm run build` executed in CI to verify TypeScript types, React component signatures, and CSS styling.
 - **Manual Verification Script:** 10-step end-to-end user journey across student registration, equipment browsing, time slot booking, incident reporting with photo upload, automated substitute reassignment, and admin desk equipment checkout.
 
 ---
@@ -156,9 +156,9 @@ Every Pull Request must satisfy the following automated gates before merge:
    ```bash
    ./gradlew test
    ```
-   All unit, slice, architectural, and integration tests must pass (**1,793 executed JUnit test cases** across **167 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `#515` rebased onto `main`, 6 Dec 2026; plus **69 Vitest unit tests** across **10** files on `main` via `npm test`).
+   All unit, slice, architectural, and integration tests must pass (**1,793 executed JUnit test cases** across **167 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `#515`, merged to `main`, 6 Dec 2026; plus **80 Vitest unit tests** across **13** files on `main` via `npm test`).
 
-3. **Code Coverage (JaCoCo — Measured on `#515` rebased onto `main`, 6 Dec 2026):**
+3. **Code Coverage (JaCoCo — Measured on `#515`, merged to `main`, 6 Dec 2026):**
    ```bash
    ./gradlew test jacocoTestReport
    ```
