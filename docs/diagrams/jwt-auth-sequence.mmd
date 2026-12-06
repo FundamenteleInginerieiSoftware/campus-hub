@@ -42,7 +42,7 @@ sequenceDiagram
             Dec-->>Conv: Jwt
             Conv->>UA: findActiveRoleForTokenVersion(sub, ver)
             UA->>DB: findActiveAccountById(sub) scalar query (role + token_version)
-            alt sub/ver invalid, user deleted/disabled, or ver != token_version
+            alt sub/ver invalid, user deleted/disabled, or ver != token_version (password change, reset and disable all raise it)
                 Conv-->>SC: InvalidBearerTokenException
                 SC->>Err: AuthenticationException
                 Err-->>FE: 401 UNAUTHORIZED
