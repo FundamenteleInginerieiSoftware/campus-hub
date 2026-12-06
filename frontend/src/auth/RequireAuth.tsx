@@ -16,7 +16,8 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
       </Center>
     )
   }
-  if (startupError) {
+  // !user: a logged-in user never sees this screen, even if an old startup check failed (5 Dec bug hunt).
+  if (startupError && !user) {
     // The saved token could not be checked because the backend did not answer. It is kept, so
     // "Try again" logs the user straight back in once the backend is up (a deploy takes ~30 s).
     return (

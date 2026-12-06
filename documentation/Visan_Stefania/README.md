@@ -66,6 +66,7 @@ Every document has two parts:
 | 44 | [`44-login-text-and-feedback-button.md`](./44-login-text-and-feedback-button.md) | Login panel text and feedback Send button | #536 (Refs #467) | full white text instead of opacity on the Login panel; campus-blue Send in "Was it working?" |
 | 45 | [`45-post-freeze-docs-refresh.md`](./45-post-freeze-docs-refresh.md) | Post-freeze refresh of my report chapter and incident module doc | #537 (Refs #467) | everything merged 3–6 Dec written into the report and `docs/modules/incident.md`, test counts of 6 Dec |
 | 46 | [`46-theme-text-colours.md`](./46-theme-text-colours.md) | Readable coloured text in both themes | #539 (Refs #467, #469) | light/dark `--mantine-color-<name>-text` values in `theme.ts`, all 14 colours at 4.5:1 or more |
+| 47 | [`47-pre-freeze-bug-hunt-fixes.md`](./47-pre-freeze-bug-hunt-fixes.md) | Matei's 5 Dec bug hunt in my area | #541 (Refs #467, #469) | photo download outside the transaction, ErrorBoundary, Users empty page, token in memory, startup race, error text, accessible names |
 
 ---
 

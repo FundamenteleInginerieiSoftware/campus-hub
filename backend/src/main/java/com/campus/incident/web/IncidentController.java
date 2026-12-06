@@ -133,7 +133,7 @@ public class IncidentController {
                 description = "INCIDENT_NOT_FOUND (no such id, or someone else's) or PHOTO_NOT_FOUND (no photo yet)")
     })
     public ResponseEntity<Resource> getPhoto(@PathVariable("id") Long id) {
-        IncidentPhoto photo = incidentService.loadPhoto(id, currentUser.id(), currentUser.isAdmin());
+        IncidentPhoto photo = incidentPhotoService.loadPhoto(id, currentUser.id(), currentUser.isAdmin());
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(photo.contentType()))
                 .cacheControl(CacheControl.noStore())

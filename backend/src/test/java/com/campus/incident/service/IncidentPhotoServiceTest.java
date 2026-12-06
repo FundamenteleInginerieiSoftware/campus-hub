@@ -1,5 +1,6 @@
 package com.campus.incident.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,9 +23,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.transaction.CannotCreateTransactionException;
 
-/** The order of the three steps and who deletes the file when step 3 fails (#467 P2-6). */
+/**
+ * Upload: the order of the three steps and who deletes the file when step 3 fails (#467 P2-6). Download: only the key
+ * is read in a transaction, the file is loaded after it (5 Dec bug hunt).
+ */
 @ExtendWith(MockitoExtension.class)
 class IncidentPhotoServiceTest {
 
@@ -102,5 +108,35 @@ class IncidentPhotoServiceTest {
         // (IncidentServiceTest.Photo.anyFailureInsideTheTransaction_deletesTheNewFileAfterTheRollback).
         verify(storageService, never().description("after a rollback IncidentService deletes the file, not this class"))
                 .delete(any());
+    }
+
+    @Test
+    void loadsTheFile_afterReadingOnlyTheKey() {
+        Resource file = new ByteArrayResource(new byte[] {1});
+        when(incidentService.getPhotoKey(1L, 5L, false)).thenReturn(NEW_KEY);
+        when(storageService.load(NEW_KEY)).thenReturn(file);
+
+        IncidentPhoto photo = photoService.loadPhoto(1L, 5L, false);
+
+        assertThat(photo.resource())
+                .as(
+                        "the file comes from storage by the key the short read returned; see IncidentPhotoService.loadPhoto")
+                .isSameAs(file);
+        assertThat(photo.contentType())
+                .as("the type comes from the key's extension; see StorageService.contentTypeForKey")
+                .isEqualTo("image/png");
+    }
+
+    @Test
+    void aMissingPhoto_neverTouchesStorage() {
+        when(incidentService.getPhotoKey(1L, 5L, false))
+                .thenThrow(new NotFoundException("PHOTO_NOT_FOUND", "Photo was not found"));
+
+        assertThatThrownBy(() -> photoService.loadPhoto(1L, 5L, false))
+                .as("no photo is a 404 before any storage call; see IncidentService.getPhotoKey")
+                .isInstanceOf(NotFoundException.class)
+                .extracting("code")
+                .isEqualTo("PHOTO_NOT_FOUND");
+        verifyNoInteractions(storageService);
     }
 }

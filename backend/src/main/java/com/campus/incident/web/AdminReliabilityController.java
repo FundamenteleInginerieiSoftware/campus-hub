@@ -35,7 +35,9 @@ public class AdminReliabilityController {
                     + " 1 failure. Units without failures are not listed. Rates use at least 10 hours of use.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "The report (not paged)"),
-        @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: days outside 30-365")
+        @ApiResponse(
+                responseCode = "400",
+                description = "VALIDATION_FAILED: days outside 30-365, or INVALID_PARAMETER: days is not a number")
     })
     public ReliabilityReportResponse report(
             @Parameter(description = "Window in days, 30 to 365") @RequestParam(defaultValue = "180") @Min(30) @Max(365)

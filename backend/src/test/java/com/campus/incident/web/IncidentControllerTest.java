@@ -400,7 +400,7 @@ class IncidentControllerTest {
     void getPhotoReturnsTheImage() throws Exception {
         when(currentUser.id()).thenReturn(1L);
         when(currentUser.isAdmin()).thenReturn(false);
-        when(incidentService.loadPhoto(100L, 1L, false))
+        when(incidentPhotoService.loadPhoto(100L, 1L, false))
                 .thenReturn(new IncidentPhoto(new ByteArrayResource(PNG_BYTES), "image/png"));
 
         mockMvc.perform(get("/api/v1/incidents/100/photo"))
@@ -417,7 +417,7 @@ class IncidentControllerTest {
     void getMissingPhotoReturns404() throws Exception {
         when(currentUser.id()).thenReturn(1L);
         when(currentUser.isAdmin()).thenReturn(false);
-        when(incidentService.loadPhoto(100L, 1L, false))
+        when(incidentPhotoService.loadPhoto(100L, 1L, false))
                 .thenThrow(new NotFoundException("PHOTO_NOT_FOUND", "Photo was not found"));
 
         mockMvc.perform(get("/api/v1/incidents/100/photo"))

@@ -58,8 +58,6 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.core.io.ByteArrayResource;
-import org.springframework.core.io.Resource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -1307,22 +1305,21 @@ class IncidentServiceTest {
         }
 
         @Test
-        void load_returnsTheFile_withTheTypeFromItsKey() {
+        void photoKey_isReturned_withoutLoadingTheFile() {
             givenIncident(withPhoto(1L, IncidentStatus.RESOLVED, NEW_KEY));
-            Resource file = new ByteArrayResource(new byte[] {1});
-            when(storageService.load(NEW_KEY)).thenReturn(file);
 
-            IncidentPhoto photo = incidentService.loadPhoto(1L, reporterId, false);
-
-            assertThat(photo.resource()).isSameAs(file);
-            assertThat(photo.contentType()).isEqualTo("image/png");
+            assertThat(incidentService.getPhotoKey(1L, reporterId, false))
+                    .as("the reporter gets the key of their photo; see IncidentService.getPhotoKey")
+                    .isEqualTo(NEW_KEY);
+            // The file is read by IncidentPhotoService.loadPhoto, after this transaction (5 Dec bug hunt).
+            verifyNoInteractions(storageService);
         }
 
         @Test
         void load_isA404_whenThereIsNoPhotoYet() {
             givenIncident(incident(1L, IncidentStatus.OPEN));
 
-            assertThatThrownBy(() -> incidentService.loadPhoto(1L, adminId, true))
+            assertThatThrownBy(() -> incidentService.getPhotoKey(1L, adminId, true))
                     .isInstanceOf(NotFoundException.class)
                     .extracting("code")
                     .isEqualTo("PHOTO_NOT_FOUND");
@@ -1333,7 +1330,7 @@ class IncidentServiceTest {
         void load_isA404_forAnotherStudent() {
             givenIncident(withPhoto(1L, IncidentStatus.OPEN, NEW_KEY));
 
-            assertThatThrownBy(() -> incidentService.loadPhoto(1L, 7L, false))
+            assertThatThrownBy(() -> incidentService.getPhotoKey(1L, 7L, false))
                     .isInstanceOf(NotFoundException.class)
                     .extracting("code")
                     .isEqualTo("INCIDENT_NOT_FOUND");
