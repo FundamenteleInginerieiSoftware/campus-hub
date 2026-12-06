@@ -5,7 +5,6 @@ import { searchReservations } from "../api/reservationDesk.ts";
 import type { Reservation } from "../api/reservations.ts";
 import {
   cameraMessage,
-  dayOf,
   defaultContactSubject,
   parsePositiveUserId,
   searchFor,
@@ -91,7 +90,7 @@ describe("todayInBucharest (reservationsDeskHelpers.ts): the default day of the 
   });
 });
 
-describe("timeOf and dayOf (reservationsDeskHelpers.ts): backend local times shown in the table", () => {
+describe("timeOf (reservationsDeskHelpers.ts): backend local times shown in the table", () => {
   it("timeOf keeps only hours and minutes", () => {
     expect(
       timeOf("2026-11-04T14:00:00"),
@@ -111,20 +110,6 @@ describe("timeOf and dayOf (reservationsDeskHelpers.ts): backend local times sho
       timeOf("2026-11-04"),
       'no "T" -> empty, not a crash; see reservationsDeskHelpers.timeOf',
     ).toBe("");
-  });
-
-  it("dayOf writes the date as DD.MM.YYYY", () => {
-    expect(
-      dayOf("2026-11-04T14:00:00"),
-      "ISO date -> day.month.year; see reservationsDeskHelpers.dayOf",
-    ).toBe("04.11.2026");
-  });
-
-  it("dayOf also accepts a date without a time", () => {
-    expect(
-      dayOf("2026-01-09"),
-      "the time part is optional; see reservationsDeskHelpers.dayOf",
-    ).toBe("09.01.2026");
   });
 });
 

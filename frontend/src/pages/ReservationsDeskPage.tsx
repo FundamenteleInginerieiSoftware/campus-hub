@@ -27,10 +27,11 @@ import ContactUserModal from '../components/ContactUserModal.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import ReportIncidentModal from '../components/ReportIncidentModal.tsx'
+// The desk shows dates in Stefania's shared app format (format/dates.ts, 5 Dec design review F6).
+import { formatDate } from '../format/dates.ts'
 import PagedTable, { type Column } from '../components/PagedTable.tsx'
 import { VerifiedMark, VerifyStudentDialog } from './ReservationsDeskParts.tsx'
 import {
-  dayOf,
   defaultContactSubject,
   parsePositiveUserId,
   searchFor,
@@ -389,7 +390,7 @@ export default function ReservationsDeskPage() {
             {timeOf(r.startTime)} – {timeOf(r.endTime)}
           </Text>
           <Text size="xs" c="dimmed">
-            {dayOf(r.startTime)} · #{r.id}
+            {formatDate(r.startTime)} · #{r.id}
           </Text>
         </div>
       ),
