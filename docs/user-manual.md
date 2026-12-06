@@ -1,6 +1,7 @@
 # User Manual: Campus Equipment & Incident Hub
 
 **Author:** Vișan Ștefania (frontend lead) · **Applies to:** `main` on 7 Dec 2026 (feature freeze), locally and on AWS
+
 **Who it is for:** students who book lab equipment, and lab admins who run the desk. No technical knowledge needed.
 
 The pictures are in `docs/screenshots/manual/` (light mode; desktop, plus one phone picture per part). Every screen also works on a phone and in dark mode (the sun/moon button, top right).
