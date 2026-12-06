@@ -1,6 +1,6 @@
 # Demo script: the M2 chain (#405)
 
-**Owner:** Stefania (leads the demo). **AWS:** Matei. **Rehearsals:** Thu 3 Dec on AWS, then a second one before the teacher demo (Mon 7 Dec).
+**Owner:** Stefania (leads the demo). **AWS:** Matei. **Rehearsals:** Thu 3 Dec on AWS; Sun 6 Dec Matei ran the M2 chain on AWS before the `v0.2.0` tag (`documentation/Necula_Matei/112-aws-rehearsal-6-dec.md`); the second full rehearsal, with the break-it drill, by Fri 11 Dec.
 **Length:** ~8 minutes for the chain, then questions.
 
 One story, two browsers, every module on screen: a student books, the equipment breaks while another booking is coming up, the engine moves that booking by itself, the student is told, and the admin can see what happened and why.
