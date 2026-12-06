@@ -1,6 +1,6 @@
 # Incidents, User Administration & Frontend (Vișan Ștefania)
 
-**Author:** Vișan Ștefania (Member 4: incidents, user administration, frontend lead, CI) · **State of the code:** `main` on 3 Dec 2026, plus my open PRs #427, #428, #440, #441 (e-mail switch, error texts, forgot-password link, My account page)
+**Author:** Vișan Ștefania (Member 4: incidents, user administration, frontend lead, CI) · **State of the code:** `main` on 6 Dec 2026 (after M2 `v0.2.0` and the post-freeze merges), plus my open #536 (two colour fixes)
 **Scope:** the `incident` module (reports, triage, photos, equipment reliability), the admin user endpoints (`user/admin`), `CurrentUser` (`common.security`), and the React frontend (scaffold, API client, routing, error texts, the incident and admin pages).
 
 Everything below was checked against the code, the Flyway migrations and the tests on `main`. Diagrams: `docs/diagrams/incident-lifecycle.mmd` (incident states), `docs/diagrams/use-case.puml` (use cases).
@@ -14,8 +14,8 @@ A student who finds a broken oscilloscope should not have to email anyone. They 
 1. **Report:** a student (or an admin at the desk) describes the problem and picks a severity.
 2. **Take it out of use:** a serious report (`HIGH`, `CRITICAL`) makes the asset `UNDER_MAINTENANCE` at once, so nobody can book it.
 3. **Start the reassignment:** after the report is saved, an `AssetDamagedEvent` goes out; Calin's engine moves the future bookings of that unit to a twin (Observer pattern).
-4. **Triage:** an admin starts the repair, then resolves or rejects the report; the reporter is told how it ended.
-5. **Learn from it:** the Equipment health page lists units that keep breaking, using real hours of use.
+4. **Triage:** an admin works through the queue, most urgent first, starts the repair, then resolves or rejects the report; the reporter is told how it ended.
+5. **Learn from it:** the Equipment health page lists units that keep breaking, using real hours of use and the students' "Was it working?" answers.
 
 ### Business rules
 
@@ -27,6 +27,8 @@ A student who finds a broken oscilloscope should not have to email anyone. They 
 | Report, resolve and reject lock the asset row first (`CatalogApi.lockForBooking`) | Without the lock, a report and a resolve at the same moment could leave an asset `AVAILABLE` with an open incident | `IncidentService`, bug fixed in the #108 review |
 | Someone else's incident answers `404 INCIDENT_NOT_FOUND`, not 403 | A 403 would confirm that the id exists | `IncidentService.getIncident`, `loadPhoto` |
 | A report is linked to the asset's current check-out only when its holder or an admin reports it (#394) | Shows which booking the damage came from, without revealing another student's booking | `currentCheckoutToLink`, Calin's `ReservationApi.findCurrentCheckout` |
+| The admin queue shows `OPEN` and `IN_REPAIR` most urgent first: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, then the report that waited longest; finished tabs stay newest first (#514) | The queue is the admin's to-do list; severity is stored as text, so a `CASE` gives each value its rank (alphabetical order would put `LOW` before `MEDIUM`) | `IncidentSpecifications.mostUrgentFirst`, `IncidentFlowIT` |
+| `reporterId` filter on the admin queue, linked from the Users page (#514) | From a user straight to their reports, without a second endpoint; optional filters as Criteria predicates, not `(:param is null or ...)` JPQL | `IncidentSpecifications.adminQueue` |
 | Every state change is audited (`INCIDENT_REPORTED`, `INCIDENT_REPAIR_STARTED`, `INCIDENT_RESOLVED`, `INCIDENT_REJECTED`, `INCIDENT_PHOTO_ADDED`, `INCIDENT_PHOTO_REPLACED`) | The admin audit log shows who did what | `IncidentService.audit`, Liviu's `AuditService` |
 
 ---
@@ -64,6 +66,7 @@ Calin's listener receives it **after the transaction commits** (`@TransactionalE
 | Storage | Through Liviu's `StorageService`: local disk in dev, S3 in prod (Matei). The storage key never leaves the server: responses only say `hasPhoto` (#412) |
 | Viewing | `GET /api/v1/incidents/{id}/photo` runs the same owner check as the incident itself |
 | Replacing | The old file is deleted **after the commit**; if the commit outcome is unknown, both files are kept and a warning is logged (#368), so a database row never points to a deleted file |
+| Outside the DB transaction | `IncidentPhotoService` (no `@Transactional`) checks the incident in a short read, stores the file, then saves the key in a short transaction, so a slow 5 MB upload to S3 never holds a database connection; a failure deletes the new file (#493, `IncidentPhotoTransactionBoundaryIT`) |
 | Phone photos | The frontend shrinks photos above 1.5 MB to at most 1600 px, JPEG 0.85, respecting the EXIF rotation (`photoResize.ts`), and offers **Take photo** (opens the phone camera) and **Choose file** (#419) |
 
 ---
@@ -88,6 +91,9 @@ The message is registered with `TransactionSynchronization.afterCommit`, so a re
 | Compared with its twins | the unit's rate ÷ the rate of the **other** units of the same model | The unit is left out of its own baseline, otherwise a lemon hides inside its own average |
 | `INSPECT` | 3+ failures, or 2+ failures and at least 2× its twins | One unlucky incident never marks a unit for inspection |
 | `WATCH` | any other unit with a failure | Visible, but not alarming |
+| `*` after "Per 100 h" | under 10 hours of use | A few hours make the rate jump; the star tells the admin to read it with care (#505) |
+
+**"Was it working?" (#409, #490).** After a return the student can answer with a thumbs up or down (and a note). One answer per booking (`return_feedback`, `UNIQUE reservation_id`, a second one is `409 FEEDBACK_ALREADY_GIVEN`); someone else's booking is `404`, because Calin's `ReservationApi.findById` does not check the owner and `ReturnFeedbackService` does. A thumbs down shows on Equipment health as **Complaints / 100 h**, but never changes INSPECT/WATCH: a complaint is a hint, an incident is a fact.
 
 ---
 
@@ -115,29 +121,31 @@ Stack: React 19, TypeScript, Vite, Mantine 9, React Router. One origin with the 
 | Piece | What it does |
 |---|---|
 | `api/client.ts` (`apiFetch`) | Adds the token, sends JSON, turns every error into an `ApiError` with the backend's `code`. On a 401 it logs out **only if the token that failed is still the saved one**, so a late answer for an old token can't log out a fresh login (#425) |
+| `theme.ts`, `theme.css` | The team colour rules (5 Dec, `docs/modules/frontend.md`): one navy palette for every dark-mode surface, status badges as tinted chips, secondary buttons as tinted outlines, one filled campus-blue main action per area, contrast checked for every colour (#473, #504); badges in sentence case at 12 px and readable placeholders (#519) |
+| `format/dates.ts` | The app's one date format, "3 Nov 2026, 14:05", read from the backend's campus time as text, so no browser time zone can move it (#519) |
 | `api/errorMessages.ts` | Maps every backend `code` (68 of them) to a sentence a student understands; checked against all codes thrown in the backend and listed in the API contract (#393) |
 | `AuthProvider`, `RequireAuth`, `RequireAdmin` | Keep the user logged in across reloads; a backend that is down on startup shows **Try again** instead of logging out (#142); after login you return to the page you asked for, query string included (#421) |
-| `AppLayout`, `navigation.ts` | Side menu per role, top bar, theme switch, live notification toasts mounted once (#345) |
+| `AppLayout`, `navigation.ts` | Side menu per role, top bar, theme switch, live toasts and the notification bell mounted once (#345, #489); on a phone the menu has a close button and Escape (#505); after login each role only returns to pages it has (`canReturnTo`, #505) |
 | `PageHeader`, `ErrorAlert` and other components | One look for all pages, following the prototype |
 
 ### My pages
 
 | Page | Route | Notes |
 |---|---|---|
-| Login, Register | `/login`, `/register` | Password rules shared with the backend (72-byte BCrypt limit); "Forgot password?" link to Matei's reset pages (#440) |
+| Login, Register | `/login`, `/register` | Password rules shared with the backend (72-byte BCrypt limit); our own messages under empty fields (#505); "Forgot password?" link to Matei's reset pages (#440); test-account buttons in development (#521) |
 | My account | `/account` | Name, e-mail, role, member since, change password, e-mail switch (#431) |
 | My incidents + Report a problem | `/incidents` | Report form with photo, prefilled from a booking or the desk (`?assetId=`) |
-| Incident details | `/incidents/:id` | Photo, history, linked booking, admin actions |
-| Incident queue | `/admin/incidents` | Filter by status, triage |
-| Reassignment log | `/admin/reassignments` | Every automatic move or cancel, linked to its incident |
-| Equipment health | `/admin/reliability` | INSPECT / WATCH units, "How is this calculated?" |
-| Users | `/admin/users` | Search, enable/disable, role |
+| Incident details | `/incidents/:id` | Photo, history, linked booking, admin actions; for admins **Affected bookings**: which bookings this report moved or cancelled, and whose (#524) |
+| Incident queue | `/admin/incidents` | Status tabs, most urgent first on Open / In repair, triage, Contact the reporter (#489); `?reporterId=` shows one user's reports with a banner (#514) |
+| Reassignment log | `/admin/reassignments` | Every automatic move or cancel, linked to its incident; Student column and All / Moved / Cancelled filter, links to the Reservations desk filtered to that student (#524) |
+| Equipment health | `/admin/reliability` | INSPECT / WATCH units, complaints, `*` under 10 h, "How is this calculated?" |
+| Users | `/admin/users` | Search, enable/disable, role; **Reports** and **Bookings** links per user (#514, #524) |
 
-As frontend lead I also reviewed every frontend PR of the team, so their pages follow the same API client, error texts and layout.
+As frontend lead I also reviewed every frontend PR of the team, so their pages follow the same API client, error texts and layout. On 5 Dec I ran a design critique of the whole app and axe-core scans (light, dark, 390 px) and split the findings per owner in `docs/design-review-2026-12-05.md`; my own findings (F1, F6, F8, F12, F16, F17, F23, F25, F27–F29, F38, F40, F41, F44–F46) are fixed, F37 (Login panel content) is kept as it is by choice.
 
 ### CI
 
-`ci.yml` (mine together with Matei) runs `npm ci`, lint, type check and build for the frontend on every PR next to the backend build. In #269 I removed the `hashFiles` guards that could silently skip those steps.
+`ci.yml` (mine together with Matei) runs `npm ci`, lint, Vitest (`npm test`, #491), type check and build for the frontend on every PR next to the backend build. In #269 I removed the `hashFiles` guards that could silently skip those steps.
 
 ---
 
@@ -146,12 +154,17 @@ As frontend lead I also reviewed every frontend PR of the team, so their pages f
 | Test class | What it proves | `@Test` methods |
 |---|---|---|
 | `IncidentReportTest` | Every allowed and refused state transition | 12 |
-| `IncidentServiceTest` | Business rules with Mockito (limits, asset release, link to check-out, notifications after commit) | 70 |
+| `IncidentServiceTest` | Business rules with Mockito (limits, asset release, link to check-out, notifications after commit, queue order per tab, `reporterId` check) | 72 |
 | `IncidentControllerTest`, `AdminIncidentControllerTest` | Status codes, security, `ProblemDetail` bodies | 23 + 20 |
-| `IncidentFlowIT` | Whole flow on PostgreSQL through HTTP | 21 |
+| `IncidentFlowIT` | Whole flow on PostgreSQL through HTTP, incl. most-urgent-first order and the `reporterId` filter | 23 |
 | `IncidentQuotaConcurrencyIT`, `IncidentResolveConcurrencyIT` | Two threads at once: the limit of 3 and the asset release stay correct | 1 + 1 |
-| `ReliabilityCalculatorTest`, `ReliabilityServiceTest`, `AdminReliabilityControllerTest` | Hand-computed reliability numbers, one catalog query | 23 + 9 + 7 |
-| `AdminUserServiceTest`, `AdminUserControllerTest`, `AdminUserFlowIT`, `AdminUserConcurrencyIT` | Self-protection, last admin, disable event, races | 25 + 17 + 15 + 2 |
+| `IncidentPhotoServiceTest`, `IncidentPhotoTransactionBoundaryIT` | The upload stays outside the transaction, and every rollback case cleans up the new file | 4 + 1 |
+| `ReliabilityCalculatorTest`, `ReliabilityServiceTest`, `AdminReliabilityControllerTest` | Hand-computed reliability numbers, one catalog query | 23 + 10 + 7 |
+| `ReturnFeedbackServiceTest`, `ReturnFeedbackControllerTest` | One answer per booking, owner check, 404 / 409 | 7 + 7 |
+| `AdminUserServiceTest`, `AdminUserControllerTest`, `AdminUserFlowIT`, `AdminUserConcurrencyIT` | Self-protection, last admin, disable event, races | 25 + 17 + 16 + 2 |
+| Vitest (frontend, `npm test`) | Pure helpers: error texts, incident labels, dates, login return pages, reassignment log filters (mine), plus teammates' booking and desk helpers | 80 tests in 13 files |
+
+(Counts are `@Test` / `@ParameterizedTest` methods in each class on `main`, 6 Dec; a parameterized method runs more than once.)
 
 Every assertion carries a message naming the rule and the method that owns it (AGENTS §5), so a test the professor breaks at the defense says what broke. The browser side, which these tests can't see, is covered by the manual checklist `docs/testing/e2e-checklist.md`.
 
@@ -159,6 +172,6 @@ Every assertion carries a message naming the rule and the method that owns it (A
 
 ## 10. What I would do differently
 
-- **Frontend tests:** there is no Vitest yet (#397, after 7 Dec); the pages are checked by hand with the E2E checklist.
+- **Frontend tests:** Vitest covers the pure helpers (#491), but no page is tested in a browser automatically; the pages are checked by hand with the E2E checklist and axe-core scans. Component tests (React Testing Library) would be the next step.
 - **One language:** the app is in English; the RO/EN choice for the whole app (#140) is still open.
 - **Photos:** one photo per incident is enough for the demo; several photos would need a separate table.
