@@ -4,6 +4,13 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
+
+import {
+  buildSampleDamagePng,
+  findPlaywrightModule,
+  createBrowserDriver,
+} from '../driver.mjs';
 
 import {
   DEMO_SERIALS,
@@ -1905,5 +1912,539 @@ describe('api.mjs', () => {
       controller.destroy();
       await mock.stop();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task 3: driver.mjs optional Playwright live browser driver tests
+// ---------------------------------------------------------------------------
+
+function parsePngChunks(buf) {
+  const chunks = [];
+  let offset = 8;
+  while (offset + 8 <= buf.length) {
+    const len = buf.readUInt32BE(offset);
+    const type = buf.subarray(offset + 4, offset + 8).toString('ascii');
+    const data = buf.subarray(offset + 8, offset + 8 + len);
+    const crc = buf.readUInt32BE(offset + 8 + len);
+    chunks.push({ type, data, crc });
+    offset += 12 + len;
+  }
+  return chunks;
+}
+
+function createFakePlaywright({
+  reportIncidentNotice = 'Incident #77 reported. The equipment is out of use.',
+  emitToastOnReport = true,
+  toastText = 'Reservation Reassigned: Your reservation #202 has been moved from Rigol DS1054Z Digital Oscilloscope 1 to Rigol DS1054Z Digital Oscilloscope 2',
+  movedInitiallyVisible = true,
+  toastWaitDelayMs = 15,
+} = {}) {
+  const events = [];
+  const launches = [];
+  const initScripts = [];
+  const uploads = [];
+  let closedA = false;
+  let closedB = false;
+
+  let dialogOpenB = false;
+  let resolveModalOpenB = false;
+  let dialogOpenA = false;
+  let reportedNoticeVisibleB = false;
+  let returnNoticeVisibleB = false;
+  let resolvedNoticeVisibleB = false;
+  let movedVisibleA = movedInitiallyVisible;
+  let toastTriggeredA = false;
+  let toastWaitersA = [];
+
+  function triggerToastA() {
+    toastTriggeredA = true;
+    const waiting = toastWaitersA.splice(0);
+    for (const w of waiting) w.resolve();
+  }
+
+  function makePage(side) {
+    let currentUrl = 'about:blank';
+    const closeHandlers = [];
+
+    function makeLocator(kind, arg, opts = {}) {
+      const selDesc = `${side}:${kind}:${String(arg)}${opts?.name ? `[name=${String(opts.name)}]` : ''}${opts?.hasText ? `[hasText=${String(opts.hasText)}]` : ''}`;
+      return {
+        first() {
+          return makeLocator(kind, arg, { ...opts, pos: 'first' });
+        },
+        last() {
+          return makeLocator(kind, arg, { ...opts, pos: 'last' });
+        },
+        locator(subKind, subOpts) {
+          return makeLocator('sub', `${selDesc}->${subKind}`, subOpts);
+        },
+        getByLabel(lbl) {
+          return makeLocator('label', `${selDesc}->${String(lbl)}`);
+        },
+        getByRole(role, roleOpts = {}) {
+          return makeLocator('role', `${selDesc}->${role}`, roleOpts);
+        },
+        getByText(txt) {
+          return makeLocator('text', `${selDesc}->${String(txt)}`);
+        },
+        async fill(value) {
+          events.push({ side, action: 'fill', target: selDesc, value });
+        },
+        async click() {
+          events.push({ side, action: 'click', target: selDesc });
+          const optName = opts?.name instanceof RegExp ? opts.name.source : String(opts?.name ?? '');
+          if (side === 'B') {
+            if (/Report damage for Rigol DS1054Z Digital Oscilloscope 1/i.test(optName)) {
+              dialogOpenB = true;
+            }
+            if (String(arg).endsWith('->button') && optName === 'Report') {
+              dialogOpenB = false;
+              reportedNoticeVisibleB = Boolean(reportIncidentNotice);
+              if (emitToastOnReport) {
+                setTimeout(triggerToastA, toastWaitDelayMs);
+              }
+            }
+            if (/Return Rigol DS1054Z Digital Oscilloscope 1/i.test(optName)) {
+              returnNoticeVisibleB = true;
+            }
+            if (kind === 'role' && arg === 'button' && /Resolve/i.test(optName)) {
+              resolveModalOpenB = true;
+            }
+            if (String(arg).endsWith('->button') && /Resolve/i.test(optName)) {
+              resolveModalOpenB = false;
+              resolvedNoticeVisibleB = true;
+            }
+          }
+          if (side === 'A') {
+            if (/Report.*Rigol DS1054Z Digital Oscilloscope 1/i.test(optName)) {
+              currentUrl = 'https://demo.example.com/incidents?assetId=1';
+              dialogOpenA = true;
+            }
+          }
+        },
+        async setInputFiles(fileSpec) {
+          events.push({ side, action: 'setInputFiles', target: selDesc, name: fileSpec?.name, mimeType: fileSpec?.mimeType });
+          uploads.push(fileSpec);
+        },
+        async waitFor(waitOpts = {}) {
+          events.push({ side, action: 'waitFor', target: selDesc });
+          if (side === 'A' && String(arg).includes('.mantine-Notification-root')) {
+            if (toastTriggeredA) return;
+            await new Promise((resolve, reject) => {
+              const timeoutMs = waitOpts?.timeout ?? 500;
+              const timer = setTimeout(() => {
+                toastWaitersA = toastWaitersA.filter((w) => w.resolve !== onDone);
+                reject(new Error('Timeout waiting for notification toast'));
+              }, Math.min(timeoutMs, 120));
+              function onDone() {
+                clearTimeout(timer);
+                resolve();
+              }
+              toastWaitersA.push({ resolve: onDone });
+            });
+            return;
+          }
+          if (side === 'A' && /Moved from/i.test(String(arg))) {
+            if (!movedVisibleA) throw new Error('Moved from not visible yet');
+          }
+        },
+        async isVisible() {
+          if (side === 'B') {
+            if (kind === 'role' && arg === 'dialog') return dialogOpenB || resolveModalOpenB;
+            if (String(arg).endsWith('->What is wrong?')) return dialogOpenB;
+            if (kind === 'text' && /Incident #/i.test(String(arg))) return reportedNoticeVisibleB;
+            if (kind === 'text' && /returned/i.test(String(arg))) return returnNoticeVisibleB;
+            if (kind === 'text' && /resolved/i.test(String(arg))) return resolvedNoticeVisibleB;
+          }
+          if (side === 'A') {
+            const optName = opts?.name instanceof RegExp ? opts.name.source : String(opts?.name ?? '');
+            if (kind === 'role' && arg === 'dialog') return dialogOpenA;
+            if (String(arg).includes('.mantine-Notification-root')) return toastTriggeredA;
+            if (kind === 'text' && /Moved from/i.test(String(arg))) return movedVisibleA;
+            if (kind === 'role' && arg === 'link' && /Report.*Rigol/i.test(optName)) {
+              return currentUrl.includes('/reservations');
+            }
+          }
+          return true;
+        },
+        async textContent() {
+          if (side === 'B' && String(arg).includes('Incident #')) {
+            return reportIncidentNotice;
+          }
+          if (side === 'A' && String(arg).includes('.mantine-Notification-root')) {
+            return toastTriggeredA ? toastText : null;
+          }
+          return '';
+        },
+      };
+    }
+
+    const page = {
+      setDefaultTimeout() {},
+      url() {
+        return currentUrl;
+      },
+      isClosed() {
+        return side === 'A' ? closedA : closedB;
+      },
+      on(ev, fn) {
+        if (ev === 'close') closeHandlers.push(fn);
+      },
+      async goto(url) {
+        currentUrl = url;
+        events.push({ side, action: 'goto', url });
+      },
+      async reload() {
+        movedVisibleA = true;
+        events.push({ side, action: 'reload', url: currentUrl });
+      },
+      async bringToFront() {
+        events.push({ side, action: 'bringToFront' });
+      },
+      async waitForURL(pred) {
+        currentUrl = 'https://demo.example.com/catalog';
+        events.push({ side, action: 'waitForURL', passed: pred(new URL(currentUrl)) });
+      },
+      async waitForResponse(pred) {
+        events.push({ side, action: 'waitForResponse', matched: pred({ url: () => 'https://demo.example.com/api/v1/live/stream' }) });
+        return { url: () => 'https://demo.example.com/api/v1/live/stream' };
+      },
+      async close() {
+        if (side === 'A') closedA = true;
+        else closedB = true;
+        for (const fn of closeHandlers) fn();
+      },
+      getByLabel(lbl) {
+        return makeLocator('label', lbl);
+      },
+      getByRole(role, opts) {
+        return makeLocator('role', role, opts);
+      },
+      getByText(txt) {
+        return makeLocator('text', txt);
+      },
+      locator(sel, opts) {
+        return makeLocator('locator', sel, opts);
+      },
+    };
+    return page;
+  }
+
+  let launchCount = 0;
+  const pw = {
+    chromium: {
+      async launch(launchOpts) {
+        const side = launchCount === 0 ? 'A' : 'B';
+        launchCount += 1;
+        launches.push({ side, launchOpts });
+        const disconnectedHandlers = [];
+        let browserClosed = false;
+        const page = makePage(side);
+        const context = {
+          async addInitScript(fn, arg) {
+            initScripts.push({ side, fn, arg });
+          },
+          async newPage() {
+            return page;
+          },
+          async close() {
+            await page.close();
+          },
+        };
+        return {
+          on(ev, fn) {
+            if (ev === 'disconnected') disconnectedHandlers.push(fn);
+          },
+          async newContext(ctxOpts) {
+            launches[launches.length - 1].ctxOpts = ctxOpts;
+            return context;
+          },
+          async close() {
+            if (browserClosed) return;
+            browserClosed = true;
+            await page.close();
+            events.push({ side, action: 'browser.close' });
+            for (const fn of disconnectedHandlers) fn();
+          },
+        };
+      },
+    },
+  };
+
+  return {
+    pw,
+    events,
+    launches,
+    initScripts,
+    uploads,
+    simulateManualCloseA() {
+      closedA = true;
+    },
+    simulateManualCloseB() {
+      closedB = true;
+    },
+  };
+}
+
+describe('driver.mjs', () => {
+  it('buildSampleDamagePng() produces a valid 160x100 PNG buffer with IHDR, IDAT, IEND and valid CRC32', () => {
+    const png = buildSampleDamagePng();
+    assert.ok(Buffer.isBuffer(png));
+    assert.ok(png.length > 100);
+    assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    const chunks = parsePngChunks(png);
+    const types = chunks.map((c) => c.type);
+    assert.equal(types[0], 'IHDR');
+    assert.ok(types.includes('IDAT'));
+    assert.equal(types[types.length - 1], 'IEND');
+
+    const ihdr = chunks[0].data;
+    assert.equal(ihdr.readUInt32BE(0), 160);
+    assert.equal(ihdr.readUInt32BE(4), 100);
+
+    // Every chunk CRC32 must match IEEE CRC32(type + data)
+    for (const c of chunks) {
+      const expected = zlib.crc32(Buffer.concat([Buffer.from(c.type, 'ascii'), c.data])) >>> 0;
+      assert.equal(c.crc, expected, `Invalid CRC for ${c.type}`);
+    }
+
+    // Compressed scanlines must inflate cleanly (100 rows * (1 filter + 160*3 RGB))
+    const idatBuf = Buffer.concat(chunks.filter((c) => c.type === 'IDAT').map((c) => c.data));
+    const inflated = zlib.inflateSync(idatBuf);
+    assert.equal(inflated.length, 100 * (1 + 160 * 3));
+  });
+
+  it('findPlaywrightModule() returns null when absent and resolves files or directories containing index.mjs/js', async () => {
+    assert.equal(findPlaywrightModule(['/nonexistent-path-xyz']), null);
+
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cockpit-pw-'));
+    try {
+      const filePath = path.join(tmpDir, 'custom-playwright.mjs');
+      await fs.writeFile(filePath, 'export const chromium = {};\n', 'utf8');
+      assert.equal(findPlaywrightModule(['/nonexistent-path-xyz', filePath]), filePath);
+
+      const modDir = path.join(tmpDir, 'pw-dir');
+      await fs.mkdir(modDir);
+      const indexJs = path.join(modDir, 'index.js');
+      await fs.writeFile(indexJs, 'module.exports = {};\n', 'utf8');
+      assert.equal(findPlaywrightModule([modDir]), indexJs);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('reports unavailable cleanly when Playwright is missing and rejects launchWindows without crashing driveStep', async () => {
+    const driver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'secret-admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'secret-student-password',
+      }),
+      getState: async () => ({}),
+      searchPaths: ['/nonexistent-path-xyz'],
+    });
+
+    const st = driver.getDriverStatus();
+    assert.equal(st.available, false);
+    assert.equal(st.playwrightPath, null);
+    assert.equal(st.launched, false);
+    assert.equal(st.windowAOpen, false);
+    assert.equal(st.windowBOpen, false);
+
+    await assert.rejects(() => driver.launchWindows(), /Playwright not found/i);
+
+    const step1 = await driver.driveStep(1);
+    assert.equal(step1.ok, false);
+    assert.match(step1.message, /not open|launch/i);
+
+    // Step 4 is a presenter pause (window: NONE) so it still succeeds gracefully
+    const step4 = await driver.driveStep(4);
+    assert.equal(step4.ok, true);
+  });
+
+  it('drives launch, manual close detection, Step 3 PNG+toast race, Step 5, Step 11, and closeWindows with mock Playwright', async () => {
+    const fake = createFakePlaywright();
+    const logs = [];
+    const driver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com/',
+        adminEmail: 'secret.admin@campus.test',
+        adminPassword: 'SuperSecretAdminPassword!',
+        studentEmail: 'secret.student@campus.test',
+        studentPassword: 'SuperSecretStudentPassword!',
+      }),
+      getState: async () => ({
+        detectedStepProgress: { incidentId: 77 },
+        openIncidents: [{ id: 77 }],
+      }),
+      onLog: (entry) => logs.push(entry),
+      loadPlaywright: async () => fake.pw,
+    });
+
+    assert.equal(driver.getDriverStatus().available, true);
+
+    const launchedStatus = await driver.launchWindows();
+    assert.equal(launchedStatus.launched, true);
+    assert.equal(launchedStatus.windowAOpen, true);
+    assert.equal(launchedStatus.windowBOpen, true);
+    assert.equal(fake.launches.length, 2);
+    assert.equal(fake.launches[0].launchOpts.headless, false);
+    assert.ok(fake.launches[0].launchOpts.args.includes('--window-position=0,0'));
+    assert.ok(fake.launches[1].launchOpts.args.includes('--window-position=960,0'));
+
+    // Both contexts receive the email masker init script + CSS text-security disc rule
+    assert.equal(fake.initScripts.length, 2);
+    for (const script of fake.initScripts) {
+      assert.match(script.fn.toString(), /-webkit-text-security:disc/);
+      assert.deepEqual(script.arg.pairs, [
+        ['secret.student@campus.test', 'student@demo'],
+        ['secret.admin@campus.test', 'admin@demo'],
+      ]);
+    }
+
+    // Logs must never contain raw emails or passwords
+    const logDump = JSON.stringify(logs);
+    assert.equal(logDump.includes('SuperSecretAdminPassword!'), false);
+    assert.equal(logDump.includes('SuperSecretStudentPassword!'), false);
+    assert.equal(logDump.includes('secret.admin@campus.test'), false);
+    assert.equal(logDump.includes('secret.student@campus.test'), false);
+
+    // Step 3 (self-sufficient: opens Report dialog if not yet open, starts A toast watch BEFORE Report click, attaches PNG)
+    const s3 = await driver.driveStep(3);
+    assert.equal(s3.ok, true);
+    assert.equal(s3.incidentId, '77');
+    assert.equal(driver.getDriverStatus().lastIncidentId, '77');
+
+    assert.equal(fake.uploads.length, 1);
+    assert.equal(fake.uploads[0].name, 'cracked-display.png');
+    assert.equal(fake.uploads[0].mimeType, 'image/png');
+    assert.deepEqual([...fake.uploads[0].buffer.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    const toastWatchIdx = fake.events.findIndex(
+      (e) => e.side === 'A' && e.action === 'waitFor' && e.target.includes('.mantine-Notification-root'),
+    );
+    const reportClickIdx = fake.events.findIndex(
+      (e) => e.side === 'B' && e.action === 'click' && e.target.includes('->button[name=Report]'),
+    );
+    assert.ok(toastWatchIdx >= 0, 'Window A toast watcher should be started in Step 3');
+    assert.ok(reportClickIdx > toastWatchIdx, 'Window A toast watcher must start BEFORE clicking Report');
+
+    // Step 5 awaits/reports the live reassignment toast
+    const s5 = await driver.driveStep(5);
+    assert.equal(s5.ok, true);
+    assert.equal(s5.toastSeen, true);
+    assert.equal(driver.getDriverStatus().lastToastSeen, true);
+    assert.match(driver.getDriverStatus().lastToastText, /Reservation Reassigned/);
+
+    // Step 11 navigates to /incidents/77, clicks Resolve, fills 'Replaced the display', confirms Resolve
+    const s11 = await driver.driveStep(11);
+    assert.equal(s11.ok, true);
+    assert.equal(s11.incidentId, '77');
+    assert.ok(fake.events.some((e) => e.side === 'B' && e.action === 'goto' && e.url === 'https://demo.example.com/incidents/77'));
+    assert.ok(fake.events.some((e) => e.side === 'B' && e.action === 'fill' && e.value === 'Replaced the display'));
+    assert.ok(fake.events.some((e) => e.side === 'B' && e.action === 'click' && e.target.includes('->button[name=') && e.target.includes('Resolve')));
+
+    // Simulate presenter manually closing Window A
+    fake.simulateManualCloseA();
+    const afterCloseA = driver.getDriverStatus();
+    assert.equal(afterCloseA.windowAOpen, false);
+    assert.equal(afterCloseA.windowBOpen, true);
+    assert.equal(afterCloseA.launched, true);
+
+    const step1AfterClose = await driver.driveStep(1);
+    assert.equal(step1AfterClose.ok, false);
+    assert.match(step1AfterClose.message, /not open/i);
+
+    await driver.closeWindows();
+    const afterCloseAll = driver.getDriverStatus();
+    assert.equal(afterCloseAll.launched, false);
+    assert.equal(afterCloseAll.windowAOpen, false);
+    assert.equal(afterCloseAll.windowBOpen, false);
+    assert.equal(afterCloseAll.lastIncidentId, null);
+    assert.equal(afterCloseAll.lastToastSeen, false);
+  });
+
+  it('drives remaining steps (1, 2, 6, 7, 8, 9, 10, 12), variants (simulator, student-report), and invalid steps safely', async () => {
+    const fake = createFakePlaywright({
+      reportIncidentNotice: 'Saved without id text',
+      emitToastOnReport: false,
+      movedInitiallyVisible: false,
+    });
+    const driver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-password',
+      }),
+      getState: async () => ({
+        detectedStepProgress: { incidentId: 91 },
+        openIncidents: [{ id: 91 }],
+      }),
+      loadPlaywright: async () => fake.pw,
+    });
+
+    await driver.launchWindows();
+
+    // Invalid step numbers never throw
+    assert.equal((await driver.driveStep(0)).ok, false);
+    assert.equal((await driver.driveStep(13)).ok, false);
+    assert.equal((await driver.driveStep(2.5)).ok, false);
+
+    // Step 1 keeps Window A on /reservations without unnecessary reload
+    const gotosBeforeS1 = fake.events.filter((e) => e.side === 'A' && e.action === 'goto').length;
+    assert.equal((await driver.driveStep(1)).ok, true);
+    const gotosAfterS1 = fake.events.filter((e) => e.side === 'A' && e.action === 'goto').length;
+    assert.equal(gotosAfterS1, gotosBeforeS1);
+
+    // Step 2 opens Report damage dialog on Window B
+    assert.equal((await driver.driveStep(2)).ok, true);
+
+    // Step 3 falls back to getState() incidentId when notice lacks #N
+    const s3 = await driver.driveStep(3);
+    assert.equal(s3.ok, true);
+    assert.equal(s3.incidentId, '91');
+
+    // Step 5 when toast did not fire reports toastSeen: false cleanly
+    const s5 = await driver.driveStep(5);
+    assert.equal(s5.ok, true);
+    assert.equal(s5.toastSeen, false);
+
+    // Step 6 reloads once when Moved from is not initially visible
+    assert.equal((await driver.driveStep(6)).ok, true);
+    assert.ok(fake.events.some((e) => e.side === 'A' && e.action === 'reload'));
+
+    // Steps 7, 8, 9, 10, 12
+    const s7 = await driver.driveStep(7);
+    assert.equal(s7.ok, true);
+    assert.ok(fake.events.some((e) => e.side === 'B' && e.action === 'goto' && e.url.endsWith('/incidents/91')));
+
+    assert.equal((await driver.driveStep(8)).ok, true);
+    assert.ok(fake.events.some((e) => e.side === 'B' && e.action === 'click' && /Return Rigol DS1054Z Digital Oscilloscope 1/i.test(e.target)));
+
+    assert.equal((await driver.driveStep(9)).ok, true);
+    assert.ok(fake.events.some((e) => e.side === 'B' && e.action === 'goto' && e.url.endsWith('/admin/reassignments')));
+
+    assert.equal((await driver.driveStep(10)).ok, true);
+    assert.ok(fake.events.some((e) => e.side === 'B' && e.action === 'goto' && e.url.endsWith('/admin/reliability')));
+
+    assert.equal((await driver.driveStep(12)).ok, true);
+
+    // Variants: simulator (Window B) & student-report (Window A)
+    assert.equal((await driver.driveVariant('simulator')).ok, true);
+    assert.ok(fake.events.some((e) => e.side === 'B' && e.action === 'goto' && e.url.endsWith('/admin/maintenance-simulator')));
+
+    assert.equal((await driver.driveVariant('student-report')).ok, true);
+    assert.ok(fake.events.some((e) => e.side === 'A' && e.action === 'click' && /Report.*Rigol DS1054Z Digital Oscilloscope 1/i.test(e.target)));
+
+    // Unknown variant fails cleanly
+    assert.equal((await driver.driveVariant('unknown')).ok, false);
+
+    await driver.closeWindows();
   });
 });
