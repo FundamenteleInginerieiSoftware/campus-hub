@@ -24,7 +24,7 @@
 
   <!-- Header -->
   <text x="28" y="42" class="sans" font-size="20" font-weight="700" fill="#0f172a">Contribution Profile &amp; Peer Review Collaboration</text>
-  <text x="28" y="65" class="sans" font-size="12.2" fill="#475569">Snapshot: 5 Dec 2026 (64368b95)  ·  Role-mix bars normalized from 26 Nov; peer-review matrix updated through #503 (364 PRs)</text>
+  <text x="28" y="65" class="sans" font-size="12.2" fill="#475569">Snapshot: 6 Dec 2026 (f79ed8a5)  ·  Role-mix bars normalized from 26 Nov; peer-review matrix updated through #528 (389 PRs)</text>
   <line x1="28" y1="78" x2="1172" y2="78" stroke="#e2e8f0" stroke-width="1"/>
 
   <!-- ========================================================= -->
@@ -170,7 +170,7 @@
   </g>
 
   <!-- ========================================================= -->
-  <!-- RIGHT PANEL: Cross-Team Peer Reviews (364 Merged PRs)     -->
+  <!-- RIGHT PANEL: Cross-Team Peer Reviews (389 Merged PRs)     -->
   <!-- ========================================================= -->
   <g id="right-panel">
     <!-- Subtle offset shadow & main card -->
@@ -180,11 +180,11 @@
     <!-- Card header strip -->
     <path d="M 702 104 Q 702 92 714 92 L 1160 92 Q 1172 92 1172 104 L 1172 126 L 702 126 Z" fill="#f8fafc"/>
     <line x1="702" y1="126" x2="1172" y2="126" stroke="#e2e8f0" stroke-width="1"/>
-    <text x="720" y="114" class="sans" font-size="14" font-weight="700" fill="#0f172a">Cross-Team Peer Reviews (364 Merged PRs)</text>
+    <text x="720" y="114" class="sans" font-size="14" font-weight="700" fill="#0f172a">Cross-Team Peer Reviews (389 Merged PRs)</text>
 
     <!-- Top highlight pill -->
     <rect x="720" y="138" width="434" height="28" rx="14" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.2"/>
-    <text x="937" y="156" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#166534">810 formal reviews  ·  0 solo merges  ·  Any 1 teammate approves</text>
+    <text x="937" y="156" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#166534">856 formal reviews  ·  0 solo merges  ·  Any 1 teammate approves</text>
 
     <!-- Heatmap Axis & Column Headers -->
     <text x="720" y="190" class="sans" font-size="10.5" font-weight="600" fill="#64748b">Reviewer ↓  /  PR Author →</text>
@@ -207,7 +207,7 @@
     <!-- Vertical divider before Given column -->
     <line x1="1100" y1="224" x2="1100" y2="386" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="3 3"/>
 
-    <!-- Row 1: Matei (—, 51, 203, 56 | 310) -->
+    <!-- Row 1: Matei (—, 51, 208, 62 | 321) -->
     <g id="matrix-row-matei">
       <circle cx="726" cy="242" r="4.5" fill="#2563eb"/>
       <text x="736" y="246" class="sans" font-size="12.5" font-weight="700" fill="#1e3a8a">Matei</text>
@@ -219,16 +219,16 @@
       <text x="922" y="247" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">51</text>
 
       <rect x="960" y="224" width="64" height="36" rx="6" fill="#38bdf8"/>
-      <text x="992" y="247" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">203</text>
+      <text x="992" y="247" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">208</text>
 
       <rect x="1030" y="224" width="64" height="36" rx="6" fill="#38bdf8"/>
-      <text x="1062" y="247" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">56</text>
+      <text x="1062" y="247" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">62</text>
 
       <rect x="1106" y="224" width="48" height="36" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
-      <text x="1130" y="247" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0f172a">310</text>
+      <text x="1130" y="247" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0f172a">321</text>
     </g>
 
-    <!-- Row 2: Liviu (40, —, 69, 17 | 126) -->
+    <!-- Row 2: Liviu (40, —, 70, 17 | 127) -->
     <g id="matrix-row-liviu">
       <circle cx="726" cy="284" r="4.5" fill="#0d9488"/>
       <text x="736" y="288" class="sans" font-size="12.5" font-weight="700" fill="#134e4a">Liviu</text>
@@ -240,55 +240,55 @@
       <text x="922" y="289" text-anchor="middle" class="sans" font-size="13" font-weight="600" fill="#94a3b8">—</text>
 
       <rect x="960" y="266" width="64" height="36" rx="6" fill="#38bdf8"/>
-      <text x="992" y="289" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">69</text>
+      <text x="992" y="289" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">70</text>
 
       <rect x="1030" y="266" width="64" height="36" rx="6" fill="#bae6fd"/>
       <text x="1062" y="289" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">17</text>
 
       <rect x="1106" y="266" width="48" height="36" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
-      <text x="1130" y="289" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0f172a">126</text>
+      <text x="1130" y="289" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0f172a">127</text>
     </g>
 
-    <!-- Row 3: Calin (74, 71, —, 79 | 224) -->
+    <!-- Row 3: Calin (89, 73, —, 82 | 244) -->
     <g id="matrix-row-calin">
       <circle cx="726" cy="326" r="4.5" fill="#d97706"/>
       <text x="736" y="330" class="sans" font-size="12.5" font-weight="700" fill="#78350f">Calin</text>
 
       <rect x="820" y="308" width="64" height="36" rx="6" fill="#38bdf8"/>
-      <text x="852" y="331" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">74</text>
+      <text x="852" y="331" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">89</text>
 
       <rect x="890" y="308" width="64" height="36" rx="6" fill="#38bdf8"/>
-      <text x="922" y="331" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">71</text>
+      <text x="922" y="331" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">73</text>
 
       <rect x="960" y="308" width="64" height="36" rx="6" fill="#f1f5f9"/>
       <text x="992" y="331" text-anchor="middle" class="sans" font-size="13" font-weight="600" fill="#94a3b8">—</text>
 
       <rect x="1030" y="308" width="64" height="36" rx="6" fill="#38bdf8"/>
-      <text x="1062" y="331" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">79</text>
+      <text x="1062" y="331" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">82</text>
 
       <rect x="1106" y="308" width="48" height="36" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
-      <text x="1130" y="331" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0f172a">224</text>
+      <text x="1130" y="331" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0f172a">244</text>
     </g>
 
-    <!-- Row 4: Stefania (14, 17, 119, — | 150) -->
+    <!-- Row 4: Stefania (18, 20, 126, — | 164) -->
     <g id="matrix-row-stefania">
       <circle cx="726" cy="368" r="4.5" fill="#7c3aed"/>
       <text x="736" y="372" class="sans" font-size="12.5" font-weight="700" fill="#4c1d95">Stefania</text>
 
       <rect x="820" y="350" width="64" height="36" rx="6" fill="#bae6fd"/>
-      <text x="852" y="373" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">14</text>
+      <text x="852" y="373" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">18</text>
 
       <rect x="890" y="350" width="64" height="36" rx="6" fill="#bae6fd"/>
-      <text x="922" y="373" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">17</text>
+      <text x="922" y="373" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">20</text>
 
       <rect x="960" y="350" width="64" height="36" rx="6" fill="#38bdf8"/>
-      <text x="992" y="373" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">119</text>
+      <text x="992" y="373" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0c4a6e">126</text>
 
       <rect x="1030" y="350" width="64" height="36" rx="6" fill="#f1f5f9"/>
       <text x="1062" y="373" text-anchor="middle" class="sans" font-size="13" font-weight="600" fill="#94a3b8">—</text>
 
       <rect x="1106" y="350" width="48" height="36" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
-      <text x="1130" y="373" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0f172a">150</text>
+      <text x="1130" y="373" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#0f172a">164</text>
     </g>
 
     <!-- Heat intensity legend -->
@@ -309,7 +309,7 @@
     <rect x="727" y="434" width="3" height="94" rx="1.5" fill="#64748b"/>
     <text x="740" y="446" class="sans" font-size="12" font-weight="700" fill="#0f172a">Why review counts vary</text>
     <text x="740" y="470" class="sans" font-size="11.2" fill="#334155">• Anyone reviews anyone within 24h (CODEOWNERS)</text>
-    <text x="740" y="494" class="sans" font-size="11.2" fill="#334155">• Calin opened 112 small incremental PRs (391 reviews received)</text>
+    <text x="740" y="494" class="sans" font-size="11.2" fill="#334155">• Calin opened 117 small incremental PRs (404 reviews received)</text>
     <text x="740" y="518" class="sans" font-size="11.2" fill="#334155">• Every teammate actively reviews across module boundaries</text>
   </g>
 </svg>

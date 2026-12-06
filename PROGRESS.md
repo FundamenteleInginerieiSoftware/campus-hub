@@ -1,15 +1,16 @@
 # Campus Equipment & Incident Hub — Project Progress & Team Contributions
 
-> **Snapshot as of 5 Dec 2026 (Week 9, `main` `64368b95`); per-member `<details>` PR tables cover `#12–#358` (through 26 Nov), with `#359–#503` tracked per PR in [`docs/status.md`](docs/status.md).** Maintained alongside weekly status refreshes. What is still left to do: [`docs/whats-left.md`](docs/whats-left.md). Back to setup & quick start: [`README.md`](README.md).
+> **Snapshot as of 6 Dec 2026 (Week 9, `main` `f79ed8a5`, `v0.2.0` tagged); per-member `<details>` PR tables cover `#12–#358` (through 26 Nov), with `#359–#528` tracked per PR in [`docs/status.md`](docs/status.md).** Maintained alongside weekly status refreshes. What is still left to do: [`docs/whats-left.md`](docs/whats-left.md). Back to setup & quick start: [`README.md`](README.md).
 
 | Milestone | Date / Target | Status |
 |---|---|---|
 | Prototype (`v0.1.0-prototype`) | 31 Oct 2026 | ✅ Done |
 | M1 (`v0.1.0`) | 11 Nov 2026 | ✅ Done |
 | First AWS Deploy (OIDC `deploy.yml` wired 22 Nov; ops/alarms verified 30 Nov; paused between demos) | 17 Nov 2026 | ✅ Done |
-| New-feature cut (moved from 30 Nov) & M2 (`v0.2.0`, local + AWS) | Sun 6 Dec 2026 | 🎯 Next milestone |
-| Feature Freeze & Teacher Feedback Demo | Mon 7 Dec 2026 | 🎯 Scheduled |
-| Defense (`v1.0.0`) | W11–W12 | 📅 Date from professor |
+| New-feature cut (moved from 30 Nov) & M2 (`v0.2.0`, local + AWS; full chain rehearsed on CloudFront, tag on `f79ed8a5`) | Sun 6 Dec 2026 | ✅ Done |
+| Feature Freeze & Teacher Feedback Demo | Mon 7 Dec 2026 | 🎯 Next (tests, bugs and docs only from here) |
+| W11 docs & demo: user manual, 2nd rehearsal, backup video, break-it drill | Fri 11 Dec 2026 | 📅 Upcoming |
+| Defense (`v1.0.0`) | W12 | 📅 Date from professor |
 
 ---
 
@@ -21,7 +22,7 @@ At a glance, *"students reserve lab equipment and report broken items"* sounds l
 
 ### PostgreSQL 18 Lock-Ordering Hierarchy & Real Bugs Caught
 
-Every state-mutating workflow obeys a strict lock acquisition order across **`18` `SELECT ... FOR UPDATE` queries** (`17` `@Lock(PESSIMISTIC_WRITE)` + `1` `FOR UPDATE SKIP LOCKED`), **`2` PostgreSQL advisory lock namespaces**, and **`8` `@Version` entities**, paired with isolated `REQUIRES_NEW` transactions. Most of these guardrails were hardened after adversarial reviews and multi-thread probes broke earlier versions during development:
+Every state-mutating workflow obeys a strict lock acquisition order across **`19` `SELECT ... FOR UPDATE` queries** (`17` `@Lock(PESSIMISTIC_WRITE)` + `2` `FOR UPDATE SKIP LOCKED`), **`2` PostgreSQL advisory lock namespaces**, and **`8` `@Version` entities**, paired with isolated `REQUIRES_NEW` transactions. Most of these guardrails were hardened after adversarial reviews and multi-thread probes broke earlier versions during development:
 
 ![PostgreSQL 18 Lock-Ordering Hierarchy and Real Bugs Caught](docs/diagrams/progress-lock-hierarchy.svg)
 
@@ -54,14 +55,14 @@ sequenceDiagram
 
 | # | Dimension | What a One-Shot Prompt Generates | What Campus Hub Actually Engineers & Proves |
 |---|---|---|---|
-| **1** | **Concurrency & Lock Ordering** | `if (!existsOverlap()) save()` under default `READ COMMITTED`; races on double-bookings, quotas, and bundles | `18` `FOR UPDATE` queries, `2` non-colliding advisory lock namespaces (`(1, uid)` bookings, `(2, uid)` incidents), sorted multi-asset locking, `8` `@Version` entities, and `Idempotency-Key` (`REQUIRES_NEW` + `attemptStartedAt` stale-takeover guard) in [`IdempotencyService.java`](backend/src/main/java/com/campus/reservation/service/IdempotencyService.java) |
+| **1** | **Concurrency & Lock Ordering** | `if (!existsOverlap()) save()` under default `READ COMMITTED`; races on double-bookings, quotas, and bundles | `19` `FOR UPDATE` queries, `2` non-colliding advisory lock namespaces (`(1, uid)` bookings, `(2, uid)` incidents), sorted multi-asset locking, `8` `@Version` entities, and `Idempotency-Key` (`REQUIRES_NEW` + `attemptStartedAt` stale-takeover guard) in [`IdempotencyService.java`](backend/src/main/java/com/campus/reservation/service/IdempotencyService.java) |
 | **2** | **Event-Driven Auto-Reassignment & Dry-Run Simulator** | Flips `assets.status = 'BROKEN'` and strands upcoming bookings | Observer (`@Async` + `@TransactionalEventListener(AFTER_COMMIT)`) → Strategy (`SameModelStrategy` → `SameCategoryStrategy`, same lab room first), per-booking `REQUIRES_NEW` isolation with `noRollbackFor`, PostgreSQL SQLState (`40P01`/`55P03`/`40001`) retry, `expectedSourceAssetId` double-move guard, and a 90-day zero-write [`MaintenanceImpactSimulator`](backend/src/main/java/com/campus/reassignment/service/MaintenanceImpactSimulator.java) with virtual allocations & disruption scoring |
 | **3** | **State Machines & Temporal Invariants** | Flat status strings and `LocalDateTime.now()` | `7`-state `ReservationStatus`, open-ended `OVERDUE` overlap SQL, session-counted bundles (`coalesce(bundleId, id)`), 1-min slot holds + 2-min anti-hoarding cooldown, FIFO waitlist with automatic promotion, 3-in-24h transfers with partial unique index (`WHERE status = 'PENDING'`), preventive 60-min overdue cascade, and injected `Clock` (`Europe/Bucharest` vs UTC AWS) |
 | **4** | **Defense-in-Depth Identity & File Security** | Stateless JWT (8h stale access after disable), raw multipart upload | Scalar `findActiveAccountById` on every JWT request (`0s` disable & password-change `token_version` revoke), per-IP rate limiting (`X-Origin-Verify` header), BCrypt 72-byte UTF-8 guard, single-use SHA-256 forgot-password links, constant-time HMAC-SHA256 30s rotating 6-digit/QR [`PickupCodes`](backend/src/main/java/com/campus/user/service/PickupCodes.java), binary magic-byte + canonical-path photo validation ([`StorageValidation`](backend/src/main/java/com/campus/storage/service/StorageValidation.java)), IDOR `404` masking, and runtime `/api/v1/admin/**` route reflection in [`SecurityPassIT`](backend/src/test/java/com/campus/config/SecurityPassIT.java) |
 | **5** | **Real-Time Cross-Tab SSE & Inbox** | Polling or manual refresh | [`LiveStreams`](backend/src/main/java/com/campus/notification/service/LiveStreams.java): immediate `:connected` flush, 20s `:hb` heartbeat tuned below CloudFront's 30s timeout on a dedicated 3-thread `@Scheduled` pool (`campus-sched-`), atomic 8-stream/user cap via `ConcurrentHashMap.compute`, persistent notification bell inbox (`notifications`), per-emitter write sync, and instant `completeAll` on account disable |
 | **6** | **Domain Intelligence Beyond Forms** | Plain list/search tables | Bilingual RO/EN [`ProjectSearch`](backend/src/main/java/com/campus/project/service/ProjectSearch.java) (NFD diacritic folding, stop-words, stem/ambiguity scoring) + atomic multi-asset *"Reserve all"*; [`ReliabilityCalculator`](backend/src/main/java/com/campus/incident/service/ReliabilityCalculator.java) computing failures/100h, complaints/100h, MTBF, repair hours, and model-relative `vsModel` (`INSPECT`/`WATCH`) |
 | **7** | **Machine-Enforced Architecture (`28` `@ArchTest`)** | Tangled service/repo imports and leaked `@Entity` controllers | [`ModuleBoundaryArchitectureTest`](backend/src/test/java/com/campus/architecture/ModuleBoundaryArchitectureTest.java) & [`CodingConventionsArchitectureTest`](backend/src/test/java/com/campus/architecture/CodingConventionsArchitectureTest.java): `api`-only contracts, acyclic module DAG, no `default` methods in `..api..`, no unparameterized `*.now()`, no `@Entity` in controllers, Boot 4 / Jakarta / Jackson 3 enforcement |
-| **8** | **Production Cloud & Adversarial Verification** | Localhost H2 + CORS `*` + happy-path mocks | 3-stage CVE-patched single-origin [`Dockerfile`](Dockerfile), Terraform VPC + private RDS + CloudFront prefix-list SG + `X-Origin-Verify` + 5 CloudWatch alarms + IMDSv2 + SSM-only (no SSH) in [`infra/`](infra/), immutable GitHub OIDC [`deploy.yml`](.github/workflows/deploy.yml), `2.44×` test-to-prod ratio, enforced 70% JaCoCo service coverage gate, PIT mutation testing, and [`defense-playbook.md`](docs/testing/defense-playbook.md) |
+| **8** | **Production Cloud & Adversarial Verification** | Localhost H2 + CORS `*` + happy-path mocks | 3-stage CVE-patched single-origin [`Dockerfile`](Dockerfile), Terraform VPC + private RDS + CloudFront prefix-list SG + `X-Origin-Verify` + 5 CloudWatch alarms + IMDSv2 + SSM-only (no SSH) in [`infra/`](infra/), immutable GitHub OIDC [`deploy.yml`](.github/workflows/deploy.yml), `2.45×` test-to-prod ratio, enforced 70% JaCoCo service coverage gate, PIT mutation testing, and [`defense-playbook.md`](docs/testing/defense-playbook.md) |
 
 ### 6 Real Subtle Bugs One-Shot Code Misses (Caught & Proved in PRs)
 
@@ -147,8 +148,8 @@ gantt
     First AWS deploy                     :done, 2026-11-12, 2026-11-17
     AWS live on CloudFront               :milestone, done, 2026-11-17, 0d
     Four individual features & hardening :done, 2026-11-16, 2026-12-05
-    Final M2 integration & AWS deploy    :active, 2026-12-01, 2026-12-06
-    New-feature cut & M2 v0.2.0          :milestone, 2026-12-06, 0d
+    Final M2 integration & AWS deploy    :done, 2026-12-01, 2026-12-06
+    New-feature cut & M2 v0.2.0          :milestone, done, 2026-12-06, 0d
 
     section Freeze & Defense (W10-W12)
     Feature freeze & teacher demo        :milestone, crit, 2026-12-07, 0d
@@ -175,11 +176,11 @@ Every backend module exposes only its `api` package (facades, summary records, a
 
 ## 5. How We Work & Contribution Profile
 
-> **Why commit and PR counts are not a scoreboard:** Our team divides work by ownership and delivered features, not by PR volume. Raw counts reflect the shape of each role rather than relative effort: Matei maintains repo governance, weekly status refreshes, ADRs, and AWS infrastructure (over 40 docs, infra, and CI PRs alongside auth, projects, and pickup pass); Calin ships many small incremental bugfix and test PRs (`28` fix and `9` test PRs) while hardening concurrency and locking rules; Liviu and Stefania deliver cohesive, multi-file PRs that bundle backend services, migrations, tests, and full frontend pages together. Generated lockfiles (`package-lock.json`) and static HTML prototypes are excluded from code-footprint stats.
+> **Why commit and PR counts are not a scoreboard:** Our team divides work by ownership and delivered features, not by PR volume. Raw counts reflect the shape of each role rather than relative effort: Matei maintains repo governance, weekly status refreshes, ADRs, and AWS infrastructure (over 60 docs, infra, and CI PRs alongside auth, projects, and pickup pass); Calin ships many small incremental bugfix and test PRs (`39` fix and `13` test PRs) while hardening concurrency and locking rules; Liviu and Stefania deliver cohesive, multi-file PRs that bundle backend services, migrations, tests, and full frontend pages together. Generated lockfiles (`package-lock.json`) and static HTML prototypes are excluded from code-footprint stats.
 
 ![Contribution Profile & Peer Review Collaboration](docs/diagrams/progress-work-profile.svg)
 
-*(Peer-review collaboration matrix updated to `main` `64368b95` on 5 Dec 2026: `364` merged PRs, `810` cross-team formal reviews; per-member role-mix bars retain the normalized 26 Nov breakdown.)*
+*(Peer-review collaboration matrix updated to `main` `f79ed8a5` on 6 Dec 2026: `389` merged PRs, `856` cross-team formal reviews; per-member role-mix bars retain the normalized 26 Nov breakdown.)*
 
 ### Team Weekly Delivery Pace (W1–W9)
 
@@ -187,24 +188,24 @@ Every backend module exposes only its `api` package (facades, summary records, a
 xychart-beta
     title "Team Weekly Delivery Pace (W1-W9)"
     x-axis [W1, W2, W3, W4, W5, W6, W7, W8, W9]
-    y-axis "Merged PRs (team total)" 0 --> 100
-    bar [10, 0, 22, 32, 90, 34, 58, 42, 76]
+    y-axis "Merged PRs (team total)" 0 --> 120
+    bar [10, 0, 22, 32, 90, 34, 58, 42, 101]
 ```
 
-*Notes:* W2 had `0` merges during the 21 Oct repository restart; W6 ended with M1 (`v0.1.0`) tagged on 11 Nov; W7 covered the first live AWS deploy and the four individual features; W8–W9 delivered security/ops hardening, password reset, notification inbox, waitlist, maintenance simulator UI, return feedback, and Vitest (`364` merged PRs total, `354` post-reset `#12–#503`; `0` PRs open at snapshot `64368b95`).
+*Notes:* W2 had `0` merges during the 21 Oct repository restart; W6 ended with M1 (`v0.1.0`) tagged on 11 Nov; W7 covered the first live AWS deploy and the four individual features; W8–W9 delivered security/ops hardening, password reset, notification inbox, waitlist, maintenance simulator UI, return feedback, and Vitest; W9 closed with the pre-freeze bug hunts, the dark-mode and date-format polish, the `v0.2.0` tag and the AWS rehearsal (`389` merged PRs total, `379` post-reset `#12–#528`; `0` PRs open at snapshot `f79ed8a5`).
 
 ### Codebase Footprint Snapshot
 
-| Area | Snapshot (`main` `64368b95`) |
+| Area | Snapshot (`main` `f79ed8a5`) |
 |---|---|
-| Engineering code + tests | `82,693` lines (`72,783` non-empty) across `619` files (`53%` automated tests / `47%` production app, config & infra) |
-| Backend Java files | `266` main + `146` test (`162` files total under `backend/src/test/`) |
-| Automated tests | `1,641` JUnit test methods (`1,573` `@Test`, `40` `@ParameterizedTest`, `28` `@ArchTest`) + `52` frontend Vitest tests across `6` files |
+| Engineering code + tests | `86,563` lines (`76,324` non-empty) across `642` files (`52%` automated tests / `48%` production app, config & infra) |
+| Backend Java files | `271` main + `150` test (`166` files total under `backend/src/test/`) |
+| Automated tests | `1,681` JUnit test methods (`1,611` `@Test`, `42` `@ParameterizedTest`, `28` `@ArchTest`) + `80` frontend Vitest tests across `13` files |
 | REST API surface | `26` `@RestController`s, `86` endpoints (`40` POST, `35` GET, `5` PUT, `2` PATCH, `4` DELETE) |
-| Database | `16` PostgreSQL 18 tables via `26` Flyway migrations |
-| Frontend | `100` `.ts`/`.tsx` + `2` `.css` files (`16,196` lines), `23` `*Page.tsx` route pages |
-| Documentation | `259` personal docs (`documentation/`), `73` shared docs & diagrams (`docs/`, root `.md`) |
-| Collaboration | `364` merged PRs (`354` post-reset `#12–#503`), `810` formal cross-team peer reviews |
+| Database | `16` PostgreSQL 18 tables via `27` Flyway migrations |
+| Frontend | `112` `.ts`/`.tsx` + `3` `.css` files (`18,237` lines), `23` `*Page.tsx` route pages |
+| Documentation | `283` personal docs (`documentation/`), `92` shared docs & diagrams (`docs/`, root `.md`) |
+| Collaboration | `389` merged PRs (`379` post-reset `#12–#528`), `856` formal cross-team peer reviews |
 
 ---
 
@@ -212,18 +213,18 @@ xychart-beta
 
 ![Lines of Code by Category & Purpose](docs/diagrams/progress-codebase-loc.svg)
 
-Every tracked file at `main` `64368b95` (counted via `git ls-files`) is grouped by purpose below, keeping production source, automated tests, written documentation, and excluded artifacts clearly separated.
+Every tracked file at `main` `f79ed8a5` (counted via `git ls-files`) is grouped by purpose below, keeping production source, automated tests, written documentation, and excluded artifacts clearly separated.
 
 | Category & Path | Files | Total Lines | Non-empty Lines | Purpose |
 |---|---:|---:|---:|---|
-| Backend Automated Tests (`backend/src/test/`) | `162` | `43,918` | `37,577` | Unit, Slice, IT, Concurrency, ArchUnit (**2.44× backend production code**) |
-| Backend Production Java (`backend/src/main/java/`) | `266` | `17,998` | `15,959` | 8 domain modules, 86 REST endpoints |
-| Frontend Application Source (`frontend/src/`) | `102` | `16,196` | `15,036` | 23 React pages, Mantine UI, SSE client, 52 Vitest tests |
-| Infra, Docker, Gradle & CI (`infra/`, `Dockerfile`, `.github/`, build files) | `50` | `2,872` | `2,540` | AWS Terraform, Docker image, CI/deploy/docs-check/sync-wiki workflows |
-| DB Migrations & Spring Config (`backend/src/main/resources/`) | `39` | `1,709` | `1,671` | 26 Flyway SQL migrations & Spring YAML profiles |
-| **Engineering Code Subtotal** | **`619`** | **`82,693`** | **`72,783`** | **`53%` automated tests / `47%` production app, config & infra** |
-| Personal Engineering Docs (`documentation/`) | `259` | `16,132` | `12,014` | Part 1 + Part 2 notes across all 4 teammates |
-| Shared Docs, API Contract & Diagrams (`docs/`, root `.md`) | `73` | `12,332` | `9,962` | API contract, ADRs, SVGs, report chapters, test plans |
+| Backend Automated Tests (`backend/src/test/`) | `166` | `45,245` | `38,740` | Unit, Slice, IT, Concurrency, ArchUnit (**2.45× backend production code**) |
+| Backend Production Java (`backend/src/main/java/`) | `271` | `18,494` | `16,419` | 8 domain modules, 86 REST endpoints |
+| Frontend Application Source (`frontend/src/`) | `115` | `18,237` | `16,948` | 23 React pages, Mantine UI, SSE client, 80 Vitest tests |
+| Infra, Docker, Gradle & CI (`infra/`, `Dockerfile`, `.github/`, build files) | `50` | `2,873` | `2,541` | AWS Terraform, Docker image, CI/deploy/docs-check/sync-wiki workflows |
+| DB Migrations & Spring Config (`backend/src/main/resources/`) | `40` | `1,714` | `1,676` | 27 Flyway SQL migrations & Spring YAML profiles |
+| **Engineering Code Subtotal** | **`642`** | **`86,563`** | **`76,324`** | **`52%` automated tests / `48%` production app, config & infra** |
+| Personal Engineering Docs (`documentation/`) | `283` | `17,172` | `12,761` | Part 1 + Part 2 notes across all 4 teammates |
+| Shared Docs, API Contract & Diagrams (`docs/`, root `.md`) | `92` | `12,635` | `10,235` | API contract, ADRs, SVGs, report chapters, test plans |
 
 **Excluded from code LOC (listed transparently):** `docs/prototype/*.html` (`2` files, `2,073` lines: clickable pre-React UI mockups), `frontend/package-lock.json` & Gradle wrapper (`4` files, `2,797` lines), and `96` binary files (`95` PNGs + `1` wrapper JAR).
 
@@ -233,19 +234,19 @@ Every tracked file at `main` `64368b95` (counted via `git ls-files`) is grouped 
 
 ![Testing Pyramid & Concurrency Defense](docs/diagrams/progress-testing-pyramid.svg)
 
-Tests are layered from fast, isolated unit suites up to full Spring Boot and PostgreSQL 18 concurrency tests, backed by automated architecture rules so module boundaries cannot drift. Frontend date/validation/desk helpers are also tested with Vitest (`npm test` in CI).
+Tests are layered from fast, isolated unit suites up to full Spring Boot and PostgreSQL 18 concurrency tests, backed by automated architecture rules so module boundaries cannot drift. Frontend date/validation/desk/SSE/booking helpers are also tested with Vitest (`npm test` in CI).
 
 | Layer | Test Files | Tests / Rules | Scope |
 |---|---:|---:|---|
-| Pure Unit | `76` | `1,055` | Service rules, calculators, state transitions, and boundary checks with Mockito and a fixed `Clock` |
-| Web Slice (`@WebMvcTest`) | `26` | `271` | HTTP status codes, validation errors, RFC 9457 `ProblemDetail` payloads, and role guards |
-| Full Integration & Concurrency (`@SpringBootTest`) | `32` | `218` | End-to-end HTTP flows (`DemoFlowIT`, `SecurityPassIT`), multi-thread race tests, and live Postgres locking |
-| JPA Slice (`@DataJpaTest`) | `10` | `69` | Custom repository queries, overlap checks, and Flyway-migrated PostgreSQL 18 schema behavior |
+| Pure Unit | `78` | `1,081` | Service rules, calculators, state transitions, and boundary checks with Mockito and a fixed `Clock` |
+| Web Slice (`@WebMvcTest`) | `26` | `276` | HTTP status codes, validation errors, RFC 9457 `ProblemDetail` payloads, and role guards |
+| Full Integration & Concurrency (`@SpringBootTest`) | `33` | `222` | End-to-end HTTP flows (`DemoFlowIT`, `SecurityPassIT`), multi-thread race tests, and live Postgres locking |
+| JPA Slice (`@DataJpaTest`) | `11` | `74` | Custom repository queries, overlap checks, and Flyway-migrated PostgreSQL 18 schema behavior |
 | Architecture (`ArchUnit`) | `2` | `28` | Module `api` boundaries, Boot 4 conventions, `@Transactional` placement, and shared `Clock` usage |
-| **Backend JUnit Total** | **`146`** | **`1,641`** | **Full backend verification + enforced 70% service coverage gate on every PR in CI** |
-| Frontend Unit (`Vitest`) | `6` | `52` | Date/time, error-message mapping, incident photo checks, booking rules, and desk helpers (`npm test` in CI) |
+| **Backend JUnit Total** | **`150`** | **`1,681`** | **Full backend verification + enforced 70% service coverage gate on every PR in CI** |
+| Frontend Unit (`Vitest`) | `13` | `80` | Date/time, error-message mapping, incident photo checks, booking rules, SSE chunk parsing, slot hold, navigation, and desk helpers (`npm test` in CI) |
 
-**Concurrency & data-integrity guardrails:** `18` pessimistic row locks (`17` `@Lock(PESSIMISTIC_WRITE)` + `1` `FOR UPDATE SKIP LOCKED`), `4` PostgreSQL advisory lock calls (`2` namespaces), `8` `@Version` optimistic-lock entities, `28` foreign keys, `40` database indexes, `Idempotency-Key` replay protection on booking creation, and on-demand PIT mutation testing (`./gradlew pitest`).
+**Concurrency & data-integrity guardrails:** `19` pessimistic row locks (`17` `@Lock(PESSIMISTIC_WRITE)` + `2` `FOR UPDATE SKIP LOCKED`), `4` PostgreSQL advisory lock calls (`2` namespaces), `8` `@Version` optimistic-lock entities, `29` foreign keys, `40` database indexes, `Idempotency-Key` replay protection on booking creation, and on-demand PIT mutation testing (`./gradlew pitest`).
 
 ---
 
@@ -253,12 +254,12 @@ Tests are layered from fast, isolated unit suites up to full Spring Boot and Pos
 
 ![Engineering Process, PR Discipline & Issue Resolution](docs/diagrams/progress-engineering-health.svg)
 
-Metrics across all **`354` post-reset merged PRs** (`#12–#503`, `21 Oct – 5 Dec 2026`):
+Metrics across all **`379` post-reset merged PRs** (`#12–#528`, `21 Oct – 6 Dec 2026`):
 
-- **Small, reviewable PRs:** median size is **`245` lines**, with **`63.8%`** (`226 / 354`) at or below the `400`-line guideline in `AGENTS.md`.
-- **Fast peer review:** median open-to-merge time is **`3.3 hours`** (`3.26 h`), with **`79.4%`** (`281 / 354`) merged within the 24-hour review rule (`0` solo merges).
-- **Issue closure:** **`115 / 121` GitHub issues closed (`95.0%`)**, including `46` tracked bugs resolved with regression tests.
-- **Balanced PR mix:** `127` `feat`, `88` `fix`, `82` `docs`, `27` `test`, `10` `refactor`, `7` `infra`, `7` `chore`, `3` `ci`, and `3` other/perf. Over **`35%`** of merged PRs focus on bugfixes, automated tests, and refactoring.
+- **Small, reviewable PRs:** median size is **`245` lines**, with **`65.2%`** (`247 / 379`) at or below the `400`-line guideline in `AGENTS.md`.
+- **Fast peer review:** median open-to-merge time is **`2.6 hours`** (`2.57 h`), with **`80.7%`** (`306 / 379`) merged within the 24-hour review rule (`0` solo merges).
+- **Issue closure:** **`116 / 121` GitHub issues closed (`95.9%`)**, including `46` tracked bugs resolved with regression tests.
+- **Balanced PR mix:** `131` `feat`, `102` `fix`, `88` `docs`, `27` `test`, `11` `refactor`, `7` `infra`, `7` `chore`, `3` `ci`, and `3` other/perf. Over **`36%`** of merged PRs focus on bugfixes, automated tests, and refactoring.
 
 ---
 
@@ -276,7 +277,7 @@ xychart-beta
 
 ![Database Schema Map — 16 PostgreSQL 18 Tables](docs/diagrams/progress-domain-map.svg)
 
-All `16` PostgreSQL 18 tables are managed strictly through `26` Flyway migrations (`ddl-auto=validate`). Cross-module references stay plain `BIGINT` IDs in Java entities while keeping real SQL foreign keys (`28` FKs, `40` indexes) in the database, so modules remain decoupled without sacrificing referential integrity. For full column definitions and relations, see [`docs/diagrams/database-er.mmd`](docs/diagrams/database-er.mmd).
+All `16` PostgreSQL 18 tables are managed strictly through `27` Flyway migrations (`ddl-auto=validate`). Cross-module references stay plain `BIGINT` IDs in Java entities while keeping real SQL foreign keys (`29` FKs, `40` indexes) in the database, so modules remain decoupled without sacrificing referential integrity. For full column definitions and relations, see [`docs/diagrams/database-er.mmd`](docs/diagrams/database-er.mmd).
 
 ---
 
@@ -285,13 +286,13 @@ All `16` PostgreSQL 18 tables are managed strictly through `26` Flyway migration
 ### Matei Necula: cloud, security, auth & projects
 
 **Key highlights:**
-- **Security, auth & verification:** built BCrypt + JWT auth (`/api/v1/auth/**`, `/users/me/**`), real-time active-role & `token_version` enforcement (`findActiveRoleForTokenVersion`), self-service password change + token revocation (`#379`, `#422`), forgot/reset password (`#438`), per-IP auth rate limiting with `X-Origin-Verify` (`#388`, `#417`), `SecurityPassIT`, `DemoFlowIT` (13 steps), enforced 70% JaCoCo service coverage gate (`#389`), PIT mutation testing (99.49% killed on Matei's modules, `#466`), and required `docs-check` CI validation + conflict-free status notes (`#480`).
+- **Security, auth & verification:** built BCrypt + JWT auth (`/api/v1/auth/**`, `/users/me/**`), real-time active-role & `token_version` enforcement (`findActiveRoleForTokenVersion`), self-service password change + token revocation (`#379`, `#422`), forgot/reset password (`#438`), per-IP auth rate limiting with `X-Origin-Verify` (`#388`, `#417`), `SecurityPassIT`, `DemoFlowIT` (13 steps), enforced 70% JaCoCo service coverage gate (`#389`), PIT mutation testing (99.49% killed on Matei's modules, `#466`), required `docs-check` CI validation + conflict-free status notes (`#480`), and the 5 Dec pre-freeze fixes: JWT and reset-link revoke on disable (`UserTokensRevokedEvent`, `#509`), BCrypt outside the register transaction (`#510`), SES sends isolated in `SesEmailSender` (`#511`), and `bookBundle` reading fresh asset status (`#507`).
 - **Projects feature (`#140`):** shipped bilingual project search and detail endpoints (`GET /api/v1/projects`, `/projects/{slug}`) with live per-model availability, 10 demo projects, student Projects pages, and one-click "Reserve all" bundle booking.
-- **Pickup pass & Reservations desk:** built rotating 6-digit desk codes and QR codes (`/users/me/pickup-pass`), student pass page, kiosk desk camera scan (lazy-loaded `-145.64 kB`, `#463`), admin **Reservations desk** page (Report damage, Contact student, Vitest helper tests `#501`).
-- **AWS & automated deploys:** created the single-origin Docker image, production S3/SES adapters (incl. bell inbox save `#484` and e-mail opt-out `#408`), Terraform infrastructure (VPC, RDS, CloudFront, 5 CloudWatch alarms, SNS alerts, graceful stop, `demo-data.sh`), live AWS verification (17 Nov, 22 Nov OIDC `deploy.yml`, and 30 Nov load test + RDS snapshot restore drill `#437`).
+- **Pickup pass & Reservations desk:** built rotating 6-digit desk codes and QR codes (`/users/me/pickup-pass`), student pass page, kiosk desk camera scan (lazy-loaded `-145.64 kB`, `#463`), admin **Reservations desk** page (Report damage, Contact student, Vitest helper tests `#501`, race and expired-slot fixes `#508`, `?userId=` filter `#518`, shared date format `#527`).
+- **AWS & automated deploys:** created the single-origin Docker image, production S3/SES adapters (incl. bell inbox save `#484` and e-mail opt-out `#408`), Terraform infrastructure (VPC, RDS, CloudFront, 5 CloudWatch alarms, SNS alerts, graceful stop, `demo-data.sh`), live AWS verification (17 Nov, 22 Nov OIDC `deploy.yml`, 30 Nov load test + RDS snapshot restore drill `#437`, and the 6 Dec rehearsal of the full M2 chain on CloudFront: booking, damage report, reassignment, live toast, S3 photo, SES e-mail, `#528`).
 - **Platform & governance:** set up the Gradle/Java 25/PostgreSQL 18 skeleton, 3-thread `@Scheduled` pool (`campus-sched-`), ADRs 001–005, UML component/deployment & AWS diagrams, report chapters + runbook, reusable template blueprint, defense playbook, and weekly status folds.
 
-**Next:** AWS rehearsal & M2 (`v0.2.0`, Sun 6 Dec), teacher feedback demo (Mon 7 Dec), final docs polish, demo video, break-it drill, and post-defense `terraform destroy`. Full list: [`docs/whats-left.md`](docs/whats-left.md).
+**Next:** teacher feedback demo (Mon 7 Dec), then tests, bugs and docs only: W11 doc refresh, second rehearsal, demo video backup, break-it drill (by Fri 11 Dec), and post-defense `terraform destroy`. `v0.2.0` was tagged on 6 Dec after the AWS rehearsal passed. Full list: [`docs/whats-left.md`](docs/whats-left.md).
 
 <details>
 <summary>Full merged PR log</summary>
@@ -373,7 +374,7 @@ All `16` PostgreSQL 18 tables are managed strictly through `26` Flyway migration
 - **Frontend pages:** built **Catalog**, **Asset details**, **Admin inventory** (split per tab), and **Admin audit log** (with action filters and strict date validation).
 - **Quality & documentation:** added Swagger error codes, `STALE_VERSION` tests, PIT survivor coverage across `catalog`/`common`/`storage`, class and ER diagrams, and module guides (`docs/modules/catalog.md`, `docs/modules/common.md`).
 
-**Next:** verify the notification bell + SSE across 2 tabs on AWS, refresh ER/class/module docs for the 16-table schema, and defense prep (W10–W12). Post-26 Nov PRs (`#359–#503`, incl. notification bell inbox, admin Contact modal, printable QR asset labels, free-in-slot catalog filter, and category/lab-room `@Version`) are tracked in [`docs/status.md`](docs/status.md); full remaining list: [`docs/whats-left.md`](docs/whats-left.md).
+**Next:** refresh ER/class/module docs for the 16-table schema, and defense prep (W10–W12). Post-26 Nov PRs (`#359–#528`, incl. notification bell inbox, admin Contact modal, printable QR asset labels, free-in-slot catalog filter, category/lab-room `@Version`, the 6 Dec pre-freeze bug-hunt fixes `#523`/`#525`, and the post-freeze doc refresh `#526`) are tracked in [`docs/status.md`](docs/status.md); full remaining list: [`docs/whats-left.md`](docs/whats-left.md).
 
 <details>
 <summary>Full merged PR log</summary>
@@ -422,7 +423,7 @@ All `16` PostgreSQL 18 tables are managed strictly through `26` Flyway migration
 - **Frontend booking UX:** built **My reservations** (with moved/force-cancelled badges, extend, transfer, and pickup pass shortcut), `CalendarBookingView` with hold countdown (`useSlotHold`), and `QuickBookModal` on catalog and asset details.
 - **Architecture & testing discipline:** wrote `28` ArchUnit rules enforcing module boundaries and Boot 4 conventions (including Rule 15 forbidding `default` methods in `api`), boundary/concurrency/PIT test suites, the team test plan, and Strategy/Observer documentation.
 
-**Next:** AWS timezone check, final Lighthouse pass, and defense prep (W10–W12). Post-26 Nov PRs (`#359–#503`, incl. Maintenance Simulator UI, FIFO waitlist, next free slots, ArchUnit strict mode, ReturnFeedbackPrompt, and bookingRules Vitest) are tracked in [`docs/status.md`](docs/status.md); full remaining list: [`docs/whats-left.md`](docs/whats-left.md).
+**Next:** defense prep (W10–W12); the AWS timezone check passed in the 6 Dec rehearsal and the Lighthouse pass was dropped on 6 Dec. Post-26 Nov PRs (`#359–#528`, incl. Maintenance Simulator UI, FIFO waitlist, next free slots, ArchUnit strict mode, ReturnFeedbackPrompt, bookingRules Vitest, the pre-freeze bug-hunt fixes `#506`/`#515`, and reassignment log filters with the owner `userId` `#520`/`#522`) are tracked in [`docs/status.md`](docs/status.md); full remaining list: [`docs/whats-left.md`](docs/whats-left.md).
 
 <details>
 <summary>Full merged PR log</summary>
@@ -503,7 +504,7 @@ All `16` PostgreSQL 18 tables are managed strictly through `26` Flyway migration
 - **Frontend lead & shared shell:** created the Vite + React + TypeScript + Mantine scaffold, API client and auth context, role-based routes, **Login** and **Register** pages, `AppLayout` (with `<LiveToasts />` mounted), QR dependency setup, and `docs/modules/frontend.md`.
 - **CI & prototype:** delivered the redesigned clickable HTML prototype (`docs/prototype/campus-hub-redesign.html`) and kept `.github/workflows/ci.yml` running reliably across backend and frontend jobs.
 
-**Next:** AWS rehearsal write-up, `docs/user-manual.md`, second rehearsal, demo video backup, and break-it drill (by Fri 11 Dec). Post-26 Nov PRs (`#359–#503`, incl. `/account`, forgot-password routes, "Was it working?" return feedback, `IncidentPhotoService` outside-tx upload, Vitest in `ci.yml`, `use-case.png`, and 100% coverage on `incident.service` / `user.admin`) are tracked in [`docs/status.md`](docs/status.md); full remaining list: [`docs/whats-left.md`](docs/whats-left.md).
+**Next:** `docs/user-manual.md`, second rehearsal, demo video backup, and break-it drill (by Fri 11 Dec). Post-26 Nov PRs (`#359–#528`, incl. `/account`, forgot-password routes, "Was it working?" return feedback, `IncidentPhotoService` outside-tx upload, Vitest in `ci.yml`, `use-case.png`, 100% coverage on `incident.service` / `user.admin`, and the 5-6 Dec polish: navy dark mode, shared date format, incident queue most urgent first with a reports-per-user filter, affected bookings on incident details, and student column + outcome filter on the reassignment log) are tracked in [`docs/status.md`](docs/status.md); full remaining list: [`docs/whats-left.md`](docs/whats-left.md).
 
 <details>
 <summary>Full merged PR log</summary>
@@ -569,4 +570,4 @@ Full layer split, domain comparison, and 7-step extraction checklist: **[`docs/r
 - **REST API & error contract:** [`docs/api-contract.md`](docs/api-contract.md)
 - **Team decision log:** [`docs/decisions.md`](docs/decisions.md)
 - **Defense playbook:** [`docs/testing/defense-playbook.md`](docs/testing/defense-playbook.md)
-- **Personal member docs (`259` files):** [`documentation/`](documentation/)
+- **Personal member docs (`283` files):** [`documentation/`](documentation/)
