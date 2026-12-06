@@ -3,6 +3,7 @@ import {
   Button,
   Card,
   Center,
+  Collapse,
   Group,
   Loader,
   Modal,
@@ -18,6 +19,7 @@ import {
 } from '@mantine/core'
 import { useDebouncedValue, useMediaQuery } from '@mantine/hooks'
 import {
+  IconAdjustmentsHorizontal,
   IconAlertTriangle,
   IconCalendarPlus,
   IconCpu,
@@ -39,14 +41,14 @@ import {
   type Category,
   type LabRoom,
 } from '../api/catalog.ts'
-import { checkAvailability } from '../api/reservations.ts'
+import { checkAvailability, nowInBucharest } from '../api/reservations.ts'
 import type { PageResponse } from '../api/types.ts'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import { DEFAULT_DURATION_MINUTES } from '../components/reservation/bookingRules.ts'
 import { statusBadgeColor } from './catalog/assetStatus.ts'
 import SlotAvailabilityBar from './catalog/SlotAvailabilityBar.tsx'
-import { toSlotWindow } from './catalog/slotHelpers.ts'
+import { buildStartTimeOptions, toSlotWindow } from './catalog/slotHelpers.ts'
 
 // Accessible names for Mantine Pagination's icon-only arrow controls (axe button-name, WCAG 4.1.2, #468).
 const PAGINATION_LABELS = {
@@ -75,6 +77,8 @@ export default function CatalogPage() {
   const isAdmin = user?.role === 'ADMIN'
   // Matches ReservationsDeskPage: full-screen modals on 390 px phones so the calendar isn't cramped (#468).
   const isPhone = useMediaQuery('(max-width: 36em)')
+  // Collapsible filter drawer on phones so equipment cards are visible above the fold (5 Dec design review F3).
+  const [filtersOpened, setFiltersOpened] = useState(false)
 
   // Quick book modal state
   const [quickBookAsset, setQuickBookAsset] = useState<Asset | null>(null)
@@ -176,6 +180,17 @@ export default function CatalogPage() {
         return
       }
 
+      // Bug fixed (#468): if the chosen start time has elapsed while the page stayed open, clear it
+      // instead of firing a 409 BOOKING_IN_PAST request while the Select renders blank.
+      const validTimes = buildStartTimeOptions(slotDay, slotDuration, nowInBucharest())
+      if (!validTimes.includes(slotStartTime)) {
+        setSlotStartTime(null)
+        setFreeAssetIds(null)
+        setSlotError(null)
+        setCheckingSlot(false)
+        return
+      }
+
       const targetCategoryIds = categoryId
         ? [Number(categoryId)]
         : Array.from(new Set(pageData.content.map((a) => a.categoryId)))
@@ -245,6 +260,9 @@ export default function CatalogPage() {
 
   const slotActive = Boolean(slotDay && slotStartTime)
   const slotReady = slotActive && !checkingSlot && freeAssetIds !== null
+  const activeFilterCount =
+    (categoryId ? 1 : 0) + (labRoomId ? 1 : 0) + (status ? 1 : 0) + (slotDay ? 1 : 0)
+  const hasAnyFilter = Boolean(search) || activeFilterCount > 0
   const displayedAssets =
     slotReady && onlyFree ? pageData.content.filter((a) => freeAssetIds.has(a.id)) : pageData.content
   const freeCountOnPage = slotReady ? pageData.content.filter((a) => freeAssetIds.has(a.id)).length : null
@@ -282,86 +300,117 @@ export default function CatalogPage() {
       {error ? <ErrorAlert error={error} /> : null}
       {slotError ? <ErrorAlert error={slotError} /> : null}
 
-      {/* Filter and Search Bar — visible labels instead of placeholder-only (WCAG 1.3.1/3.3.2, #468) */}
+      {/* Filter and Search Bar — visible labels instead of placeholder-only (WCAG 1.3.1/3.3.2, #468).
+          On phones (< sm), extra filters collapse behind a toggle so equipment cards stay above the fold (F3). */}
       <Paper withBorder p="md" radius="md" bg="var(--app-surface)">
-        <SimpleGrid cols={{ base: 1, sm: 2, md: isAdmin ? 5 : 4 }} spacing="sm">
-          <TextInput
-            label="Search"
-            placeholder="Search name, model, serial..."
-            value={search}
-            onChange={(e) => {
-              setSearch(e.currentTarget.value)
-              setPage(0)
-            }}
-            leftSection={<IconSearch size={16} />}
-          />
+        {isPhone ? (
+          <Group align="end" gap="xs" wrap="nowrap">
+            <TextInput
+              style={{ flex: 1 }}
+              label="Search"
+              placeholder="Search name, model, serial..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.currentTarget.value)
+                setPage(0)
+              }}
+              leftSection={<IconSearch size={16} />}
+            />
+            <Button
+              variant={filtersOpened || activeFilterCount > 0 ? 'light' : 'default'}
+              color="campus"
+              leftSection={<IconAdjustmentsHorizontal size={16} />}
+              onClick={() => setFiltersOpened((v) => !v)}
+              aria-expanded={filtersOpened}
+            >
+              {activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'}
+            </Button>
+          </Group>
+        ) : null}
 
-          <Select
-            label="Category"
-            placeholder="All Categories"
-            data={categoryOptions}
-            value={categoryId}
-            onChange={(val) => {
-              setCategoryId(val)
-              setPage(0)
-            }}
-            clearable
-            searchable
-          />
+        <Collapse expanded={!isPhone || filtersOpened}>
+          <SimpleGrid cols={{ base: 1, sm: 2, md: isAdmin ? 5 : 4 }} spacing="sm" mt={isPhone ? 'sm' : 0}>
+            {!isPhone ? (
+              <TextInput
+                label="Search"
+                placeholder="Search name, model, serial..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.currentTarget.value)
+                  setPage(0)
+                }}
+                leftSection={<IconSearch size={16} />}
+              />
+            ) : null}
 
-          <Select
-            label="Lab room"
-            placeholder="All Labs"
-            data={labRoomOptions}
-            value={labRoomId}
-            onChange={(val) => {
-              setLabRoomId(val)
-              setPage(0)
-            }}
-            clearable
-            searchable
-          />
-
-          {isAdmin ? (
             <Select
-              label="Status"
-              placeholder="All Statuses"
-              data={statusOptions}
-              value={status}
+              label="Category"
+              placeholder="All categories"
+              data={categoryOptions}
+              value={categoryId}
               onChange={(val) => {
-                setStatus(val)
+                setCategoryId(val)
                 setPage(0)
               }}
               clearable
+              searchable
             />
-          ) : null}
 
-          <Button
-            variant="subtle"
-            color="gray"
-            style={{ alignSelf: 'end' }}
-            onClick={handleResetFilters}
-            leftSection={<IconX size={16} />}
-            disabled={!search && !categoryId && !labRoomId && !status && !slotDay}
-          >
-            Clear Filters
-          </Button>
-        </SimpleGrid>
+            <Select
+              label="Lab room"
+              placeholder="All labs"
+              data={labRoomOptions}
+              value={labRoomId}
+              onChange={(val) => {
+                setLabRoomId(val)
+                setPage(0)
+              }}
+              clearable
+              searchable
+            />
 
-        <SlotAvailabilityBar
-          slotDay={slotDay}
-          slotStartTime={slotStartTime}
-          slotDuration={slotDuration}
-          onlyFree={onlyFree}
-          checking={checkingSlot}
-          freeCountOnPage={freeCountOnPage}
-          totalOnPage={pageData.content.length}
-          onSlotDayChange={setSlotDay}
-          onSlotStartTimeChange={setSlotStartTime}
-          onSlotDurationChange={setSlotDuration}
-          onOnlyFreeChange={setOnlyFree}
-          onClearSlot={handleClearSlot}
-        />
+            {isAdmin ? (
+              <Select
+                label="Status"
+                placeholder="All statuses"
+                data={statusOptions}
+                value={status}
+                onChange={(val) => {
+                  setStatus(val)
+                  setPage(0)
+                }}
+                clearable
+              />
+            ) : null}
+
+            {hasAnyFilter ? (
+              <Button
+                variant="subtle"
+                color="gray"
+                style={{ alignSelf: 'end' }}
+                onClick={handleResetFilters}
+                leftSection={<IconX size={16} />}
+              >
+                Clear filters
+              </Button>
+            ) : null}
+          </SimpleGrid>
+
+          <SlotAvailabilityBar
+            slotDay={slotDay}
+            slotStartTime={slotStartTime}
+            slotDuration={slotDuration}
+            onlyFree={onlyFree}
+            checking={checkingSlot}
+            freeCountOnPage={freeCountOnPage}
+            totalOnPage={pageData.content.length}
+            onSlotDayChange={setSlotDay}
+            onSlotStartTimeChange={setSlotStartTime}
+            onSlotDurationChange={setSlotDuration}
+            onOnlyFreeChange={setOnlyFree}
+            onClearSlot={handleClearSlot}
+          />
+        </Collapse>
       </Paper>
 
       {/* Content Grid */}
@@ -416,7 +465,6 @@ export default function CatalogPage() {
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'space-between',
-                      opacity: isRetired ? 0.6 : isMaintenance ? 0.85 : 1,
                     }}
                   >
                     <Stack gap="xs">
@@ -438,7 +486,8 @@ export default function CatalogPage() {
                       </Group>
 
                     <div>
-                      <Text fw={600} size="md" lineClamp={1} title={asset.name}>
+                      {/* Bug fixed (5 Dec design review P1): dropped card opacity (3.25:1 in dark mode); use c="dimmed" on retired titles instead. */}
+                      <Text fw={600} size="md" lineClamp={1} title={asset.name} c={isRetired ? 'dimmed' : undefined}>
                         {asset.name}
                       </Text>
                       <Group gap={6} mt={2}>

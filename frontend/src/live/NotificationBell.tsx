@@ -60,6 +60,9 @@ export default function NotificationBell() {
 
   const openedRef = useRef(opened)
   const requestSeqRef = useRef(0)
+  // Bug fixed (#468): monotonic sequence prevents a slow getUnreadNotificationCount() response from
+  // resurrecting a stale unread badge after "Mark all read", "Mark one read", or a live SSE bump.
+  const unreadSeqRef = useRef(0)
   const markingIdsRef = useRef(new Set<number>())
   useEffect(() => {
     openedRef.current = opened
@@ -93,9 +96,10 @@ export default function NotificationBell() {
   // Fetch initial unread count on mount and bump live whenever an SSE notification arrives.
   useEffect(() => {
     let active = true
+    const mountSeq = ++unreadSeqRef.current
     getUnreadNotificationCount()
       .then((res) => {
-        if (active) setUnreadCount(res.unreadCount)
+        if (active && mountSeq === unreadSeqRef.current) setUnreadCount(res.unreadCount)
       })
       .catch(() => {
         // Keep badge at 0 if unread count check fails transiently.
@@ -103,6 +107,7 @@ export default function NotificationBell() {
 
     const unsubscribe = subscribeLive(() => {
       if (!active) return
+      unreadSeqRef.current += 1
       setUnreadCount((prev) => prev + 1)
       if (openedRef.current) {
         void loadPage(0, false)
@@ -120,8 +125,11 @@ export default function NotificationBell() {
     setOpened(next)
     if (next) {
       void loadPage(0, false)
+      const seq = ++unreadSeqRef.current
       getUnreadNotificationCount()
-        .then((res) => setUnreadCount(res.unreadCount))
+        .then((res) => {
+          if (seq === unreadSeqRef.current) setUnreadCount(res.unreadCount)
+        })
         .catch(() => {
           // Keep current badge count if refresh fails transiently.
         })
@@ -133,6 +141,7 @@ export default function NotificationBell() {
     setError(null)
     try {
       await markAllNotificationsRead()
+      unreadSeqRef.current += 1
       const nowIso = nowIsoStamp()
       setItems((prev) => prev.map((n) => (n.readAt ? n : { ...n, readAt: nowIso })))
       setUnreadCount(0)
@@ -149,6 +158,7 @@ export default function NotificationBell() {
     setError(null)
     try {
       await markNotificationRead(item.id)
+      unreadSeqRef.current += 1
       const nowIso = nowIsoStamp()
       setItems((prev) => prev.map((n) => (n.id === item.id ? { ...n, readAt: nowIso } : n)))
       setUnreadCount((prev) => Math.max(0, prev - 1))
@@ -163,14 +173,10 @@ export default function NotificationBell() {
 
   return (
     <Popover opened={opened} onChange={setOpened} width={360} position="bottom-end" shadow="md" withinPortal>
-      <Popover.Target>
-        <Indicator
-          label={badgeLabel}
-          size={18}
-          color="red"
-          disabled={unreadCount === 0}
-          offset={4}
-        >
+      {/* Bug fixed (5 Dec design review P1): Popover.Target must wrap the ActionIcon directly so
+          aria-haspopup / aria-expanded land on the <button>, not on Indicator's <div> (axe aria-allowed-attr). */}
+      <Indicator label={badgeLabel} size={18} color="red" disabled={unreadCount === 0} offset={4}>
+        <Popover.Target>
           <ActionIcon
             variant="subtle"
             size="lg"
@@ -179,8 +185,8 @@ export default function NotificationBell() {
           >
             <IconBell size={20} />
           </ActionIcon>
-        </Indicator>
-      </Popover.Target>
+        </Popover.Target>
+      </Indicator>
 
       <Popover.Dropdown p="sm">
         <Group justify="space-between" align="center" mb="xs">

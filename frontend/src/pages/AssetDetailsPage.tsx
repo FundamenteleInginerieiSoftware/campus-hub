@@ -125,7 +125,10 @@ export default function AssetDetailsPage() {
         <Button component={Link} to="/catalog" variant="subtle" leftSection={<IconArrowLeft size={16} />}>
           Back to Catalog
         </Button>
-        <ErrorAlert error={new Error('Invalid equipment ID provided in URL')} />
+        {/* Bug fixed (#468): passing a plain Error to ErrorAlert displayed "Cannot reach the server". */}
+        <Alert color="red" title="Invalid equipment ID" icon={<IconAlertCircle size={20} />} radius="md">
+          The URL does not contain a valid positive equipment ID.
+        </Alert>
       </Stack>
     )
   }

@@ -19,6 +19,7 @@ const ENTITY_TYPE_OPTIONS = [
   { value: 'ReservationBundle', label: 'Reservation Bundle (ReservationBundle)' },
   { value: 'ReservationHold', label: 'Reservation Hold (ReservationHold)' },
   { value: 'ReservationTransfer', label: 'Reservation Transfer (ReservationTransfer)' },
+  { value: 'WaitlistEntry', label: 'Waitlist Entry (WaitlistEntry)' },
   { value: 'INCIDENT', label: 'Incident (INCIDENT)' },
   { value: 'USER', label: 'User (USER)' },
 ]
@@ -59,6 +60,10 @@ const ACTION_OPTIONS = [
       'MARK_OVERDUE',
       'CALENDAR_FEED_CREATED',
       'CALENDAR_FEED_REVOKED',
+      'JOIN_WAITLIST',
+      'CANCEL_WAITLIST',
+      'SKIP_WAITLIST_QUOTA_FULL',
+      'PROMOTE_WAITLIST',
     ],
   },
   {
@@ -74,7 +79,17 @@ const ACTION_OPTIONS = [
   },
   {
     group: 'Users',
-    items: ['USER_DISABLED', 'USER_ENABLED', 'USER_ROLE_CHANGED', 'PICKUP_PASS_VERIFIED'],
+    items: [
+      'USER_DISABLED',
+      'USER_ENABLED',
+      'USER_ROLE_CHANGED',
+      'USER_PROFILE_UPDATED',
+      'USER_SETTINGS_CHANGED',
+      'USER_PASSWORD_CHANGED',
+      'USER_PASSWORD_RESET_REQUESTED',
+      'USER_PASSWORD_RESET',
+      'PICKUP_PASS_VERIFIED',
+    ],
   },
   {
     group: 'Notifications',
@@ -170,13 +185,16 @@ export default function AdminAuditLogPage() {
     toDate !== ''
 
   const dateRangeInvalid = Boolean(fromDate && toDate && fromDate > toDate)
+  const actorIdInvalid = debouncedActorId.trim() !== '' && parsePositiveId(debouncedActorId) === undefined
+  const entityIdInvalid = debouncedEntityId.trim() !== '' && parsePositiveId(debouncedEntityId) === undefined
 
   useEffect(() => {
     let ignore = false
 
     async function loadAuditLogs() {
-      if (dateRangeInvalid) {
-        // Clear stale rows/errors so old results don't sit underneath the red "To date" validation error (#375).
+      // Bug fixed (#468): invalid Actor ID / Entity ID previously skipped filtering and fetched all rows
+      // underneath the red validation error. Guard them alongside dateRangeInvalid.
+      if (dateRangeInvalid || actorIdInvalid || entityIdInvalid) {
         setPageData(null)
         setError(null)
         setLoading(false)
@@ -231,6 +249,8 @@ export default function AdminAuditLogPage() {
     fromDate,
     toDate,
     dateRangeInvalid,
+    actorIdInvalid,
+    entityIdInvalid,
     pageNumber,
     reloadToken,
   ])
@@ -300,7 +320,8 @@ export default function AdminAuditLogPage() {
         row.actorId !== null ? (
           <Text size="sm">User #{row.actorId}</Text>
         ) : (
-          <Badge variant="outline" color="gray" size="sm">
+          // Bug fixed (5 Dec design review P2): outline gray was 3.15:1 in light mode; light gray uses the themed token.
+          <Badge variant="light" color="gray" size="sm">
             System job
           </Badge>
         ),
