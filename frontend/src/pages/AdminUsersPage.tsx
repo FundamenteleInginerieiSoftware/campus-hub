@@ -2,6 +2,7 @@ import { Alert, Badge, Button, Group, Modal, Select, Stack, Text, TextInput, Too
 import { useDebouncedValue } from '@mantine/hooks'
 import {
   IconAlertTriangle,
+  IconCalendarEvent,
   IconCheck,
   IconSearch,
   IconShieldCheck,
@@ -164,8 +165,8 @@ export default function AdminUsersPage() {
         const selfHint = 'You cannot change your own account'
         return (
           <Group gap="xs" wrap="nowrap">
-            {/* 5 Dec critique F23: the Users page was a dead end. The incident queue opens on "All", filtered to
-                this user's reports (GET /api/v1/admin/incidents?reporterId=). */}
+            {/* 5 Dec critique F23: the Users page was a dead end. "Reports" opens the incident queue on "All",
+                filtered to this user's reports (GET /api/v1/admin/incidents?reporterId=). */}
             <Button
               component={Link}
               to={`/admin/incidents?reporterId=${u.id}`}
@@ -176,6 +177,18 @@ export default function AdminUsersPage() {
               aria-label={`Reports by ${u.fullName}`}
             >
               Reports
+            </Button>
+            {/* Same idea for bookings: Matei's Reservations desk opens filtered to this user (?userId=, #518). */}
+            <Button
+              component={Link}
+              to={`/admin/reservations?userId=${u.id}`}
+              size="xs"
+              variant="subtle"
+              color="gray"
+              leftSection={<IconCalendarEvent size={14} />}
+              aria-label={`Bookings of ${u.fullName}`}
+            >
+              Bookings
             </Button>
             <Tooltip label={selfHint} disabled={!isMe}>
               <Button
