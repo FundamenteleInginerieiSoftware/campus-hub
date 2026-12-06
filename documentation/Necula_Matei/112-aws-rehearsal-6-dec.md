@@ -13,7 +13,7 @@
 6. A second report with a photo checked that photos are stored in S3 and come back identical.
 7. Cleaned up so the demo starts from a clean state.
 
-**Result.** Every step passed. One small problem: my cleanup script left one booking behind, so I cancelled it by hand. Two checks are still open (the e-mail and a two-tab toast check), see the end.
+**Result.** Every step passed. One small problem: my cleanup script left one booking behind, so I cancelled it by hand. The SES e-mail was received in the demo inbox (confirmed by me on 6 Dec). One check stays open: the two-tab toast check, which I dropped on 6 Dec (see the end).
 
 ## Part 2: Technical details
 
@@ -48,8 +48,8 @@
 
 | Item | Why | Next |
 |---|---|---|
-| SES e-mail to the demo student | SES sandbox, only a verified `+student` address receives mail | Matei checks the inbox |
-| Two-tab / idle-tab toast check (#468 P2-10) | Not part of this run | Second rehearsal |
+| SES e-mail to the demo student | Was not checked during the run | Received in the demo inbox afterwards (confirmed 6 Dec) |
+| Two-tab / idle-tab toast check (#468 P2-10) | Not part of this run | Dropped (Matei, 6 Dec) |
 
 **Follow-ups posted.** #471 (results table), #469 (Calin's P2-2: AWS flow and Bucharest times), #468 (P2-10 half done).
 
