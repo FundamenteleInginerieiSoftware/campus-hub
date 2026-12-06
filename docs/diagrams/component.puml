@@ -77,7 +77,7 @@ package "Spring Boot 4.1 application  (backend/, base package com.campus)" as ap
   interface "AuditService" as AuditService
 }
 
-database "PostgreSQL 18\n(16 tables, 26 Flyway migrations)" as pg <<external>>
+database "PostgreSQL 18\n(16 tables, 27 Flyway migrations)" as pg <<external>>
 component "Amazon SES" as ses <<external>>
 component "Amazon S3" as s3 <<external>>
 

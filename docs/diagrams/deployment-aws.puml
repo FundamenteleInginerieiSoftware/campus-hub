@@ -72,7 +72,7 @@ rectangle "AWS account mateinpunct" as aws {
 
       rectangle "Private DB subnets (2 AZs: 10.0.11/12.0/24)\nSG campus-hub-db: :5432 only from EC2 SG;\nzero egress, no internet route" as priv {
         node "Amazon RDS (campus-hub)\nPostgreSQL 18, db.t4g.micro\n20 GB gp3 encrypted, 1-day backup" as rds <<executionEnvironment>> {
-          database "campus\n(16 tables, 26 Flyway migrations)" as db
+          database "campus\n(16 tables, 27 Flyway migrations)" as db
         }
       }
     }
