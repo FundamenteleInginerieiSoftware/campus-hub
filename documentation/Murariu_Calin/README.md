@@ -107,6 +107,7 @@ Each document is structured in two parts:
 | 88 | [`88-frontend-button-colors-and-status-badge.md`](./88-frontend-button-colors-and-status-badge.md) | Frontend Button Colours & Asset Status Badge (`#538`, Refs `#469`) | Removed non-campus `color` overrides on primary/light reservation buttons, mapped `asset.status` in `CalendarBookingView` header badge using `statusBadgeColor`, and matched phone day-picker accessible name to visible label |
 | 89 | [`89-post-freeze-docs-refresh.md`](./89-post-freeze-docs-refresh.md) | Post-Freeze Docs Refresh (Reservations, Reassignment & Test Plan) | Synced `docs/report/reservations-and-reassignment.md`, `docs/testing/test-plan.md`, and `documentation/Murariu_Calin/README.md` with post-freeze `main` (`#515`, `#520`, `#522`, `#538`, 80 Vitest tests) |
 | 90 | [`90-test-plan-pitest-sync-and-defense-notes.md`](./90-test-plan-pitest-sync-and-defense-notes.md) | Test Plan PITest Baseline Sync & Personal Defense Study Guide | Aligned `docs/testing/test-plan.md` Tier 3 PITest baseline with Section 5 (4 Dec: `98%` global, `98.3%` Calin's modules) and consolidated personal Romanian defense study notes in [`defense-study-guide-ro.md`](./defense-study-guide-ro.md) |
+| 91 | [`91-report-section-summary.md`](./91-report-section-summary.md) | Summary of My Part for the Final Report Section | Consolidated Part 1 + Part 2 summary table of all owned backend modules, frontend pages, ArchUnit/QA metrics, cross-module contracts, and key concurrency fixes on `main` |
 
 
 
