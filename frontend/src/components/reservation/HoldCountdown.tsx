@@ -83,7 +83,6 @@ const HoldCountdown = memo(function HoldCountdown({
       <Group gap="xs" grow>
         <Button
           size="xs"
-          color="teal"
           leftSection={<IconCheck size={14} />}
           onClick={onConfirm}
           loading={bookingLoading}

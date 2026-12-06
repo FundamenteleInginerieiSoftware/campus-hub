@@ -456,7 +456,11 @@ export default function CalendarBookingView({
             )}
 
             <Badge size="lg" color={asset.status === 'AVAILABLE' ? 'green' : 'orange'}>
-              {asset.status === 'AVAILABLE' ? 'Available for booking' : asset.status}
+              {asset.status === 'AVAILABLE'
+                ? 'Available for booking'
+                : asset.status === 'UNDER_MAINTENANCE'
+                  ? 'Under maintenance'
+                  : 'Retired'}
             </Badge>
           </Group>
 
