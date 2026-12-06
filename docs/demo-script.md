@@ -32,10 +32,10 @@ Put A on the left half of the projector and B on the right (Win+←, Win+→). Z
 |---|---|---|
 | P1 | AWS: Matei resumes **RDS first, then EC2** (`docs/runbook.md` §3; the other way round Spring Boot fails at startup), deploys the latest `main`, runs `demo-data.sh`. The demo student's e-mail (`DEMO_STUDENT_EMAIL`) must be verified in SES `eu-central-1` (sandbox, runbook §7), or no e-mail arrives. Local: `bootRun` + `npm run dev` on a fresh DB | `/actuator/health` is `UP`; both accounts log in |
 | P1b | **Local only:** `ReservationSeeder` already gives `student1` one booking on Unit 1 (next weekday 10:00–12:00) and `student2` one (14:00–16:00). As `student1`, **cancel** the seeded booking in My reservations, or P3 hits the limit of 2 (`RESERVATION_LIMIT_REACHED`). Avoid next weekday 14:00–16:00 on Unit 1 | My reservations is empty |
-| P2 | As `student1`, on Unit 1, book **booking A**: the next half-hour slot (e.g. at 14:20 book 14:30–15:30). AWS: `infra/scripts/demo-prep.sh prep` books A and B (P2 + P3) and checks A out when its window is open (P5); `demo-prep.sh check` says READY or what is missing (Matei, runbook §3) | My reservations shows it `CONFIRMED` |
+| P2 | As `student1`, on Unit 1, book **booking A**: the next half-hour slot (e.g. at 14:20 book 14:30–15:30). AWS: `infra/scripts/demo-prep.sh prep` books A and B (P2 + P3) and checks A out when its window is open (P5); `demo-prep.sh check` says READY or what is missing (Matei, runbook §3) — or use the interactive browser cockpit (`node infra/scripts/demo-cockpit.mjs`, or `--local` locally) | My reservations shows it `CONFIRMED` |
 | P3 | As `student1`, on Unit 1, book **booking B**: a slot later today or tomorrow (e.g. 16:00–17:00). Leave Unit 2 free at that time | Two upcoming bookings on Unit 1. (Max 2 active bookings per student, so book nothing else) |
 | P4 | Optional, for the Equipment health step: report **two LOW** incidents on Unit 1 and resolve both as admin | Equipment health lists Unit 1 as WATCH |
-| P5 | From 15 min before the start of booking A, as admin on the Reservations desk (opens on the **To pick up** tab): **Check out** booking A. Or `infra/scripts/demo-prep.sh checkout` | Booking A moves to the **Out now** tab (the window is −15 / +30 min around the start; outside it the button still works but answers "pick-up window closed") |
+| P5 | From 15 min before the start of booking A, as admin on the Reservations desk (opens on the **To pick up** tab): **Check out** booking A. Or `infra/scripts/demo-prep.sh checkout`, or **Check out now** / **Auto-checkout** in `node infra/scripts/demo-cockpit.mjs` (`--local` locally) | Booking A moves to the **Out now** tab (the window is −15 / +30 min around the start; outside it the button still works but answers "pick-up window closed") |
 | P6 | Close every other tab; log both windows in; open the start pages from §0. Open window A once and avoid reloading it right before step 3 (general demo hygiene; since #452 a reload no longer blocks the live stream) | No old toasts on screen |
 
 Booking rules to remember if something is refused: Mon–Fri 08:00–20:00 campus time, half-hour marks, 30 min to 4 h, at most 14 days ahead, at most 2 active bookings.
@@ -90,8 +90,8 @@ Keep the **backup video** of a full run (recorded after the first rehearsal) ope
 
 ## 4b. Reset between runs
 
-- **AWS:** resolve the incident (if step 11 was skipped), return booking A on the desk, cancel the moved booking B in My reservations. Then repeat from P2. Or `infra/scripts/demo-prep.sh reset` (does all three on the 5 demo units only, then checks), then `demo-prep.sh prep`.
-- **Local:** the same, or start again from a fresh DB (AGENTS §10, "Reset local DB").
+- **AWS:** resolve the incident (if step 11 was skipped), return booking A on the desk, cancel the moved booking B in My reservations. Then repeat from P2. Or `infra/scripts/demo-prep.sh reset` (does all three on the 5 demo units only, then checks), then `demo-prep.sh prep` — or click **Reset demo** / **Prepare demo** in `node infra/scripts/demo-cockpit.mjs`.
+- **Local:** the same (or `node infra/scripts/demo-cockpit.mjs --local`), or start again from a fresh DB (AGENTS §10, "Reset local DB").
 
 ---
 

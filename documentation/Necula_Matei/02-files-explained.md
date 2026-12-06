@@ -34,6 +34,7 @@ campus-hub/
 │   ├── compute.tf  user-data.sh.tftpl  cdn.tf  ses.tf  terraform.tfvars.example   (54-terraform-deploy.md, 68-audit-platform-fixes.md, 69-cloudwatch-alarms-graceful-stop.md, 75-graceful-shutdown-timeout.md, 80-origin-verify-header.md)
 │   ├── alerts.tf                                         (56-rds-auto-start-alert.md, 69-cloudwatch-alarms-graceful-stop.md)
 │   ├── github-deploy.tf                                  (59-deploy-workflow.md, 81-deploy-role-ecr-batchgetimage.md)
+│   ├── scripts/  demo-data.sh  demo-prep.sh  demo-cockpit.mjs  demo-cockpit/  (76, 119, 124)
 │   └── bootstrap/  main.tf  .terraform.lock.hcl          (44-terraform-network.md)
 └── backend/                                              (PR #13)
     ├── build.gradle  settings.gradle
@@ -684,3 +685,18 @@ Result: `./gradlew build` → BUILD SUCCESSFUL, 32 tests (6 after #13, +2 for us
 |---|---|
 | `frontend/src/pages/pickupPassHelpers.ts` | Pure display and countdown helpers for `PickupPassPage` (`STEP_SECONDS`, `EXPIRING_SOON_SECONDS`, `formatPickupCode`, `secondsRemaining`, `countdownPercent`, `isExpiringSoon`, `studentInitials`), kept separate so every formatting and warning-window rule is unit-tested. |
 | `frontend/src/pages/pickupPassHelpers.test.ts` | 15 Vitest unit tests covering 6-digit spacing and leading zeros, wall-clock rounding and zero clamping, 0–100% progress bar fill, the 7-second expiring-soon threshold, and student avatar initials/fallback. |
+
+## Demo presenter cockpit (`124-demo-cockpit.md`)
+
+| File | What it does |
+|---|---|
+| `infra/scripts/demo-cockpit.mjs` | Loopback-only (`127.0.0.1:4321`) HTTP BFF server and CLI (`--port`, `--local`, `--no-open`, `--help`) with strict CSP/framing/cache headers, `Host` allow-list, timing-safe cookie + `X-Cockpit-Token` CSRF protection, `64 KB` JSON limit, secret scrubbing, and API routes; keeps `demo-prep.sh` intact as CLI fallback. |
+| `infra/scripts/demo-cockpit/time.mjs` | Zero-subprocess `Europe/Bucharest` wall-clock helpers across EET/EEST DST boundaries, slot validation mirroring Calin's `ReservationSlotValidator`, `chooseDefaultSlots`, and `[-15m, +30m]` `checkoutWindowFor`. |
+| `infra/scripts/demo-cockpit/config.mjs` | Safe line-by-line parser for `~/.config/campus/demo-student.env` and `~/campus-demo-video/env.sh` (never runs `bash`), allow-listed `terraform`/`aws` CLI auto-discovery, local presets, `maskEmail`, and `sanitizeConfigForUi`. |
+| `infra/scripts/demo-cockpit/steps.mjs` | Verbatim metadata from `docs/demo-script.md` and `demo-data.sh`: 5 demo serials/labels, 12 `DEMO_STEPS`, 7 `PLAN_B` rows, 4 `VARIANTS`, 4 `WHO_ANSWERS` owners, and `SEED_CATALOG` (`6 + 3 + 35`). |
+| `infra/scripts/demo-cockpit/api.mjs` | In-memory REST orchestrator: single-flight JWT cache, per-role 401/429 login cooldowns (`#388` safe), live `getState` + `detectedStepProgress`, `prepareDemo`, `checkoutNow`, `armAutoCheckoutTimer`, `resetDemo`, `seedDemoData`, `setupVariantP4`, and `setupVariantNoSub`. |
+| `infra/scripts/demo-cockpit/driver.mjs` | Optional Playwright dual-window driver (Window A Student, Window B Admin) with DOM e-mail masking (`installEmailMasker`), in-memory 160×100 cracked-display PNG generator (`buildSampleDamagePng`), `driveStep(1..12)`, `driveVariant`, and secret scrubbing. |
+| `infra/scripts/demo-cockpit/public/index.html` | Zero-dependency Lab Cue Desk UI with runtime `__COCKPIT_TOKEN__` meta injection, backstage bench panels, 12-step presenter stage, and in-memory settings `<dialog>`. |
+| `infra/scripts/demo-cockpit/public/styles.css` | Lab Cue Desk palette, Window A/B channel colors, `:focus-visible` outlines, `prefers-reduced-motion` support, and `980px` responsive layout. |
+| `infra/scripts/demo-cockpit/public/app.js` | Strict-CSP vanilla ES module controller (`createElement`/`textContent`/`replaceChildren` only, zero `innerHTML`/`localStorage`), 3 s pause-on-hidden polling, auto-checkout countdown, and guarded keyboard shortcuts. |
+| `infra/scripts/demo-cockpit/test/cockpit.test.mjs` | 64 `node:test` unit and integration tests across 7 suites covering DST wall-clock rules, env parsing, step data, API orchestration/cooldowns, Playwright driver, BFF security headers/CSRF, and UI DOM/CSP safety. |
