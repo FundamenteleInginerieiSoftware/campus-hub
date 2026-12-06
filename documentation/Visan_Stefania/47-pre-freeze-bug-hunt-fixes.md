@@ -3,7 +3,7 @@
 **Role:** Member 4 (incidents, user admin, frontend lead)
 **Date:** 2026-12-06
 **Files:** `backend/.../incident/service/IncidentService.java`, `IncidentPhotoService.java`, `web/IncidentController.java`, their tests and `IncidentPhotoTransactionBoundaryIT`; `frontend/src/components/ErrorBoundary.tsx` (new), `layout/AppLayout.tsx`, `main.tsx`, `pages/AdminUsersPage.tsx`, `api/client.ts` + `client.test.ts` (new), `auth/AuthProvider.tsx`, `auth/RequireAuth.tsx`, `api/errorMessages.ts`, `pages/IncidentQueuePage.tsx`; status note, this folder's README
-**PR:** #PR (Refs #467, #469)
+**PR:** #541 (Refs #467, #469)
 
 ---
 
