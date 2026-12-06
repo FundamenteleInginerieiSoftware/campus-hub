@@ -1,9 +1,9 @@
 # Reservations, Auto-Reassignment & Quality Assurance (Călin Murariu)
 
-**Author:** Călin Murariu (Member 3: reservations, reassignment engine, SQA test lead) · **State of the code:** `main` + pre-freeze polish `#515` (December 2026)  
+**Author:** Călin Murariu (Member 3: reservations, reassignment engine, SQA test lead) · **State of the code:** `main` (post-freeze, December 2026)  
 **Scope:** Equipment booking lifecycle, mathematical overlap prevention, pessimistic concurrency control, automated no-show/overdue jobs, autonomous reassignment engine (GoF Strategy & Observer patterns with `REQUIRES_NEW` transaction isolation), ArchUnit architecture guardrails, and PIT mutation testing lead report.
 
-Everything below was verified directly against `main` (`6ae87c46`), with `#515` pre-freeze hardening explicitly noted where indicated.
+Everything below was verified directly against `main` (`7dcc64f1`, including `#515`, `#520`, `#522`, and `#538`).
 
 ---
 
@@ -236,11 +236,11 @@ Automated architectural tests (`ModuleBoundaryArchitectureTest` and `CodingConve
 
 Traditional code coverage (JaCoCo) only measures which instructions are executed, not whether the assertions actually verify business invariants. PIT Mutation Testing injects synthetic bytecode faults ("mutants")—such as negating conditionals, substituting return values with null, or deleting void calls—and verifies that the test suite fails (kills the mutant).
 
-Following the M2 feature wave (`#349`–`#354`, `#311`, `#289`, `#370`–`#373`, `#444`–`#450`), `#475` (`ReservationApi.findById`), `#494` (`ReturnFeedbackPrompt`), `#495` (Vitest frontend helper tests), `#496` (`PageRequests.validatePageBounds`), and the `#469` code-quality & pre-freeze bug-hunt PRs (`#506` merged, `#515` pending), our measured backend metrics (**1,793 executed JUnit test cases** including parameterized invocations across **167 JUnit suites** / `TEST-*.xml` including `@Nested` classes, measured on `#515` rebased onto `main`) plus frontend **69 Vitest unit tests** across **10** `*.test.ts` files on `main` are:
+Following the M2 feature wave (`#349`–`#354`, `#311`, `#289`, `#370`–`#373`, `#444`–`#450`), `#475` (`ReservationApi.findById`), `#494` (`ReturnFeedbackPrompt`), `#495` (Vitest frontend helper tests), `#496` (`PageRequests.validatePageBounds`), and the `#469` code-quality, pre-freeze bug-hunt, and log-filter PRs (`#506`, `#515`, `#520`, `#522`), our measured backend metrics (**1,821 executed JUnit test cases** including parameterized invocations across **170 JUnit suites** / `TEST-*.xml` including `@Nested` classes, measured on `main` `7dcc64f1`, 6 Dec 2026) plus frontend **80 Vitest unit tests** across **13** `*.test.ts` files on `main` are:
 
-- **JaCoCo Global Backend (`#515`):** **98.3% line** (`4,521 / 4,597`), **93.4% branch** (`1,668 / 1,786`).
-- **`com.campus.reservation.service` (`#515`):** **98.2% line** (`1,557 / 1,585`), **94.3% branch** (`684 / 725`).
-- **`com.campus.reassignment.service` (`#515`):** **99.2% line** (`254 / 256`), **94.8% branch** (`91 / 96`).
+- **JaCoCo Global Backend (`main` `7dcc64f1`):** **98.3% line** (`4,591 / 4,670`), **93.2% branch** (`1,698 / 1,822`).
+- **`com.campus.reservation.service` (`main` `7dcc64f1`):** **98.2% line** (`1,565 / 1,593`), **94.4% branch** (`690 / 731`).
+- **`com.campus.reassignment.service` (`main` `7dcc64f1`):** **100.0% line** (`270 / 270`), **95.1% branch** (`97 / 102`).
 - **PITest Baseline (4 Dec 2026 on `refactor/reservation-reassignment-audit`):** Global backend **98% mutation coverage** (`1,928 / 1,966` killed, **99% test strength**); Calin's modules (`reservation`, `reassignment`, `common.time`) **98.3% mutation coverage** (**947 / 963 killed**, **0 `NO_COVERAGE`**; all 16 remaining survivors are equivalent/logging/sleep-math mutants).
 - **End-to-End Integration Verification:** `ReassignmentFullFlowIT` (`#383`, expanded 3 Dec) verifies booking, next-free-slots (`#353`), maintenance simulator dry-run (`#351`) vs real incident reassignment, live SSE push notifications (`#290`/`#449`), `/reservations/me` & `/reservations/me/summary` (`#444`/`#448`), and cancel → FIFO waitlist auto-promotion (`#349`, `#350`) in one continuous HTTP + PostgreSQL 18 flow.
 
@@ -258,6 +258,7 @@ Beyond core CRUD and the reassignment engine, the reservation and reassignment m
 - **Asset Retirement Reassignment (`#245`):** `LocalAssetRetiredListener` reacts to `AssetRetiredEvent` (`triggered_by = RETIRED`, nullable `incident_id`) with source-asset guards preventing double moves on concurrent incident + retire.
 - **Bundles, Extensions, Transfers & Calendar Sync (`#212`–`#214`, `#289`):** Multi-asset bundle booking & cancel (`CancelBundleModal`), active booking extensions, peer-to-peer transfers, and private RFC 5545 `.ics` calendar subscription links (`CalendarSyncPage`, `IcsWriter`).
 - **My Reservations, Book Again, My Usage & Pickup Pass (`MyReservationsPage.tsx`, `#444`, `#447`, `#448`):** Displays active/past reservations, incoming transfer offers, waitlist entries, **Book again** prefilled rebooking, **My usage** DB-aggregated metrics (`MyUsageCard`), live SSE auto-refresh (`subscribeLive`), and a `"Show pickup pass"` shortcut on today's `CONFIRMED` bookings.
+- **Reassignment Log Filters & Accessibility Polish (`#520`, `#522`, `#538`):** `GET /api/v1/admin/reassignments` supports optional `incidentId` / `outcome` JPA `Specification` filters and batch-resolved `userId` (`ReservationApi.findOwnerIdsByReservationIds`, verified on PostgreSQL in `ReassignmentAdminSearchTest`), while `#538` aligned reservation button colours with campus blue, mapped the raw `asset.status` badge, and matched the phone day-picker accessible name (`100/100` Lighthouse Accessibility on `/reservations`, `/catalog/27`, `/calendar-sync`, `/admin/maintenance-simulator`, and `/admin/reassignments` across desktop light, desktop dark, and `390×844` phone light).
 
 ---
 

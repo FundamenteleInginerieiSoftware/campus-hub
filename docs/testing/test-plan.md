@@ -90,7 +90,7 @@ We employ a 5-tier testing hierarchy that balances execution speed, isolation, m
   - **Coding Conventions:** Entities must not define `equals`, `hashCode`, or `toString` (forbidden hand-written or via Lombok `@Data`, `@EqualsAndHashCode`, `@ToString`); `@CrossOrigin` is **forbidden** on controller classes and methods (dev proxy and CloudFront handle origin); `@Transactional` is **forbidden** on controller classes/methods and repository interfaces/methods (permitted on service methods only); constructor injection is enforced (no `@Autowired` on fields); Spring Boot 4 / Jakarta imports enforced (no `javax.*` or legacy Boot 2/3 annotations).
 
 ### Tier 5: Frontend Quality, Unit Tests & Manual E2E Verification
-- **Automated Frontend Verification:** `npm test` (**69** Vitest unit tests across **10** `*.test.ts` files on `main` covering pure helpers across reservation, incident, error mapping, navigation, and desk workflows), `npm run lint`, and `npm run build` executed in CI to verify TypeScript types, React component signatures, and CSS styling.
+- **Automated Frontend Verification:** `npm test` (**80** Vitest unit tests across **13** `*.test.ts` files on `main` covering pure helpers across reservation, incident, error mapping, navigation, live SSE, date formatting, and desk workflows), `npm run lint`, and `npm run build` executed in CI to verify TypeScript types, React component signatures, and CSS styling.
 - **Manual Verification Script:** 10-step end-to-end user journey across student registration, equipment browsing, time slot booking, incident reporting with photo upload, automated substitute reassignment, and admin desk equipment checkout.
 
 ---
@@ -156,24 +156,24 @@ Every Pull Request must satisfy the following automated gates before merge:
    ```bash
    ./gradlew test
    ```
-   All unit, slice, architectural, and integration tests must pass (**1,793 executed JUnit test cases** across **167 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `#515` rebased onto `main`, 6 Dec 2026; plus **69 Vitest unit tests** across **10** files on `main` via `npm test`).
+   All unit, slice, architectural, and integration tests must pass (**1,821 executed JUnit test cases** across **170 JUnit test suites**, counted by summing `tests` across `backend/build/test-results/test/TEST-*.xml`—which counts each `@ParameterizedTest` invocation and `@Nested` suite individually—measured on `main` `7dcc64f1`, 6 Dec 2026; plus **80 Vitest unit tests** across **13** files on `main` via `npm test`).
 
-3. **Code Coverage (JaCoCo — Measured on `#515` rebased onto `main`, 6 Dec 2026):**
+3. **Code Coverage (JaCoCo — Measured on `main` `7dcc64f1`, 6 Dec 2026):**
    ```bash
    ./gradlew test jacocoTestReport
    ```
    - **Line Coverage Target:** ≥ 70% on `*.service.*` packages (formal W10 gate). Every service package already exceeds 88%:
-     - **Global backend:** **98.3% line** (`4,521 / 4,597`), **93.4% branch** (`1,668 / 1,786`).
+     - **Global backend:** **98.3% line** (`4,591 / 4,670`), **93.2% branch** (`1,698 / 1,822`).
 
    | Package | Line Coverage | Branch Coverage |
    |---|---|---|
+   | `com.campus.reassignment.service` | **100.0%** (`270 / 270`) | **95.1%** (`97 / 102`) |
    | `com.campus.project.service` | **99.2%** (`242 / 244`) | **100.0%** (`132 / 132`) |
-   | `com.campus.reassignment.service` | **99.2%** (`254 / 256`) | **94.8%** (`91 / 96`) |
-   | `com.campus.catalog.service` | **99.0%** (`293 / 296`) | **94.8%** (`91 / 96`) |
-   | `com.campus.incident.service` | **98.8%** (`337 / 341`) | **98.6%** (`136 / 138`) |
-   | `com.campus.user.service` | **98.3%** (`238 / 242`) | **100.0%** (`64 / 64`) |
-   | `com.campus.reservation.service` | **98.2%** (`1,557 / 1,585`) | **94.3%** (`684 / 725`) |
-   | `com.campus.notification.service` | **98.1%** (`156 / 159`) | **90.6%** (`29 / 32`) |
+   | `com.campus.catalog.service` | **99.0%** (`290 / 293`) | **94.7%** (`89 / 94`) |
+   | `com.campus.incident.service` | **98.8%** (`343 / 347`) | **97.9%** (`143 / 146`) |
+   | `com.campus.user.service` | **98.4%** (`244 / 248`) | **100.0%** (`64 / 64`) |
+   | `com.campus.reservation.service` | **98.2%** (`1,565 / 1,593`) | **94.4%** (`690 / 731`) |
+   | `com.campus.notification.service` | **95.8%** (`161 / 168`) | **90.6%** (`29 / 32`) |
    | `com.campus.storage.service` | **88.7%** (`102 / 115`) | **70.0%** (`63 / 90`) |
 
    - Reports generated at `backend/build/reports/jacoco/test/html/index.html`.
@@ -183,6 +183,7 @@ Every Pull Request must satisfy the following automated gates before merge:
    cd backend && ./gradlew pitest
    ```
    - **Target:** On-demand quality tool to find and eliminate surviving mutants in critical business rules before W10. (Team policy: ~70% JaCoCo line coverage gate in W10; no mandatory global mutation threshold).
+   - **Baseline (4 Dec 2026):** Global backend **98% mutation coverage** (`1,928 / 1,966` killed, **99% test strength**); `reservation`, `reassignment`, and `common.time` **98.3% mutation coverage** (**947 / 963** killed, **0 `NO_COVERAGE`**).
    - **CI Note:** Excluded from GitHub Actions CI to guarantee fast CI feedback. Executed locally on-demand before opening PRs on business logic.
 
 5. **Frontend Quality Check:**

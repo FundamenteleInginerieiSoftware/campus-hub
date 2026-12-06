@@ -104,6 +104,8 @@ Each document is structured in two parts:
 | 85 | [`85-pre-freeze-bug-hunt-and-archunit.md`](./85-pre-freeze-bug-hunt-and-archunit.md) | Pre-Freeze Backend Bug Hunt, Incident FK & ArchUnit Hardening (#469) | Resolved `#469` backend bug-hunt items 1–5, 7, 9, 12–14 (lock-time TOCTOU & disable checks, anti-probing `404`, hold confirm on extend, waitlist cleanup on transfer accept, batch/cached queries, `fk_reassignment_log_incident`, ArchUnit blind spots, Swagger/`api-contract.md` sync) |
 | 86 | [`86-reassignment-log-filters-and-owner.md`](./86-reassignment-log-filters-and-owner.md) | Reassignment Log Filters & Batch Owner Resolution (#469) | Optional `incidentId`/`outcome` filters via `Specification` and batch-resolved `userId` via `ReservationApi.findOwnerIdsByReservationIds` on `GET /api/v1/admin/reassignments`, plus manual Windows Narrator check-off in `docs/whats-left.md` |
 | 87 | [`87-reassignment-520-review-followups.md`](./87-reassignment-520-review-followups.md) | PR #520 Review Follow-Ups (`ReassignmentAdminSearchTest` & Nits) | Added `@DataJpaTest` PostgreSQL `Specification` coverage (`ReassignmentAdminSearchTest`), removed redundant two-arg `ReassignmentService.getLogs`, added `ReservationServiceTest` non-empty owner-batch test & `SubstituteStrategyTest` default method checks, restored `docs/api-contract.md` + nullable `userId` note, and reverted direct `docs/whats-left.md` edit |
+| 88 | [`88-frontend-button-colors-and-status-badge.md`](./88-frontend-button-colors-and-status-badge.md) | Frontend Button Colours & Asset Status Badge (`#538`, Refs `#469`) | Removed non-campus `color` overrides on primary/light reservation buttons, mapped `asset.status` in `CalendarBookingView` header badge using `statusBadgeColor`, and matched phone day-picker accessible name to visible label |
+| 89 | [`89-post-freeze-docs-refresh.md`](./89-post-freeze-docs-refresh.md) | Post-Freeze Docs Refresh (Reservations, Reassignment & Test Plan) | Synced `docs/report/reservations-and-reassignment.md`, `docs/testing/test-plan.md`, and `documentation/Murariu_Calin/README.md` with post-freeze `main` (`#515`, `#520`, `#522`, `#538`, 80 Vitest tests) |
 
 
 
@@ -120,7 +122,7 @@ Each document is structured in two parts:
   - REST endpoints under `/api/v1/reservations/**`
   - Sample dev seeder `ReservationSeeder`
 - **`com.campus.reassignment`**:
-  - Flyway migration `V2026_10_26_0135__reassignment_create_log.sql`
+  - Flyway migrations `V2026_10_31_0100__reassignment_create_log.sql` (plus nullable `incident_id`, `triggered_by`, and `V2026_12_06_0010__reassignment_add_incident_fk.sql`)
   - `ReassignmentLog` entity and repository
   - `SubstituteStrategy` interface, `SameModelStrategy` & `SameCategoryStrategy`
   - Event listener `LocalAssetDamagedListener` on `AssetDamagedEvent`
