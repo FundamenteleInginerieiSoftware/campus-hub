@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="cockpit-token" content="__COCKPIT_TOKEN__">
+    <title>Campus Hub Demo Cockpit</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div class="cockpit-shell" id="cockpit-shell">
+      <header class="instrument-strip" aria-label="Demo controls">
+        <div class="instrument-brand">
+          <h1 class="app-title">Campus Hub Demo Cockpit</h1>
+          <div class="target-cluster">
+            <div class="segmented" role="group" aria-label="Target environment">
+              <button type="button" class="seg-btn" id="btn-target-aws" data-target="aws" aria-pressed="true">
+                AWS
+              </button>
+              <button type="button" class="seg-btn" id="btn-target-local" data-target="local" aria-pressed="false">
+                Local
+              </button>
+            </div>
+            <div class="target-meta">
+              <span class="mono target-url" id="target-url-display">Loading target...</span>
+              <span class="target-identities" id="target-identities-display"></span>
+            </div>
+            <button type="button" class="btn btn-quiet" id="btn-open-settings">Settings</button>
+          </div>
+        </div>
+
+        <div class="instrument-telemetry">
+          <div class="status-pills" aria-label="System status">
+            <span class="status-pill" id="pill-health" data-tone="neutral">Health: ...</span>
+            <span class="status-pill" id="pill-verdict" data-tone="neutral">Verdict: ...</span>
+            <span class="status-pill" id="pill-driver" data-tone="neutral">Driver: ...</span>
+          </div>
+          <div class="top-actions">
+            <button type="button" class="btn btn-primary" id="btn-prep">Prepare demo</button>
+            <button type="button" class="btn btn-secondary" id="btn-reset">Reset demo</button>
+            <button type="button" class="btn btn-secondary" id="btn-windows">Launch windows</button>
+            <button type="button" class="btn btn-quiet" id="btn-refresh">Refresh</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="banners">
+        <div class="banner banner-watch" id="banner-autocheckout" aria-live="off" hidden>
+          <div class="banner-body">
+            <strong class="banner-title">Auto-checkout armed</strong>
+            <span id="autocheckout-detail"></span>
+            <span class="mono countdown-readout" id="autocheckout-countdown">00:00</span>
+          </div>
+          <div class="banner-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-checkout-now">Check out now</button>
+            <button type="button" class="btn btn-quiet btn-sm" id="btn-cancel-autocheckout">Cancel timer</button>
+          </div>
+        </div>
+
+        <div class="banner banner-feedback" id="banner-feedback" data-tone="info" aria-live="polite" hidden>
+          <div class="banner-body">
+            <span id="feedback-message"></span>
+          </div>
+          <div class="banner-actions">
+            <button type="button" class="btn btn-quiet btn-sm" id="btn-dismiss-feedback" aria-label="Dismiss message">
+              Dismiss
+            </button>
+          </div>
+        </div>
+
+        <div class="banner banner-danger" id="banner-not-ready" aria-live="polite" hidden>
+          <div class="banner-body banner-body-stack">
+            <strong class="banner-title">Not ready for demo</strong>
+            <ul class="reasons-list" id="not-ready-reasons"></ul>
+          </div>
+          <div class="banner-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-banner-seed" hidden>Seed catalog</button>
+          </div>
+        </div>
+      </section>
+
+      <main class="desk-grid">
+        <section class="presenter-stage" aria-label="Presenter stage">
+          <article class="cue-card" id="cue-card" data-channel="A">
+            <div class="cue-header">
+              <div class="cue-header-left">
+                <span class="step-counter" id="cue-step-counter">Step 1 of 12</span>
+                <span class="channel-badge" id="cue-channel-badge" data-channel="A">Window A · Student</span>
+              </div>
+              <span class="milestone-badge" id="cue-milestone-badge" hidden></span>
+            </div>
+
+            <h2 class="cue-title" id="cue-title">Loading cue sheet...</h2>
+
+            <div class="say-box" aria-label="Presenter talking cue">
+              <div class="cue-field-label">Say</div>
+              <p class="say-text" id="cue-say"></p>
+            </div>
+
+            <div class="cue-details-grid">
+              <div class="cue-detail">
+                <div class="cue-field-label">Click</div>
+                <p class="cue-detail-text" id="cue-click"></p>
+              </div>
+              <div class="cue-detail">
+                <div class="cue-field-label">Watch for</div>
+                <p class="cue-detail-text" id="cue-watch"></p>
+              </div>
+            </div>
+
+            <div class="cue-actions">
+              <div class="cue-actions-primary">
+                <button type="button" class="btn btn-channel" id="btn-drive-step" data-channel="A">
+                  Drive step
+                </button>
+                <a
+                  class="btn btn-secondary"
+                  id="link-open-page"
+                  href="#"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  hidden
+                >
+                  Open page
+                </a>
+              </div>
+              <div class="cue-actions-nav">
+                <button type="button" class="btn btn-quiet" id="btn-prev-step">Previous</button>
+                <button type="button" class="btn btn-secondary" id="btn-next-step">Next step</button>
+              </div>
+            </div>
+
+            <div class="cue-inline-feedback" id="cue-inline-feedback" data-tone="info" hidden></div>
+            <p class="shortcut-hint">Space / Arrows: step · D: drive · R: refresh</p>
+          </article>
+
+          <section class="panel" aria-label="12-step cue rail">
+            <div class="panel-head">
+              <h3 class="panel-title">12-step demo sequence</h3>
+              <span class="panel-note" id="rail-progress-summary">0 / 8 milestones verified</span>
+            </div>
+            <div class="cue-rail" id="cue-rail" role="group" aria-label="Demo steps"></div>
+          </section>
+
+          <section class="panel" aria-label="Live activity log">
+            <div class="panel-head">
+              <h3 class="panel-title">Live activity log</h3>
+              <span class="panel-note" id="log-count-note">0 entries</span>
+            </div>
+            <ul class="log-list" id="log-list"></ul>
+          </section>
+        </section>
+
+        <aside class="backstage-bench" aria-label="Backstage bench">
+          <section class="panel" aria-label="Oscilloscopes status">
+            <div class="panel-head">
+              <h3 class="panel-title">Oscilloscopes (5 units)</h3>
+              <span class="panel-note" id="units-summary">Waiting for check</span>
+            </div>
+            <div class="unit-list" id="unit-list"></div>
+          </section>
+
+          <section class="panel" aria-label="Bookings and incidents">
+            <div class="panel-head">
+              <h3 class="panel-title">Bookings &amp; incidents</h3>
+              <span class="blocker-chip" id="blocker-chip" hidden></span>
+            </div>
+            <div class="bench-group">
+              <h4 class="bench-subtitle">Student active bookings</h4>
+              <div class="bench-list" id="booking-list"></div>
+            </div>
+            <div class="bench-group">
+              <h4 class="bench-subtitle">Open incidents on demo units</h4>
+              <div class="bench-list" id="incident-list"></div>
+            </div>
+          </section>
+
+          <section class="panel" aria-label="Presenter reference">
+            <div class="tab-bar" role="tablist" aria-label="Reference sections">
+              <button
+                type="button"
+                class="tab-btn"
+                id="tab-btn-variants"
+                role="tab"
+                aria-selected="true"
+                aria-controls="tab-panel-variants"
+                data-tab="variants"
+              >
+                Variants
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                id="tab-btn-planb"
+                role="tab"
+                aria-selected="false"
+                aria-controls="tab-panel-planb"
+                data-tab="planb"
+              >
+                Plan B
+              </button>
+              <button
+                type="button"
+                class="tab-btn"
+                id="tab-btn-who"
+                role="tab"
+                aria-selected="false"
+                aria-controls="tab-panel-who"
+                data-tab="who"
+              >
+                Who answers
+              </button>
+            </div>
+
+            <div class="tab-panel" id="tab-panel-variants" role="tabpanel" aria-labelledby="tab-btn-variants">
+              <div class="variant-list" id="variant-list"></div>
+            </div>
+
+            <div class="tab-panel" id="tab-panel-planb" role="tabpanel" aria-labelledby="tab-btn-planb" hidden>
+              <div class="planb-list" id="planb-list"></div>
+            </div>
+
+            <div class="tab-panel" id="tab-panel-who" role="tabpanel" aria-labelledby="tab-btn-who" hidden>
+              <div class="who-list" id="who-list"></div>
+            </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+      <form id="settings-form" class="settings-form" method="dialog">
+        <div class="dialog-head">
+          <h2 id="settings-title">Target settings &amp; prep overrides</h2>
+          <button type="button" class="btn btn-quiet btn-sm" id="btn-close-settings" aria-label="Close settings">
+            Close
+          </button>
+        </div>
+
+        <p class="dialog-intro" id="settings-target-note">
+          Credentials stay strictly in local server memory and are never saved in browser storage.
+        </p>
+
+        <fieldset class="dialog-fieldset">
+          <legend>Connection &amp; credentials</legend>
+          <label class="field-row">
+            <span class="field-label">App URL</span>
+            <input type="url" id="cfg-base-url" name="baseUrl" placeholder="https://example.cloudfront.net" autocomplete="off">
+          </label>
+          <div class="field-cols">
+            <label class="field-row">
+              <span class="field-label">Admin email</span>
+              <input type="email" id="cfg-admin-email" name="adminEmail" placeholder="Leave blank to keep current" autocomplete="off">
+            </label>
+            <label class="field-row">
+              <span class="field-label">Admin password</span>
+              <input type="password" id="cfg-admin-password" name="adminPassword" placeholder="Leave blank to keep current" autocomplete="new-password">
+            </label>
+          </div>
+          <div class="field-cols">
+            <label class="field-row">
+              <span class="field-label">Student email</span>
+              <input type="email" id="cfg-student-email" name="studentEmail" placeholder="Leave blank to keep current" autocomplete="off">
+            </label>
+            <label class="field-row">
+              <span class="field-label">Student password</span>
+              <input type="password" id="cfg-student-password" name="studentPassword" placeholder="Leave blank to keep current" autocomplete="new-password">
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="dialog-fieldset">
+          <legend>Next Prepare demo slot overrides (in-memory only)</legend>
+          <div class="field-cols-3">
+            <label class="field-row">
+              <span class="field-label">Date (YYYY-MM-DD)</span>
+              <input type="text" id="prep-date" name="prepDate" placeholder="Auto (next weekday)" inputmode="numeric" autocomplete="off">
+            </label>
+            <label class="field-row">
+              <span class="field-label">Booking A (HH:MM)</span>
+              <input type="text" id="prep-a" name="prepA" placeholder="Auto (:00 or :30)" inputmode="numeric" autocomplete="off">
+            </label>
+            <label class="field-row">
+              <span class="field-label">Booking B (HH:MM)</span>
+              <input type="text" id="prep-b" name="prepB" placeholder="Auto (:00 or :30)" inputmode="numeric" autocomplete="off">
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="dialog-inline-error" id="settings-error" hidden></div>
+
+        <div class="dialog-actions">
+          <div class="dialog-actions-left">
+            <button type="button" class="btn btn-secondary" id="btn-reload-config">Reload auto-config</button>
+            <button type="button" class="btn btn-quiet" id="btn-clear-prep">Clear slot overrides</button>
+          </div>
+          <div class="dialog-actions-right">
+            <button type="button" class="btn btn-quiet" id="btn-cancel-settings">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="btn-save-settings">Save settings</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
