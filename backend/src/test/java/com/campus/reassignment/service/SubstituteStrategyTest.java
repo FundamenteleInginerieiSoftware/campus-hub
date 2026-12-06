@@ -62,5 +62,12 @@ class SubstituteStrategyTest {
 
         assertThat(strategy.name()).isEqualTo("TestStrategy");
         assertThat(strategy.findCandidates(booking, damaged)).containsExactly(candidate1);
+        assertThat(strategy.supportsLazyPool())
+                .as(
+                        "default supportsLazyPool must return false so custom strategies fall back to findCandidates; see SubstituteStrategy.supportsLazyPool")
+                .isFalse();
+        assertThat(strategy.orderedPool(damaged))
+                .as("default orderedPool must return an empty list; see SubstituteStrategy.orderedPool")
+                .isEmpty();
     }
 }
