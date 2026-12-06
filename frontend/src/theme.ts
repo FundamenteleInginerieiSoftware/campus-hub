@@ -113,10 +113,39 @@ function darkLightVariants(colors: Record<string, MantineColorsTuple>): Record<s
   return vars
 }
 
+// Text written in a colour (`<Text c="teal">`, `c="red"`, `c="blue"`…) uses Mantine's `--mantine-color-<name>-text`.
+// Bug fixed (6 Dec check, found on Calin's booking panel): in light mode that is the bright shade 6, 1.7:1 (yellow)
+// to 4.3:1 (indigo) on white, below WCAG AA (4.5:1); in dark mode campus, indigo and violet fell to 3.7–4.1:1 on
+// their own tinted background. Fix, once for every page: the lightest shade that reaches at least 4.5:1 on white, the
+// page, a striped row AND the colour's own light tint (light mode), or on a card, a striped row and the tint (dark).
+// Where theme.ts already darkened a colour's light-variant text, the same value is reused. Measured with axe's formula.
+const LIGHT_TEXT_COLOURS: Record<string, string> = {
+  '--mantine-color-red-text': '#c62929', // 4.63:1 (same as red light-color)
+  '--mantine-color-pink-text': '#c2255c', // pink.8, 4.55:1
+  '--mantine-color-grape-text': '#862e9c', // grape.9, 5.59:1
+  '--mantine-color-violet-text': '#6741d9', // violet.8, 4.77:1
+  '--mantine-color-indigo-text': '#364fc7', // indigo.9, 5.34:1
+  '--mantine-color-blue-text': '#1864ab', // blue.9, 4.93:1
+  '--mantine-color-cyan-text': '#0b7285', // cyan.9, 4.77:1
+  '--mantine-color-teal-text': '#077957', // 4.68:1 (same as teal light-color)
+  '--mantine-color-green-text': '#267a37', // 4.67:1 (same as green light-color)
+  '--mantine-color-lime-text': '#4c7a0a', // 4.63:1 (same as lime light-color)
+  '--mantine-color-yellow-text': '#8a5200', // 5.73:1 (same as yellow light-color)
+  '--mantine-color-orange-text': '#bc3e0d', // 4.61:1 (same as orange light-color)
+  '--mantine-color-gray-text': '#495057', // gray.7, 7.35:1 (same as gray light-color)
+  '--mantine-color-campus-text': '#1a51b3', // campus.7, 5.14:1 (campus.6 was 4.09:1 on its tint)
+}
+const DARK_TEXT_COLOURS: Record<string, string> = {
+  '--mantine-color-campus-text': '#7aa3ec', // campus.3, 5.21:1 (same as the dark-mode link colour)
+  '--mantine-color-indigo-text': '#91a7ff', // indigo.3, 5.30:1
+  '--mantine-color-violet-text': '#b197fc', // violet.3, 5.27:1
+}
+
 // Page background and surfaces from the prototype, for light and dark mode.
 export const cssVariablesResolver: CSSVariablesResolver = (theme) => ({
   variables: {},
   light: {
+    ...LIGHT_TEXT_COLOURS,
     '--mantine-color-body': '#f4f6fa',
     '--app-surface': '#ffffff',
     // Bug fixed (#467): Mantine's default dimmed grey (#868e96) was 3.07:1 on our page background, below
@@ -148,6 +177,7 @@ export const cssVariablesResolver: CSSVariablesResolver = (theme) => ({
   },
   dark: {
     ...darkLightVariants(theme.colors),
+    ...DARK_TEXT_COLOURS,
     '--mantine-color-body': '#0d1320',
     '--app-surface': '#141c2b',
     // Dark mode had the same problem (4.44:1 on dark cards); this grey gives 6.77:1.
