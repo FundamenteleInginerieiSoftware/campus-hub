@@ -55,7 +55,7 @@ Fișier: [`backend/src/main/java/com/campus/reservation/service/ReservationServi
 ## 3. `LocalAssetDamagedListener` și `ReassignmentBookingProcessor`
 Fișiere:
 - [`LocalAssetDamagedListener.java`](../../backend/src/main/java/com/campus/reassignment/service/LocalAssetDamagedListener.java#L14-L29)
-- [`ReassignmentBookingProcessor.java`](../../backend/src/main/java/com/campus/reassignment/service/ReassignmentBookingProcessor.java#L38-L214)
+- [`ReassignmentBookingProcessor.java`](../../backend/src/main/java/com/campus/reassignment/service/ReassignmentBookingProcessor.java#L38-L287)
 
 ### În `LocalAssetDamagedListener`:
 1. **`@ConditionalOnProperty(name = "app.messaging.sqs.enabled", havingValue = "false", matchIfMissing = true)`**
@@ -74,7 +74,7 @@ Fișiere:
 4. **`tryMoveWithRetry(...)`:**
    - Dacă prinde `SubstituteNoLongerFreeException` → întoarce `Optional.empty()` și trece la **următorul candidat**.
    - Dacă prinde o eroare tranzientă de concurență PostgreSQL (`40P01` deadlock, `55P03` lock not available, `40001` serialization failure) → așteaptă scurt (backoff) și reîncearcă de max **2 ori** (`MAX_TRANSIENT_CONCURRENCY_RETRIES = 2`), ca o simplă coliziune temporară de lock să nu arunce rezervarea direct în `forceCancel`.
-   - Dacă niciun candidat nu reușește → apelează `forceCancel(...)`, scrie în `reassignment_log` cu outcome `FORCE_CANCELLED` și notifică studentul.
+   - Dacă niciun candidat nu reușește → apelează `forceCancel(...)`, care scrie în `reassignment_log` cu outcome `FORCE_CANCELLED` și întoarce `ReassignmentExecutionResult` (apoi `ReassignmentService.processAssetUnavailable` trimite notificarea către student).
 
 ---
 
