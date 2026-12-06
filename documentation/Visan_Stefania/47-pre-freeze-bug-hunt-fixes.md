@@ -32,4 +32,6 @@ Before the freeze Matei read through everyone's code looking for bugs and posted
 | 6 | `NOTIFICATION_NOT_FOUND` had no text | added to `errorMessages.ts` | – |
 | – | Accessible name ≠ visible text (WCAG 2.5.3): the menu's account card was "My account" while it shows the name and role; the queue's link said "Read the full report…" under "Read full report" | the card's name is its text + a hidden "(My account)", the initials are `aria-hidden`; the link's label starts with "Read full report" | axe `label-content-name-mismatch`: 0 on the incident queue |
 
+**Swagger (same bug hunt, docs part):** `POST /incidents/return-feedback` now lists 400 `MALFORMED_REQUEST` and `GET /admin/reliability` lists 400 `INVALID_PARAMETER` (`days=abc`), matching `GlobalExceptionHandler` and `docs/api-contract.md` (#537).
+
 **Checked:** `./gradlew spotlessApply build`; `npm run lint`, `npx tsc -b`, `npm test` (83), `npm run build`; axe-core WCAG 2.0–2.2 A/AA and `label-content-name-mismatch` on the incident queue: 0.

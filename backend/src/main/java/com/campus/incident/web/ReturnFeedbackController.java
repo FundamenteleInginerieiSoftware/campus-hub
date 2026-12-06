@@ -38,7 +38,8 @@ public class ReturnFeedbackController {
         @ApiResponse(responseCode = "201", description = "Answer saved"),
         @ApiResponse(
                 responseCode = "400",
-                description = "VALIDATION_FAILED (reservationId and ok required, note at most 500 characters)"),
+                description = "VALIDATION_FAILED (reservationId and ok required, note at most 500 characters) "
+                        + "or MALFORMED_REQUEST (body is not valid JSON)"),
         @ApiResponse(
                 responseCode = "404",
                 description = "RESERVATION_NOT_FOUND: no such booking, or it belongs to someone else"),
