@@ -12,7 +12,7 @@
   <!-- ==================== HEADER (y=18..74) ==================== -->
   <g font-family="&quot;Segoe UI&quot;, -apple-system, BlinkMacSystemFont, &quot;Helvetica Neue&quot;, Arial, sans-serif">
     <text x="32" y="42" font-size="20" font-weight="700" fill="#0f172a">Testing Pyramid &amp; Concurrency Defense</text>
-    <text x="32" y="64" font-size="12.2" fill="#475569">1,681 backend JUnit tests (150 classes) + 80 frontend Vitest tests  ·  Test code (45.2k lines) is 2.45x larger than backend prod (18.5k)</text>
+    <text x="32" y="64" font-size="12.2" fill="#475569">1,684 backend JUnit tests (150 classes) + 100 frontend Vitest tests  ·  Test code (45.3k lines) is 2.45x larger than backend prod (18.5k)</text>
 
     <!-- Summary pill on top right -->
     <rect x="968" y="24" width="204" height="30" rx="15" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.25"/>
@@ -35,7 +35,7 @@
     <polygon points="52,104 61,122 43,122" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5" stroke-linejoin="round"/>
     <line x1="47" y1="115" x2="57" y2="115" stroke="#2563eb" stroke-width="1.2"/>
     <text x="70" y="118" font-size="14.5" font-weight="700" fill="#0f172a">5-Layer Automated Testing Pyramid</text>
-    <text x="650" y="117" font-size="11" font-weight="600" fill="#64748b" text-anchor="end">1,681 JUnit · 150 classes</text>
+    <text x="650" y="117" font-size="11" font-weight="600" fill="#64748b" text-anchor="end">1,684 JUnit · 150 classes</text>
 
     <!-- ===== LAYER 1 (TOP): Architecture Guardrails (Violet) ===== -->
     <polygon points="130,153 212,153 227,215 115,215" fill="#0f172a" opacity="0.06"/>
@@ -60,7 +60,7 @@
     <!-- ===== LAYER 2: Full Integration & Concurrency (Amber) ===== -->
     <polygon points="113,223 229,223 244,285 98,285" fill="#0f172a" opacity="0.06"/>
     <polygon points="110,220 226,220 241,282 95,282" fill="#fffbeb" stroke="#d97706" stroke-width="1.75" stroke-linejoin="round"/>
-    <text x="168" y="247" font-size="17" font-weight="800" fill="#78350f" text-anchor="middle">222</text>
+    <text x="168" y="247" font-size="17" font-weight="800" fill="#78350f" text-anchor="middle">223</text>
     <text x="168" y="267" font-size="9.8" font-weight="700" fill="#b45309" text-anchor="middle" font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace">@SpringBootTest</text>
 
     <!-- Leader 2 -->
@@ -73,7 +73,7 @@
     <rect x="308" y="220" width="5" height="62" rx="2.5" fill="#d97706"/>
     <text x="322" y="239" font-size="11.2" font-weight="700" fill="#78350f">Full Integration &amp; Concurrency</text>
     <rect x="524" y="225" width="120" height="19" rx="9.5" fill="#fef3c7" stroke="#f59e0b" stroke-width="1"/>
-    <text x="584" y="238" font-size="10" font-weight="700" fill="#92400e" text-anchor="middle">222 tests · 33 files</text>
+    <text x="584" y="238" font-size="10" font-weight="700" fill="#92400e" text-anchor="middle">223 tests · 33 files</text>
     <text x="322" y="258" font-size="10.4" fill="#334155">Real PostgreSQL 18, DemoFlowIT,</text>
     <text x="322" y="272" font-size="10.4" fill="#475569">SecurityPassIT, multi-thread race ITs</text>
 
@@ -120,7 +120,7 @@
     <!-- ===== LAYER 5 (FOUNDATION): Pure Unit (Blue) ===== -->
     <polygon points="62,433 280,433 295,495 47,495" fill="#0f172a" opacity="0.06"/>
     <polygon points="59,430 277,430 292,492 44,492" fill="#eff6ff" stroke="#2563eb" stroke-width="2" stroke-linejoin="round"/>
-    <text x="168" y="457" font-size="18" font-weight="800" fill="#1e3a8a" text-anchor="middle">1,081</text>
+    <text x="168" y="457" font-size="18" font-weight="800" fill="#1e3a8a" text-anchor="middle">1,083</text>
     <text x="168" y="477" font-size="10.5" font-weight="700" fill="#1d4ed8" text-anchor="middle" font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace">Mockito · 64%</text>
 
     <!-- Leader 5 -->
@@ -133,14 +133,14 @@
     <rect x="308" y="430" width="5" height="62" rx="2.5" fill="#2563eb"/>
     <text x="322" y="449" font-size="11.2" font-weight="700" fill="#1e3a8a">Pure Unit</text>
     <rect x="524" y="435" width="120" height="19" rx="9.5" fill="#dbeafe" stroke="#60a5fa" stroke-width="1"/>
-    <text x="584" y="448" font-size="9.6" font-weight="700" fill="#1e40af" text-anchor="middle">1,081 tests · 78 files</text>
+    <text x="584" y="448" font-size="9.6" font-weight="700" fill="#1e40af" text-anchor="middle">1,083 tests · 78 files</text>
     <text x="322" y="468" font-size="10.4" fill="#334155">Fast isolated business-rule checks with</text>
     <text x="322" y="482" font-size="10.4" fill="#475569">fixed Clock (64% of suite)</text>
 
     <!-- Bottom PIT mutation highlight strip -->
     <rect x="44" y="504" width="608" height="36" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.15" stroke-dasharray="4 3"/>
     <rect x="44" y="504" width="4.5" height="36" rx="2" fill="#475569"/>
-    <text x="58" y="526" font-size="10.6" fill="#334155">Enforced 70% JaCoCo gate · 80 Vitest frontend tests (<tspan font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-weight="700" fill="#1e3a8a">npm test</tspan>) · PIT (<tspan font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-weight="700" fill="#1e3a8a">./gradlew pitest</tspan>).</text>
+    <text x="58" y="526" font-size="10.6" fill="#334155">Enforced 70% JaCoCo gate · 100 Vitest frontend tests (<tspan font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-weight="700" fill="#1e3a8a">npm test</tspan>) · PIT (<tspan font-family="&quot;SFMono-Regular&quot;, Consolas, &quot;Liberation Mono&quot;, Menlo, monospace" font-weight="700" fill="#1e3a8a">./gradlew pitest</tspan>).</text>
   </g>
 
   <!-- ==================== RIGHT PANEL: CONCURRENCY & DATA-INTEGRITY SHIELD (x=690..1172, y=92..552) ==================== -->
