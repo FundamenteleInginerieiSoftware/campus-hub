@@ -3,7 +3,7 @@
 **Role:** Member 4 (incidents, user admin, frontend lead)
 **Date:** 2026-12-06
 **Files:** `docs/report/incidents-and-frontend.md`, `docs/modules/incident.md`, `docs/status-notes/Visan_Stefania/docs-incident-frontend-post-freeze-refresh.md`, this folder's README
-**PR:** #PR (Refs #467)
+**PR:** #537 (Refs #467)
 
 ---
 
