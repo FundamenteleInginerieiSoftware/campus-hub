@@ -6,7 +6,6 @@ export const CAMPUS_TZ = 'Europe/Bucharest';
 
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
-const MS_PER_DAY = 86_400_000;
 
 const CHECKOUT_EARLY_MIN = 15;
 const CHECKOUT_GRACE_MIN = 30;
@@ -189,7 +188,20 @@ export function validateSlot(startIso, endIso, nowMs = Date.now()) {
   if (startMs < nowMs) {
     return `${formatSlot(startIso, endIso)} starts in the past`;
   }
-  if (startMs > nowMs + MAX_ADVANCE_DAYS * MS_PER_DAY) {
+  // Compute the 14-day horizon in campus wall-clock time (+14 calendar days at the same HH:MM:SS)
+  // so it matches Calin's ReservationSlotValidator.validateHorizon (now.plusDays(14)) across EU DST weeks.
+  const nowParts = toCampusParts(new Date(nowMs));
+  const horizonDay = addDaysToIsoDate(nowParts.isoDate, MAX_ADVANCE_DAYS);
+  const horizonIso = `${horizonDay}T${pad2(nowParts.hour)}:${pad2(nowParts.minute)}:${pad2(nowParts.second)}`;
+  let horizonMs;
+  try {
+    horizonMs = campusIsoToUtcMs(horizonIso);
+  } catch {
+    // Only reached if now + 14d lands inside the 1h spring-forward gap (Sunday 03:00-03:59);
+    // that clock jump resumes immediately at 04:00 EEST, preserving the exact Mon-Fri cutoff.
+    horizonMs = campusIsoToUtcMs(`${horizonDay}T04:00:00`);
+  }
+  if (startMs > horizonMs) {
     return `${formatSlot(startIso, endIso)} is more than 14 days ahead`;
   }
 

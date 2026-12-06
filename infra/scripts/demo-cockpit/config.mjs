@@ -19,6 +19,7 @@ const ENV_LINE_RE = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
 const DOUBLE_QUOTED_RE = /^"([^"\\]*(?:\\.[^"\\]*)*)"(?:\s*(?:#.*)?)?$/;
 const SINGLE_QUOTED_RE = /^'([^']*)'(?:\s*(?:#.*)?)?$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const AWS_REGION_RE = /^[a-z0-9-]+$/;
 
 function containsShellHazard(val) {
   return val.includes('$(') || val.includes('`') || /[\r\n]/.test(val);
@@ -52,7 +53,8 @@ export function parseEnvFileText(text) {
       if (!qm) continue;
       value = qm[1];
     } else {
-      value = rest.replace(/\s+#.*$/, '').trim();
+      // Strip inline comments even when the unquoted value is empty (e.g. FOO= # note).
+      value = rest.replace(/(?:^|\s+)#.*$/, '').trim();
       if (value.includes('"') || value.includes("'")) continue;
     }
 
@@ -93,6 +95,11 @@ function pickFirst(sources, keys) {
 }
 
 async function defaultRunCmd(cmd, args, opts) {
+  // Defense in depth: only allow-listed infrastructure CLIs may ever be spawned.
+  const ALLOWED_CLIS = new Set(['terraform', 'aws']);
+  if (!ALLOWED_CLIS.has(cmd)) {
+    throw new Error(`CLI "${cmd}" is not in ALLOWED_CLIS`);
+  }
   const { stdout } = await execFileAsync(cmd, args, {
     timeout: opts?.timeout ?? CLI_TIMEOUT_MS,
     maxBuffer: 1024 * 1024,
@@ -170,7 +177,12 @@ export async function loadAutoConfig({
   let adminPasswordSource = adminPassPick.source;
 
   const execFn = runCmd ?? defaultRunCmd;
-  const region = pickFirst(lookupOrder, ['AWS_REGION']).value || 'eu-central-1';
+  const rawRegion = pickFirst(lookupOrder, ['AWS_REGION']).value;
+  // Reject malformed or option-like AWS_REGION values before passing to `aws --region`.
+  const region =
+    rawRegion && AWS_REGION_RE.test(rawRegion) && !rawRegion.startsWith('-')
+      ? rawRegion
+      : 'eu-central-1';
   const tfChdir = `-chdir=${INFRA_DIR}`;
 
   // Run only the CLI fallbacks actually needed so missing local tools fail fast and cleanly.

@@ -20,7 +20,11 @@ const MAX_BODY_BYTES = 64 * 1024;
 const MAX_DRAIN_BYTES = 1024 * 1024;
 const MAX_LOG_ENTRIES = 80;
 const HOST_HEADER_RE = /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/;
-const ORIGIN_HEADER_RE = /^http:\/\/(127\.0\.0\.1|localhost):(\d+)$/;
+const ORIGIN_HEADER_RE = /^http:\/\/(127\.0\.0\.1|localhost)(?::(\d+))?$/;
+const PREP_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const PREP_TIME_RE = /^([01]\d|2[0-3]):(00|30)$/;
+const PREP_SLOT_ERROR_RE =
+  /^(?:Invalid booking [AB] slot:|Invalid calendar date:|Date must be YYYY-MM-DD|Booking [AB] start must be HH:MM|Booking B \([^)]+\) must start at or after|No 1h booking B candidate|Non-existent |Invalid campus ISO )/;
 
 const SECURITY_HEADERS = Object.freeze({
   'Content-Security-Policy':
@@ -192,6 +196,26 @@ function normalizeConfigObject(cfg, fallbackTarget = 'aws') {
   };
 }
 
+function validateBaseUrl(rawBaseUrl) {
+  const trimmed = rawBaseUrl.trim();
+  if (!/^https?:\/\//i.test(trimmed) || /\s/.test(trimmed)) {
+    throw new HttpError(400, 'baseUrl must start with http:// or https://');
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new HttpError(400, 'baseUrl must be a valid http:// or https:// URL');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new HttpError(400, 'baseUrl must be a valid http:// or https:// URL');
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new HttpError(400, 'baseUrl must not contain credentials, query strings, or fragments');
+  }
+  return trimmed.replace(/\/+$/, '');
+}
+
 function validateAndBuildConfigUpdate(body, currentConfig) {
   if (body.target !== undefined && body.target !== 'aws' && body.target !== 'local') {
     throw new HttpError(400, 'target must be "aws" or "local"');
@@ -207,19 +231,7 @@ function validateAndBuildConfigUpdate(body, currentConfig) {
 
   let normalizedBaseUrl;
   if (typeof body.baseUrl === 'string' && body.baseUrl.trim() !== '') {
-    const trimmed = body.baseUrl.trim();
-    if (!/^https?:\/\//i.test(trimmed) || /\s/.test(trimmed)) {
-      throw new HttpError(400, 'baseUrl must start with http:// or https://');
-    }
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        throw new Error('bad protocol');
-      }
-    } catch {
-      throw new HttpError(400, 'baseUrl must be a valid http:// or https:// URL');
-    }
-    normalizedBaseUrl = trimmed.replace(/\/+$/, '');
+    normalizedBaseUrl = validateBaseUrl(body.baseUrl);
   }
 
   const nextTarget = body.target ?? currentConfig.target ?? 'aws';
@@ -245,10 +257,39 @@ function validatePrepBody(body) {
   if (body.resetIfDirty !== undefined && typeof body.resetIfDirty !== 'boolean') {
     throw new HttpError(400, 'resetIfDirty must be a boolean');
   }
+
+  const date = body.date || undefined;
+  const a = body.a || undefined;
+  const b = body.b || undefined;
+
+  if (date !== undefined) {
+    const dm = PREP_DATE_RE.exec(date);
+    if (!dm) {
+      throw new HttpError(400, `date must be YYYY-MM-DD (got "${date}")`);
+    }
+    const year = Number(dm[1]);
+    const month = Number(dm[2]);
+    const day = Number(dm[3]);
+    const probe = new Date(Date.UTC(year, month - 1, day));
+    if (
+      probe.getUTCFullYear() !== year ||
+      probe.getUTCMonth() + 1 !== month ||
+      probe.getUTCDate() !== day
+    ) {
+      throw new HttpError(400, `date is not a valid calendar date: "${date}"`);
+    }
+  }
+  if (a !== undefined && !PREP_TIME_RE.test(a)) {
+    throw new HttpError(400, `a must be HH:MM on a :00 or :30 mark (got "${a}")`);
+  }
+  if (b !== undefined && !PREP_TIME_RE.test(b)) {
+    throw new HttpError(400, `b must be HH:MM on a :00 or :30 mark (got "${b}")`);
+  }
+
   return {
-    date: body.date || undefined,
-    a: body.a || undefined,
-    b: body.b || undefined,
+    date,
+    a,
+    b,
     resetIfDirty: body.resetIfDirty ?? true,
   };
 }
@@ -308,13 +349,19 @@ export async function startCockpitServer(opts = {}) {
 
   // Keep every secret ever configured in memory so logs and errors scrub both current and rotated credentials.
   const secretReplacements = new Map();
+  const emailSecrets = new Set();
   function rememberSecretsFromConfig(cfg) {
     for (const email of [cfg?.adminEmail, cfg?.studentEmail]) {
       if (typeof email === 'string' && email.trim() !== '') {
         const val = email.trim();
+        const lower = val.toLowerCase();
         if (!secretReplacements.has(val)) {
           secretReplacements.set(val, maskEmail(val));
         }
+        if (!secretReplacements.has(lower)) {
+          secretReplacements.set(lower, maskEmail(lower));
+        }
+        emailSecrets.add(lower);
       }
     }
     for (const password of [cfg?.adminPassword, cfg?.studentPassword]) {
@@ -322,6 +369,10 @@ export async function startCockpitServer(opts = {}) {
         secretReplacements.set(password, '***');
       }
     }
+  }
+
+  function escapeRegExp(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
   function scrubText(input) {
@@ -332,7 +383,21 @@ export async function startCockpitServer(opts = {}) {
         out = out.split(secret).join(replacement);
       }
     }
-    return out.replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer ***');
+    // Catch any remaining case variations of configured emails (e.g. uppercased error messages).
+    const emails = [...emailSecrets].sort((a, b) => b.length - a.length);
+    for (const lowerEmail of emails) {
+      if (lowerEmail && out.toLowerCase().includes(lowerEmail)) {
+        out = out.replace(new RegExp(escapeRegExp(lowerEmail), 'gi'), maskEmail(lowerEmail));
+      }
+    }
+    return out.replace(/Bearer\s+[A-Za-z0-9._+/=-]+/gi, 'Bearer ***');
+  }
+
+  function scrubDriverResult(result) {
+    if (result && typeof result === 'object' && typeof result.message === 'string') {
+      return { ...result, message: scrubText(result.message) };
+    }
+    return result;
   }
 
   let currentConfig = initialConfig
@@ -375,7 +440,7 @@ export async function startCockpitServer(opts = {}) {
         throw new HttpError(403, 'Forbidden origin');
       }
       const match = ORIGIN_HEADER_RE.exec(origin);
-      if (!match || match[2] !== String(boundPort)) {
+      if (!match || (match[2] ?? '80') !== String(boundPort)) {
         throw new HttpError(403, 'Forbidden origin');
       }
     }
@@ -515,7 +580,15 @@ export async function startCockpitServer(opts = {}) {
 
     if (pathname === '/api/action/prep') {
       const prepOpts = validatePrepBody(body);
-      const state = await controller.prepareDemo(prepOpts);
+      let state;
+      try {
+        state = await controller.prepareDemo(prepOpts);
+      } catch (err) {
+        if (PREP_SLOT_ERROR_RE.test(err?.message || '')) {
+          throw new HttpError(400, err.message);
+        }
+        throw err;
+      }
       sendJson(res, 200, { state, driver: driver.getDriverStatus(), logs: getLogs() });
       return;
     }
@@ -574,7 +647,7 @@ export async function startCockpitServer(opts = {}) {
       if (!Number.isInteger(body.step) || body.step < 1 || body.step > 12) {
         throw new HttpError(400, 'step must be an integer between 1 and 12');
       }
-      const result = await driver.driveStep(body.step);
+      const result = scrubDriverResult(await driver.driveStep(body.step));
       sendJson(res, 200, { result, driver: driver.getDriverStatus(), logs: getLogs() });
       return;
     }
@@ -583,7 +656,7 @@ export async function startCockpitServer(opts = {}) {
       if (body.kind !== 'simulator' && body.kind !== 'student-report') {
         throw new HttpError(400, 'kind must be "simulator" or "student-report"');
       }
-      const result = await driver.driveVariant(body.kind);
+      const result = scrubDriverResult(await driver.driveVariant(body.kind));
       sendJson(res, 200, { result, driver: driver.getDriverStatus(), logs: getLogs() });
       return;
     }

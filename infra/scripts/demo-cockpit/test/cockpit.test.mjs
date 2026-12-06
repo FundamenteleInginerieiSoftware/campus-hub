@@ -148,6 +148,23 @@ describe('time.mjs', () => {
     assert.match(validateSlot('2026-12-21T10:30:00', '2026-12-21T11:30:00', nowMs), /14 days/i);
   });
 
+  it('validateSlot computes the 14-day horizon in campus wall-clock time across EU DST transitions', () => {
+    // Spring-forward week (2026-03-29 switches EET +2 -> EEST +3): +14 calendar days is 335 UTC hours
+    const springNowMs = campusIsoToUtcMs('2026-03-20T10:00:00');
+    assert.equal(validateSlot('2026-04-03T10:00:00', '2026-04-03T11:00:00', springNowMs), null);
+    assert.match(validateSlot('2026-04-03T10:30:00', '2026-04-03T11:30:00', springNowMs), /14 days/i);
+
+    // Fall-back week (2026-10-25 switches EEST +3 -> EET +2): +14 calendar days is 337 UTC hours
+    const fallNowMs = campusIsoToUtcMs('2026-10-16T10:00:00');
+    assert.equal(validateSlot('2026-10-30T10:00:00', '2026-10-30T11:00:00', fallNowMs), null);
+    assert.match(validateSlot('2026-10-30T10:30:00', '2026-10-30T11:30:00', fallNowMs), /14 days/i);
+
+    // Edge case: now + 14d lands inside the Sunday 03:00-03:59 spring-forward gap without throwing
+    const gapNowMs = campusIsoToUtcMs('2026-03-15T03:30:00');
+    assert.equal(validateSlot('2026-03-27T19:00:00', '2026-03-27T20:00:00', gapNowMs), null);
+    assert.match(validateSlot('2026-03-30T08:00:00', '2026-03-30T09:00:00', gapNowMs), /14 days/i);
+  });
+
   it('chooseDefaultSlots rolls Sunday 23:30 Bucharest to Monday 10:00-11:00 and B 16:00-17:00', () => {
     const sunNightMs = campusIsoToUtcMs('2026-12-06T23:30:00');
     const plan = chooseDefaultSlots(sunNightMs);
@@ -275,6 +292,9 @@ describe('config.mjs', () => {
       "DEMO_ADMIN_EMAIL='a@b.com'",
       'DEMO_ADMIN_PASSWORD="s3cr3t#pass" # inline comment',
       'AWS_REGION=eu-central-1 # trailing comment',
+      'FOO= # note',
+      'BAR=# comment',
+      'HASH_VALUE=s3cr3t#pass',
       'BAD_SUBSHELL=$(whoami)',
       'BAD_SUBSHELL_QUOTED="$(id)"',
       "BAD_SUBSHELL_SINGLE='$(id)'",
@@ -291,6 +311,9 @@ describe('config.mjs', () => {
       DEMO_ADMIN_EMAIL: 'a@b.com',
       DEMO_ADMIN_PASSWORD: 's3cr3t#pass',
       AWS_REGION: 'eu-central-1',
+      FOO: '',
+      BAR: '',
+      HASH_VALUE: 's3cr3t#pass',
     });
     assert.equal(Object.hasOwn(parsed, 'BAD_SUBSHELL'), false);
     assert.equal(Object.hasOwn(parsed, 'BAD_SUBSHELL_QUOTED'), false);
@@ -486,6 +509,46 @@ describe('config.mjs', () => {
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('loadAutoConfig validates AWS_REGION against /^[a-z0-9-]+$/ and falls back safely when invalid', async () => {
+    for (const badRegion of ['eu-central-1; whoami', 'EU_WEST_1', '--endpoint-url=https://evil.test', 'bad region']) {
+      const awsCalls = [];
+      await loadAutoConfig({
+        target: 'aws',
+        env: {
+          APP_URL: 'https://d123.cloudfront.net',
+          ADMIN_PASSWORD: 'admin-pass-already-set',
+          AWS_REGION: badRegion,
+        },
+        envFilePath: '/nonexistent/env.sh',
+        runCmd: async (cmd, args) => {
+          awsCalls.push({ cmd, args });
+          return 'admin@campus.test\n';
+        },
+      });
+      assert.equal(awsCalls.length, 1);
+      assert.equal(awsCalls[0].cmd, 'aws');
+      const regionIdx = awsCalls[0].args.indexOf('--region');
+      assert.equal(awsCalls[0].args[regionIdx + 1], 'eu-central-1');
+    }
+
+    const validCalls = [];
+    await loadAutoConfig({
+      target: 'aws',
+      env: {
+        APP_URL: 'https://d123.cloudfront.net',
+        ADMIN_PASSWORD: 'admin-pass-already-set',
+        AWS_REGION: 'us-east-1',
+      },
+      envFilePath: '/nonexistent/env.sh',
+      runCmd: async (cmd, args) => {
+        validCalls.push({ cmd, args });
+        return 'admin@campus.test\n';
+      },
+    });
+    const regionIdx = validCalls[0].args.indexOf('--region');
+    assert.equal(validCalls[0].args[regionIdx + 1], 'us-east-1');
   });
 });
 
@@ -3328,6 +3391,206 @@ describe('demo-cockpit.mjs (BFF server & security)', () => {
         body: exactOk,
       });
       assert.equal(okRes.status, 200);
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it('rejects baseUrl with embedded credentials, query strings, or fragments with 400', async () => {
+    const deps = createMockCockpitDeps();
+    const handle = await startCockpitServer({
+      port: 0,
+      initialConfig: { ...defaultInitialConfig },
+      controllerFactory: deps.controllerFactory,
+      driverFactory: deps.driverFactory,
+    });
+
+    try {
+      const authHeaders = {
+        Cookie: `__cockpit_sid=${handle.sessionCookieValue}`,
+        'X-Cockpit-Token': handle.cockpitToken,
+        Origin: handle.url,
+        'Content-Type': 'application/json',
+      };
+
+      for (const badUrl of [
+        'https://user:pass@campus.example.edu',
+        'https://user@campus.example.edu',
+        'https://campus.example.edu?token=abc',
+        'https://campus.example.edu#section',
+      ]) {
+        const res = await fetch(`${handle.url}/api/config`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ baseUrl: badUrl }),
+        });
+        assert.equal(res.status, 400, `Expected 400 for baseUrl ${badUrl}`);
+        assert.equal(deps.getLatestConfig().baseUrl, 'https://campus.example.edu');
+      }
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it('rejects invalid /api/action/prep formats and slot-validation errors with 400 before network calls', async () => {
+    const deps = createMockCockpitDeps();
+    const handle = await startCockpitServer({
+      port: 0,
+      initialConfig: { ...defaultInitialConfig },
+      controllerFactory: deps.controllerFactory,
+      driverFactory: deps.driverFactory,
+    });
+
+    try {
+      const authHeaders = {
+        Cookie: `__cockpit_sid=${handle.sessionCookieValue}`,
+        'X-Cockpit-Token': handle.cockpitToken,
+        Origin: handle.url,
+        'Content-Type': 'application/json',
+      };
+
+      for (const badPrep of [
+        { date: 'not-a-date' },
+        { date: '2026-02-30' },
+        { a: '14:15' },
+        { b: '25:00' },
+        { date: '   ' },
+      ]) {
+        const res = await fetch(`${handle.url}/api/action/prep`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify(badPrep),
+        });
+        assert.equal(res.status, 400, `Expected 400 for prep payload ${JSON.stringify(badPrep)}`);
+      }
+      assert.equal(deps.calls.prepareDemo.length, 0);
+    } finally {
+      await handle.close();
+    }
+
+    // Real controller slot-validation errors in /api/action/prep return 400 before network calls (not 500)
+    const realHandle = await startCockpitServer({
+      port: 0,
+      initialConfig: {
+        target: 'local',
+        baseUrl: 'http://127.0.0.1:1',
+        adminEmail: 'real.admin@campus.test',
+        adminPassword: 'RealAdminSecret!99',
+        studentEmail: 'real.student@campus.test',
+        studentPassword: 'RealStudentSecret!99',
+      },
+      controllerFactory: ({ getConfig, onLog }) =>
+        createDemoController({
+          getConfig,
+          onLog,
+          nowFn: () => campusIsoToUtcMs('2026-12-07T10:00:00'),
+        }),
+    });
+
+    try {
+      const authHeaders = {
+        Cookie: `__cockpit_sid=${realHandle.sessionCookieValue}`,
+        'X-Cockpit-Token': realHandle.cockpitToken,
+        Origin: realHandle.url,
+        'Content-Type': 'application/json',
+      };
+
+      for (const badSlotPayload of [
+        { date: '2026-12-12' }, // Saturday weekend day
+        { date: '2026-12-09', a: '15:00', b: '15:30' }, // B before A ends
+        { date: '2026-12-09', a: '19:00' }, // No B candidate fits
+      ]) {
+        const res = await fetch(`${realHandle.url}/api/action/prep`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify(badSlotPayload),
+        });
+        assert.equal(
+          res.status,
+          400,
+          `Expected 400 for invalid prep slot ${JSON.stringify(badSlotPayload)}`,
+        );
+        const body = await res.json();
+        assert.ok(typeof body.error === 'string' && body.error.length > 0);
+      }
+    } finally {
+      await realHandle.close();
+    }
+  });
+
+  it('scrubs emails case-insensitively and broad Bearer tokens in driver step/variant responses, and handles portless Origin', async () => {
+    const deps = createMockCockpitDeps();
+    const handle = await startCockpitServer({
+      port: 0,
+      initialConfig: {
+        target: 'aws',
+        baseUrl: 'https://campus.example.edu',
+        adminEmail: 'Secret.Admin@Campus.EDU',
+        adminPassword: 'UltraSecretAdminPassword!42',
+        studentEmail: 'secret.student@campus.edu',
+        studentPassword: 'UltraSecretStudentPassword!99',
+        sources: { baseUrl: 'env' },
+      },
+      controllerFactory: deps.controllerFactory,
+      driverFactory: (ctx) => {
+        const base = deps.driverFactory(ctx);
+        return {
+          ...base,
+          driveStep: async (step) => ({
+            ok: false,
+            message: `Step ${step} failed for secret.admin@campus.edu and SECRET.STUDENT@CAMPUS.EDU with Bearer tok.abc+def/ghi== and UltraSecretAdminPassword!42`,
+          }),
+          driveVariant: async (kind) => ({
+            ok: false,
+            message: `Variant ${kind} leaked SECRET.ADMIN@CAMPUS.EDU and Bearer xyz+123/456=`,
+          }),
+        };
+      },
+    });
+
+    try {
+      const authHeaders = {
+        Cookie: `__cockpit_sid=${handle.sessionCookieValue}`,
+        'X-Cockpit-Token': handle.cockpitToken,
+        Origin: handle.url,
+        'Content-Type': 'application/json',
+      };
+
+      // Portless localhost Origin defaults to port 80 (403 against ephemeral non-80 port)
+      const portlessOriginRes = await fetch(`${handle.url}/api/action/reset`, {
+        method: 'POST',
+        headers: {
+          ...authHeaders,
+          Origin: 'http://localhost',
+        },
+        body: '{}',
+      });
+      assert.equal(portlessOriginRes.status, 403);
+
+      const stepRes = await fetch(`${handle.url}/api/driver/step`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ step: 3 }),
+      });
+      assert.equal(stepRes.status, 200);
+      const stepJson = await stepRes.json();
+      assert.equal(stepJson.result.message.toLowerCase().includes('secret.admin@campus.edu'), false);
+      assert.equal(stepJson.result.message.toLowerCase().includes('secret.student@campus.edu'), false);
+      assert.equal(stepJson.result.message.includes('UltraSecretAdminPassword!42'), false);
+      assert.equal(stepJson.result.message.includes('tok.abc+def/ghi=='), false);
+      assert.match(stepJson.result.message, /Bearer \*\*\*/);
+      assert.match(stepJson.result.message, /s\*\*\*@campus\.edu/i);
+
+      const varRes = await fetch(`${handle.url}/api/driver/variant`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ kind: 'simulator' }),
+      });
+      assert.equal(varRes.status, 200);
+      const varJson = await varRes.json();
+      assert.equal(varJson.result.message.toLowerCase().includes('secret.admin@campus.edu'), false);
+      assert.equal(varJson.result.message.includes('xyz+123/456='), false);
+      assert.match(varJson.result.message, /Bearer \*\*\*/);
     } finally {
       await handle.close();
     }
