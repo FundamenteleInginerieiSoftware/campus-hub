@@ -146,6 +146,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 118 | [118-diagrams-rerender-6-dec.md](118-diagrams-rerender-6-dec.md) | Component and deployment diagrams re-rendered with PlantUML from the post-freeze `.puml` sources (`UserTokensRevokedEvent`, `SesEmailSender`, 6 Dec live status, 27 migrations) | #534 |
 | 119 | [119-demo-prep-script.md](119-demo-prep-script.md) | `infra/scripts/demo-prep.sh`: one command each to check, prepare (book A + B, check out A), check out and reset the AWS teacher demo; only the demo student and the 5 demo oscilloscopes are touched; tested locally end to end | #535 |
 | 120 | [120-desk-and-auth-a11y-fixes.md](120-desk-and-auth-a11y-fixes.md) | Reservations desk **Return** button colour + `statusLabel` fallback (`StatusBadge`), and `ForgotPasswordPage` / `ResetPasswordPage` `noValidate` + inline field errors (#471, F12) | #545 |
+| 121 | [121-pickup-pass-redesign.md](121-pickup-pass-redesign.md) | Pickup pass page redesign: centered 2-zone layout (pass card + desk guide), student identity from `useAuth()`, slim 30 s countdown bar with 7 s orange warning, Copy code, Full-screen QR modal, My reservations link, and 15 helper Vitest tests | TBD |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
