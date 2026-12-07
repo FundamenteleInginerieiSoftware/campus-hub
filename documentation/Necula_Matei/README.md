@@ -152,6 +152,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 124 | [124-demo-cockpit.md](124-demo-cockpit.md) | `infra/scripts/demo-cockpit.mjs`: local web Presenter Cockpit (`http://127.0.0.1:4321`) with auto-loaded AWS/local config, one-click prep/auto-checkout/reset/seed/variants, 12-step live verification, and optional Playwright dual-window driver (64/64 tests) | #551 |
 | 125 | [125-demo-cockpit-chrome-dock.md](125-demo-cockpit-chrome-dock.md) | Demo cockpit Chrome & Dock upgrade: real Google Chrome over loopback CDP with isolated temp profiles, single-screen `WorkingArea` tiling (`720×711` A/B + `1440×189` `?dock=1` bottom strip), and `SIGINT`/race/focus hardening (74/74 tests) | #552 |
 | 126 | [126-admin-desk-cancel.md](126-admin-desk-cancel.md) | Admin Reservations Desk **Cancel** button + confirmation dialog for `CONFIRMED` bookings, reusing Calin's `POST /api/v1/reservations/{id}/cancel`, with admin-specific `409` handling, stale-row refresh, and 8 helper Vitest tests | #553 |
+| 127 | [127-agents-teammate-permission.md](127-agents-teammate-permission.md) | `AGENTS.md` §3 rule updated: allow fixing a specific issue in a teammate's files in a PR when the owner explicitly gives permission (noted in the PR description, with a normal review) | #554 |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
