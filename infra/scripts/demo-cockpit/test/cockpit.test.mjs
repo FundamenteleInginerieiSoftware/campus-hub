@@ -3969,6 +3969,100 @@ describe('driver.mjs', () => {
     assert.equal(cancelDriver.getDriverStatus().dockOpen, true);
     await cancelDriver.closeWindows();
   });
+
+  it('Step 2 fails fast with a friendly message when getState() reports studentBookings: []', async () => {
+    const fake = createFakePlaywright();
+    let statePayload = { studentBookings: [] };
+    const driver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-password',
+      }),
+      getState: async () => statePayload,
+      loadPlaywright: async () => fake.pw,
+      chromeInfo: null,
+      detectWorkArea: () => ({ x: 0, y: 0, width: 1440, height: 900 }),
+    });
+
+    await driver.launchWindows();
+    const eventsBefore = fake.events.length;
+
+    const s2Empty = await driver.driveStep(2);
+    assert.equal(s2Empty.ok, false);
+    assert.equal(
+      s2Empty.message,
+      'No checked-out booking on Unit 1 yet — click Prepare demo first (and wait until Ready for demo).',
+    );
+    assert.equal(fake.events.length, eventsBefore, 'Step 2 should fail fast before navigating or waiting on Window B');
+
+    statePayload = {
+      detectedStepProgress: { bookingA: { id: 88, assetId: 1, status: 'CONFIRMED' } },
+      studentBookings: [{ id: 88, assetId: 1, status: 'CONFIRMED' }],
+    };
+    const s2Confirmed = await driver.driveStep(2);
+    assert.equal(s2Confirmed.ok, false);
+    assert.equal(
+      s2Confirmed.message,
+      'Booking A #88 is still CONFIRMED (not checked out yet). Wait for the check-out window or click Check out now.',
+    );
+
+    const s8Confirmed = await driver.driveStep(8);
+    assert.equal(s8Confirmed.ok, false);
+    assert.equal(s8Confirmed.message, s2Confirmed.message);
+    assert.equal(fake.events.length, eventsBefore, 'Step 8 should also fail fast before navigating Window B');
+
+    await driver.closeWindows();
+  });
+
+  it('Step 2 clicks Overdue tab when booking A is OVERDUE', async () => {
+    const fake = createFakePlaywright();
+    const driver = createBrowserDriver({
+      getConfig: () => ({
+        baseUrl: 'https://demo.example.com',
+        adminEmail: 'admin@campus.test',
+        adminPassword: 'admin-password',
+        studentEmail: 'student1@campus.test',
+        studentPassword: 'student-password',
+      }),
+      getState: async () => ({
+        detectedStepProgress: { bookingA: { id: 42, assetId: 1, status: 'OVERDUE' } },
+        studentBookings: [{ id: 42, assetId: 1, status: 'OVERDUE' }],
+      }),
+      loadPlaywright: async () => fake.pw,
+      chromeInfo: null,
+      detectWorkArea: () => ({ x: 0, y: 0, width: 1440, height: 900 }),
+    });
+
+    await driver.launchWindows();
+    const eventsAfterLaunch = fake.events.length;
+
+    const s2 = await driver.driveStep(2);
+    assert.equal(s2.ok, true);
+    const s2Events = fake.events.slice(eventsAfterLaunch);
+    assert.ok(
+      s2Events.some((e) => e.side === 'B' && e.action === 'click' && e.target.includes('/^Overdue/')),
+      'Step 2 should click the Overdue tab when booking A is OVERDUE',
+    );
+    assert.equal(
+      s2Events.some((e) => e.side === 'B' && e.action === 'click' && e.target.includes('/^Out now/')),
+      false,
+      'Step 2 should not click Out now when booking A is OVERDUE',
+    );
+
+    const eventsBeforeS8 = fake.events.length;
+    const s8 = await driver.driveStep(8);
+    assert.equal(s8.ok, true);
+    const s8Events = fake.events.slice(eventsBeforeS8);
+    assert.ok(
+      s8Events.some((e) => e.side === 'B' && e.action === 'click' && e.target.includes('/^Overdue/')),
+      'Step 8 should also click the Overdue tab when booking A is OVERDUE',
+    );
+
+    await driver.closeWindows();
+  });
 });
 
 const execFileAsync = promisify(execFile);

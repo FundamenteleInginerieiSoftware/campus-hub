@@ -1247,14 +1247,83 @@ export function createBrowserDriver({
     return fromState ?? lastIncidentId;
   }
 
+  // Pre-checks Unit 1's active booking before navigating/waiting 20s on Reservations desk,
+  // and picks the Overdue tab when booking A ran past its scheduled end time.
+  async function resolveUnit1DeskTab() {
+    let st = null;
+    if (typeof getState === 'function') {
+      try {
+        st = await getState();
+      } catch {
+        st = null;
+      }
+    }
+    if (!st || typeof st !== 'object') {
+      return { ok: true, tabPattern: /^Out now/ };
+    }
+
+    const hasBookingA =
+      st.detectedStepProgress != null &&
+      Object.prototype.hasOwnProperty.call(st.detectedStepProgress, 'bookingA');
+    const hasStudentBookings = Array.isArray(st.studentBookings);
+    // Minimal test stubs that only mock incidentId/openIncidents omit booking fields;
+    // treat them like null so existing driver tests keep proceeding to Out now.
+    if (!hasBookingA && !hasStudentBookings) {
+      return { ok: true, tabPattern: /^Out now/ };
+    }
+
+    const unit1Id = Array.isArray(st.units) ? st.units[0]?.id ?? null : null;
+    const isUnit1Booking = (b) => {
+      if (!b || typeof b !== 'object') return false;
+      if (unit1Id != null && b.assetId != null) return b.assetId === unit1Id;
+      if (typeof b.unitLabel === 'string') return b.unitLabel === 'Unit 1';
+      if (typeof b.assetName === 'string') return b.assetName === UNIT_1_NAME;
+      return true;
+    };
+
+    const bookings = hasStudentBookings ? st.studentBookings : [];
+    const unit1Bookings = bookings.filter(isUnit1Booking);
+    const bookingA = st.detectedStepProgress?.bookingA ?? unit1Bookings[0] ?? null;
+
+    const activeOutBooking =
+      (bookingA && (bookingA.status === 'CHECKED_OUT' || bookingA.status === 'OVERDUE') ? bookingA : null) ||
+      unit1Bookings.find((b) => b.status === 'CHECKED_OUT' || b.status === 'OVERDUE') ||
+      null;
+
+    if (!activeOutBooking) {
+      if (bookingA?.status === 'CONFIRMED') {
+        return {
+          ok: false,
+          message:
+            'Booking A #' +
+            bookingA.id +
+            ' is still CONFIRMED (not checked out yet). Wait for the check-out window or click Check out now.',
+        };
+      }
+      return {
+        ok: false,
+        message: 'No checked-out booking on Unit 1 yet — click Prepare demo first (and wait until Ready for demo).',
+      };
+    }
+
+    return {
+      ok: true,
+      tabPattern: activeOutBooking.status === 'OVERDUE' ? /^Overdue/ : /^Out now/,
+    };
+  }
+
   async function openReportDamageDialog(baseUrl) {
+    const deskCheck = await resolveUnit1DeskTab();
+    if (!deskCheck.ok) return deskCheck;
+    await pageB.bringToFront();
     await pageB.goto(`${baseUrl}/admin/reservations`);
-    await pageB.getByText(/^Out now/).first().click();
+    await pageB.getByText(deskCheck.tabPattern).first().click();
     await pageB
       .getByRole('button', { name: new RegExp(`Report damage for ${UNIT_1_NAME}`, 'i') })
       .first()
       .click();
     await pageB.getByRole('dialog').waitFor({ state: 'visible' });
+    return { ok: true };
   }
 
   function startToastWatcher() {
@@ -1316,8 +1385,8 @@ export function createBrowserDriver({
       }
 
       if (stepNum === 2) {
-        await pageB.bringToFront();
-        await openReportDamageDialog(baseUrl);
+        const opened = await openReportDamageDialog(baseUrl);
+        if (!opened.ok) return opened;
         return { ok: true, message: 'Opened Report a problem dialog for Unit 1 in Window B.' };
       }
 
@@ -1329,7 +1398,8 @@ export function createBrowserDriver({
           .isVisible()
           .catch(() => false);
         if (!hasReportForm) {
-          await openReportDamageDialog(baseUrl);
+          const opened = await openReportDamageDialog(baseUrl);
+          if (!opened.ok) return opened;
         }
 
         await dialog.getByLabel('What is wrong?').fill('Display cracked');
@@ -1442,9 +1512,11 @@ export function createBrowserDriver({
       }
 
       if (stepNum === 8) {
+        const deskCheck = await resolveUnit1DeskTab();
+        if (!deskCheck.ok) return deskCheck;
         await pageB.bringToFront();
         await pageB.goto(`${baseUrl}/admin/reservations`);
-        await pageB.getByText(/^Out now/).first().click();
+        await pageB.getByText(deskCheck.tabPattern).first().click();
         await pageB
           .getByRole('button', { name: new RegExp(`Return ${UNIT_1_NAME}`, 'i') })
           .first()
