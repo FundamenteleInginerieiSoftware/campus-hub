@@ -104,7 +104,9 @@ node infra/scripts/demo-cockpit.mjs           # AWS target (auto-opens http://12
 node infra/scripts/demo-cockpit.mjs --local   # local target (http://localhost:8080)
 ```
 
-Details: `documentation/Necula_Matei/124-demo-cockpit.md`.
+When Google Chrome is installed (including Windows `chrome.exe` from WSL2), the cockpit auto-detects it and offers a single-screen **Dock strip** (`?dock=1`) that tiles Window A, Window B, and a frameless bottom presenter bar onto one monitor with isolated temp profiles.
+
+Details: `documentation/Necula_Matei/124-demo-cockpit.md`, `documentation/Necula_Matei/125-demo-cockpit-chrome-dock.md`.
 
 ---
 
