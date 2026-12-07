@@ -1,16 +1,23 @@
 import { Badge, Card, Group, SimpleGrid, Text, ThemeIcon } from '@mantine/core'
 import { IconArrowsExchange, IconCalendar, IconCalendarCheck } from '@tabler/icons-react'
 import type { ReservationSummary } from '../../api/reservations.ts'
-import { MAX_ACTIVE_RESERVATIONS } from './bookingRules.ts'
+import { MAX_ACTIVE_RESERVATIONS, hasReachedActiveBookingLimit } from './bookingRules.ts'
 import MyUsageCard from './MyUsageCard.tsx'
 
 export default function ReservationSummaryCards({
   summary,
   compactUsage = false,
+  isAdmin = false,
 }: {
   summary: ReservationSummary
   compactUsage?: boolean
+  isAdmin?: boolean
 }) {
+  // Bug fixed: admin accounts have no 2-booking cap on the backend, so showing "of 2 max allowed"
+  // and "Limit reached (2/2)" once an admin had 2+ active bookings was misleading.
+  // Fix: hide the student cap text for admins and compute the limit state via hasReachedActiveBookingLimit.
+  const limitReached = hasReachedActiveBookingLimit(summary.activeCount, isAdmin)
+
   return (
     <>
       <SimpleGrid cols={{ base: 1, sm: 3 }} mb="lg">
@@ -24,11 +31,13 @@ export default function ReservationSummaryCards({
                 <Text fw={700} size="xl">
                   {summary.activeCount}
                 </Text>
-                <Text size="xs" c="dimmed">
-                  of {MAX_ACTIVE_RESERVATIONS} max allowed
-                </Text>
+                {!isAdmin && (
+                  <Text size="xs" c="dimmed">
+                    of {MAX_ACTIVE_RESERVATIONS} max allowed
+                  </Text>
+                )}
               </Group>
-              {summary.activeCount >= MAX_ACTIVE_RESERVATIONS && (
+              {limitReached && (
                 <Badge color="orange" size="xs" variant="light" mt={4}>
                   Limit reached ({MAX_ACTIVE_RESERVATIONS}/{MAX_ACTIVE_RESERVATIONS})
                 </Badge>
@@ -38,7 +47,7 @@ export default function ReservationSummaryCards({
               size={36}
               radius="md"
               variant="light"
-              color={summary.activeCount >= MAX_ACTIVE_RESERVATIONS ? 'orange' : 'campus'}
+              color={limitReached ? 'orange' : 'campus'}
             >
               <IconCalendar size={20} />
             </ThemeIcon>
