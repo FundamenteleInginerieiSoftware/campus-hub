@@ -1,11 +1,16 @@
 import type { IScannerError } from "@yudiel/react-qr-scanner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client.ts";
 import { MAX_SUBJECT_LENGTH } from "../api/notifications.ts";
 import { searchReservations } from "../api/reservationDesk.ts";
 import type { Reservation, ReservationStatus } from "../api/reservations.ts";
 import {
   cameraMessage,
+  canCancelFromDesk,
+  cancelDeskErrorMessage,
+  cancelDeskNotice,
   defaultContactSubject,
+  formatDeskSlot,
   parsePositiveUserId,
   searchFor,
   statusLabel,
@@ -296,5 +301,89 @@ describe("statusLabel (reservationsDeskHelpers.ts): sentence-case status badge l
       statusLabel("   " as ReservationStatus),
       "blank unknown status -> safe fallback text; see reservationsDeskHelpers.statusLabel",
     ).toBe("Unknown");
+  });
+});
+
+describe("canCancelFromDesk (reservationsDeskHelpers.ts): which rows show the desk Cancel action", () => {
+  it("allows cancelling CONFIRMED reservations", () => {
+    expect(
+      canCancelFromDesk("CONFIRMED"),
+      "CONFIRMED is cancellable by an admin from the desk; see reservationsDeskHelpers.canCancelFromDesk",
+    ).toBe(true);
+  });
+
+  it("blocks cancelling every non-CONFIRMED status", () => {
+    const nonCancellable: ReservationStatus[] = [
+      "CHECKED_OUT",
+      "OVERDUE",
+      "RETURNED",
+      "CANCELLED",
+      "FORCE_CANCELLED",
+      "NO_SHOW",
+    ];
+    for (const status of nonCancellable) {
+      expect(
+        canCancelFromDesk(status),
+        `${status} must not show Cancel (backend rejects non-CONFIRMED with 409); see canCancelFromDesk`,
+      ).toBe(false);
+    }
+  });
+});
+
+describe("formatDeskSlot (reservationsDeskHelpers.ts): booking slot shown in the cancel confirmation dialog", () => {
+  it("combines the shared app date format with the local start and end times", () => {
+    expect(
+      formatDeskSlot("2026-11-04T14:00:00", "2026-11-04T16:00:00"),
+      "date + start/end window without timezone shift; see reservationsDeskHelpers.formatDeskSlot",
+    ).toBe("4 Nov 2026, 14:00 – 16:00");
+  });
+
+  it("falls back gracefully when the time part is missing", () => {
+    expect(
+      formatDeskSlot("2026-11-04", "2026-11-04"),
+      "date-only strings still render the formatted date; see reservationsDeskHelpers.formatDeskSlot",
+    ).toBe("4 Nov 2026");
+  });
+});
+
+describe("cancelDeskErrorMessage (reservationsDeskHelpers.ts): error text inside the desk cancel dialog", () => {
+  it("explains that the booking is no longer confirmed on CANCELLATION_NOT_ALLOWED", () => {
+    const err = new ApiError(
+      409,
+      "CANCELLATION_NOT_ALLOWED",
+      "Only CONFIRMED reservations can be cancelled",
+    );
+    expect(
+      cancelDeskErrorMessage(err),
+      "admins can cancel after startTime, so 409 CANCELLATION_NOT_ALLOWED means status changed; see cancelDeskErrorMessage",
+    ).toBe(
+      "This reservation is no longer confirmed. It may have already been checked out, cancelled, or marked no-show.",
+    );
+  });
+
+  it("delegates other API error codes to the shared errorMessages table", () => {
+    const err = new ApiError(404, "RESERVATION_NOT_FOUND", "Not found");
+    expect(
+      cancelDeskErrorMessage(err),
+      "known code -> shared message; see reservationsDeskHelpers.cancelDeskErrorMessage",
+    ).toBe("Reservation was not found.");
+  });
+
+  it("returns the offline fallback for non-API errors", () => {
+    expect(
+      cancelDeskErrorMessage(new TypeError("Failed to fetch")),
+      "network error -> offline message; see reservationsDeskHelpers.cancelDeskErrorMessage",
+    ).toBe("Cannot reach the server. Check that the backend is running.");
+  });
+});
+
+describe("cancelDeskNotice (reservationsDeskHelpers.ts): success banner after cancelling from the desk", () => {
+  it("names the reservation id, equipment, and student", () => {
+    expect(
+      cancelDeskNotice(42, "Oscilloscope", "Ana Pop"),
+      "banner identifies the cancelled booking clearly; see reservationsDeskHelpers.cancelDeskNotice",
+    ).toBe(
+      "Reservation #42 (Oscilloscope for Ana Pop) cancelled. The time slot is now free.",
+    );
   });
 });

@@ -5,6 +5,7 @@ import {
   Group,
   Loader,
   Modal,
+  Paper,
   PinInput,
   SegmentedControl,
   Stack,
@@ -16,7 +17,9 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client.ts'
 import { errorMessage } from '../api/errorMessages.ts'
 import { verifyPickupPass, type VerifiedStudent } from '../api/pickupPass.ts'
-import { parsePositiveUserId } from './reservationsDeskHelpers.ts'
+import { cancelDeskReservation } from '../api/reservationDesk.ts'
+import type { Reservation } from '../api/reservations.ts'
+import { cancelDeskErrorMessage, formatDeskSlot, parsePositiveUserId } from './reservationsDeskHelpers.ts'
 
 // Lazy-loaded so the QR scanner and zxing-wasm glue stay out of the main bundle until an admin opens the camera.
 const ScanPassPanel = lazy(() => import('./ScanPassPanel.tsx').then((m) => ({ default: m.ScanPassPanel })))
@@ -220,5 +223,122 @@ export function VerifiedMark({ student }: { student: VerifiedStudent }) {
       {student.fullName}{' '}
       <IconCircleCheckFilled size={16} color="var(--mantine-color-teal-6)" style={{ verticalAlign: 'text-bottom' }} />
     </Text>
+  )
+}
+
+type CancelDialogProps = {
+  reservation: Reservation
+  assetName: string
+  studentName: string
+  onClose: () => void
+  onCancelled: () => void
+  onStaleRow?: () => void
+}
+
+// Confirmation modal for cancelling a CONFIRMED reservation from the admin desk.
+// Calls cancelDeskReservation -> Calin's POST /api/v1/reservations/{id}/cancel, which authorizes
+// ADMIN via loadOwnedOrAdminForUpdate (including after startTime and for an admin's own bookings).
+export function CancelDeskReservationDialog({
+  reservation,
+  assetName,
+  studentName,
+  onClose,
+  onCancelled,
+  onStaleRow,
+}: CancelDialogProps) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const submitting = useRef(false)
+
+  function close() {
+    if (busy) return
+    setError(null)
+    onClose()
+  }
+
+  async function handleConfirm() {
+    if (submitting.current) return
+    submitting.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      await cancelDeskReservation(reservation.id)
+      onCancelled()
+    } catch (err) {
+      setError(cancelDeskErrorMessage(err))
+      // After a 404/409 the booking has usually changed state on the server; refresh the desk behind the modal.
+      if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
+        onStaleRow?.()
+      }
+    } finally {
+      submitting.current = false
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      opened
+      onClose={close}
+      closeOnClickOutside={!busy}
+      closeOnEscape={!busy}
+      withCloseButton={!busy}
+      title={`Cancel reservation #${reservation.id}`}
+      centered
+    >
+      <Stack gap="md">
+        <Text size="sm">
+          Are you sure you want to cancel reservation{' '}
+          <Text span fw={600}>
+            #{reservation.id}
+          </Text>
+          ? The time slot will become free again and the booking owner will be notified if this belongs to another user.
+        </Text>
+
+        <Paper withBorder p="sm" radius="sm" bg="var(--app-surface)">
+          <Stack gap={4}>
+            <Group justify="space-between" gap="sm" wrap="nowrap">
+              <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+                Equipment
+              </Text>
+              <Text size="sm" fw={500} ta="right">
+                {assetName}
+              </Text>
+            </Group>
+            <Group justify="space-between" gap="sm" wrap="nowrap">
+              <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+                Student
+              </Text>
+              <Text size="sm" fw={500} ta="right">
+                {studentName}
+              </Text>
+            </Group>
+            <Group justify="space-between" gap="sm" wrap="nowrap">
+              <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+                Time slot
+              </Text>
+              <Text size="sm" fw={500} ta="right">
+                {formatDeskSlot(reservation.startTime, reservation.endTime)}
+              </Text>
+            </Group>
+          </Stack>
+        </Paper>
+
+        {error && (
+          <Alert color="red" icon={<IconAlertTriangle size={18} />}>
+            {error}
+          </Alert>
+        )}
+
+        <Group justify="flex-end" gap="sm">
+          <Button variant="default" onClick={close} disabled={busy}>
+            Keep booking
+          </Button>
+          <Button color="red" onClick={handleConfirm} loading={busy}>
+            Cancel reservation
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
   )
 }

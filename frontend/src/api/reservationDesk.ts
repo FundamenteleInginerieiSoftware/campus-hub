@@ -1,5 +1,5 @@
 import { apiFetch } from './client.ts'
-import type { Reservation, ReservationStatus } from './reservations.ts'
+import { cancelReservation, type Reservation, type ReservationStatus } from './reservations.ts'
 import type { PageResponse } from './types.ts'
 
 // Admin calls for the Reservations desk page. The endpoints are Calin's AdminReservationController
@@ -40,4 +40,14 @@ export function checkOutReservation(id: number) {
  */
 export function returnReservation(id: number) {
   return apiFetch<Reservation>(`/api/v1/admin/reservations/${id}/return`, { method: 'POST' })
+}
+
+/**
+ * Cancels a CONFIRMED booking from the admin desk by reusing Calin's POST /api/v1/reservations/{id}/cancel.
+ * There is no separate /admin/.../cancel route because ReservationService.cancelReservation authorizes ADMIN
+ * via loadOwnedOrAdminForUpdate, permits admins to cancel even after startTime (and their own bookings),
+ * notifies the booking owner when an admin cancels on their behalf, and frees the slot for the waitlist.
+ */
+export function cancelDeskReservation(id: number) {
+  return cancelReservation(id)
 }

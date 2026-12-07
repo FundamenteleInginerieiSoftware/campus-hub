@@ -30,8 +30,10 @@ import ReportIncidentModal from '../components/ReportIncidentModal.tsx'
 // The desk shows dates in Stefania's shared app format (format/dates.ts, 5 Dec design review F6).
 import { formatDate } from '../format/dates.ts'
 import PagedTable, { type Column } from '../components/PagedTable.tsx'
-import { VerifiedMark, VerifyStudentDialog } from './ReservationsDeskParts.tsx'
+import { CancelDeskReservationDialog, VerifiedMark, VerifyStudentDialog } from './ReservationsDeskParts.tsx'
 import {
+  canCancelFromDesk,
+  cancelDeskNotice,
   defaultContactSubject,
   parsePositiveUserId,
   searchFor,
@@ -44,6 +46,7 @@ import {
 
 type VerifyDialogTarget = { kind: 'any' } | { kind: 'student'; userId: number }
 type ContactTarget = { userId: number; recipientLabel: string; initialSubject: string }
+type CancelTarget = { reservation: Reservation; assetName: string; studentName: string }
 
 const ALL_TABS: Tab[] = ['pickup', 'out', 'overdue']
 
@@ -71,6 +74,8 @@ export default function ReservationsDeskPage() {
   const [reportAssetId, setReportAssetId] = useState<number | null>(null)
   // The student whose "Contact" form is open (Liviu's ContactUserModal -> POST /api/v1/admin/notifications/users/{userId}).
   const [contactTarget, setContactTarget] = useState<ContactTarget | null>(null)
+  // The CONFIRMED booking whose cancel confirmation dialog is open.
+  const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null)
 
   // Students whose pickup code was checked at the desk, by user id (kept until the page is left).
   const [verified, setVerified] = useState<Record<number, VerifiedStudent>>({})
@@ -382,6 +387,24 @@ export default function ReservationsDeskPage() {
     setNotice(`Message sent to ${recipientLabel}.`)
   }
 
+  function openCancel(reservation: Reservation) {
+    const assetName = assets[reservation.assetId]?.name ?? `Asset #${reservation.assetId}`
+    setCancelTarget({
+      reservation,
+      assetName,
+      studentName: studentLabelFor(reservation.userId),
+    })
+  }
+
+  // After CancelDeskReservationDialog cancels via Calin's POST /api/v1/reservations/{id}/cancel,
+  // reload so the booking leaves "To pick up" and the tab badge counts update immediately.
+  function handleCancelled(target: CancelTarget) {
+    setCancelTarget(null)
+    setActionError(null)
+    setNotice(cancelDeskNotice(target.reservation.id, target.assetName, target.studentName))
+    reload()
+  }
+
   const columns: Column<Reservation>[] = [
     {
       header: 'Time',
@@ -466,11 +489,24 @@ export default function ReservationsDeskPage() {
             Report damage
           </Button>
         )
+        const cancelButton = canCancelFromDesk(r.status) ? (
+          <Button
+            size={actionButtonSize}
+            variant="outline"
+            color="red"
+            aria-label={`Cancel reservation #${r.id} for ${assetName} (${studentName})`}
+            disabled={busyId !== null || loading}
+            onClick={() => openCancel(r)}
+          >
+            Cancel
+          </Button>
+        ) : null
         if (r.status === 'CONFIRMED') {
           return (
             <Group gap="xs" justify="flex-end" wrap="wrap">
               {contactButton}
               {reportButton}
+              {cancelButton}
               {!verified[r.userId] && (
                 <Button
                   size={actionButtonSize}
@@ -645,6 +681,17 @@ export default function ReservationsDeskPage() {
           initialSubject={contactTarget.initialSubject}
           onClose={() => setContactTarget(null)}
           onSent={() => handleContactSent(contactTarget.recipientLabel)}
+        />
+      )}
+
+      {cancelTarget !== null && (
+        <CancelDeskReservationDialog
+          reservation={cancelTarget.reservation}
+          assetName={cancelTarget.assetName}
+          studentName={cancelTarget.studentName}
+          onClose={() => setCancelTarget(null)}
+          onCancelled={() => handleCancelled(cancelTarget)}
+          onStaleRow={reload}
         />
       )}
     </>
