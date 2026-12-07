@@ -7,7 +7,7 @@ import CalendarBookingView from '../components/CalendarBookingView.tsx'
 import ErrorAlert from '../components/ErrorAlert.tsx'
 import PageHeader from '../components/PageHeader.tsx'
 import PagedTable from '../components/PagedTable.tsx'
-import { MAX_ACTIVE_RESERVATIONS } from '../components/reservation/bookingRules.ts'
+import { MAX_ACTIVE_RESERVATIONS, hasReachedActiveBookingLimit } from '../components/reservation/bookingRules.ts'
 import CancelBundleModal from '../components/reservation/CancelBundleModal.tsx'
 import CancelReservationModal from '../components/reservation/CancelReservationModal.tsx'
 import ExtendReservationModal from '../components/reservation/ExtendReservationModal.tsx'
@@ -42,6 +42,9 @@ export default function MyReservationsPage() {
     handleRejectTransfer,
     handleCancelWaitlist,
   } = useMyReservationsState()
+
+  const isAdmin = user?.role === 'ADMIN'
+  const limitReached = hasReachedActiveBookingLimit(summary.activeCount, isAdmin)
 
   const columns = buildReservationColumns({
     rows: listState.pageData?.content ?? [],
@@ -107,13 +110,13 @@ export default function MyReservationsPage() {
             </Button>
             <Tooltip
               label={`You already have ${MAX_ACTIVE_RESERVATIONS} active bookings (the maximum allowed). Return or cancel a booking before making a new reservation.`}
-              disabled={summary.activeCount < MAX_ACTIVE_RESERVATIONS}
+              disabled={!limitReached}
             >
               <Button
                 component={Link}
                 to="/catalog"
                 leftSection={<IconPlus size={16} />}
-                color={summary.activeCount >= MAX_ACTIVE_RESERVATIONS ? 'gray' : 'campus'}
+                color={limitReached ? 'gray' : 'campus'}
               >
                 Book equipment
               </Button>
@@ -141,14 +144,14 @@ export default function MyReservationsPage() {
           />
           <Stack gap={0} mt="lg">
             <ReservationQueueBanners {...bannerProps} section="bottom" />
-            <ReservationSummaryCards summary={summary} compactUsage />
+            <ReservationSummaryCards summary={summary} compactUsage isAdmin={isAdmin} />
           </Stack>
         </>
       ) : (
         <>
           <ReservationQueueBanners {...bannerProps} section="all" />
           <ErrorAlert error={listState.error} />
-          <ReservationSummaryCards summary={summary} />
+          <ReservationSummaryCards summary={summary} isAdmin={isAdmin} />
           {filterBar}
           <PagedTable
             page={listState.pageData}

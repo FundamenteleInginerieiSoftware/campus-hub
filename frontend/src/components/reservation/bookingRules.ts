@@ -38,3 +38,8 @@ export const TIME_STEPS: string[] = Array.from(
     return `${String(hour).padStart(2, '0')}:${minute}`
   },
 )
+
+// Backend ReservationService, HoldService, and TransferService exempt Role.ADMIN from the 2-booking cap.
+export function hasReachedActiveBookingLimit(activeCount: number, isAdmin: boolean): boolean {
+  return !isAdmin && activeCount >= MAX_ACTIVE_RESERVATIONS
+}

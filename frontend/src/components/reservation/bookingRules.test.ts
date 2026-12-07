@@ -16,6 +16,7 @@ import {
   OPEN_HOUR,
   SLOT_STEP_MINUTES,
   TIME_STEPS,
+  hasReachedActiveBookingLimit,
 } from './bookingRules.ts'
 
 describe('bookingRules (bookingRules.ts): shared campus reservation constraints', () => {
@@ -66,5 +67,33 @@ describe('bookingRules (bookingRules.ts): shared campus reservation constraints'
       CHECKOUT_GRACE_MINUTES,
       'check-out grace must match backend NO_SHOW_GRACE_MINUTES = 30; see CHECKOUT_GRACE_MINUTES',
     ).toBe(30)
+  })
+
+  it('caps students at MAX_ACTIVE_RESERVATIONS (2) active bookings', () => {
+    expect(
+      hasReachedActiveBookingLimit(0, false),
+      'student with 0 active bookings is below the 2-booking cap; see hasReachedActiveBookingLimit',
+    ).toBe(false)
+    expect(
+      hasReachedActiveBookingLimit(1, false),
+      'student with 1 active booking is below the 2-booking cap; see hasReachedActiveBookingLimit',
+    ).toBe(false)
+    expect(
+      hasReachedActiveBookingLimit(2, false),
+      'student with 2 active bookings has reached the 2-booking cap; see hasReachedActiveBookingLimit',
+    ).toBe(true)
+    expect(
+      hasReachedActiveBookingLimit(3, false),
+      'student above the 2-booking cap is still at limit; see hasReachedActiveBookingLimit',
+    ).toBe(true)
+  })
+
+  it('exempts admins from the active booking limit regardless of count', () => {
+    for (const count of [0, 1, 2, 3, 10]) {
+      expect(
+        hasReachedActiveBookingLimit(count, true),
+        `admin with ${count} active bookings is exempt from the 2-booking cap; see hasReachedActiveBookingLimit`,
+      ).toBe(false)
+    }
   })
 })
