@@ -1,7 +1,10 @@
 import type { IScannerError } from "@yudiel/react-qr-scanner";
+import { ApiError } from "../api/client.ts";
+import { errorMessage } from "../api/errorMessages.ts";
 import { MAX_SUBJECT_LENGTH } from "../api/notifications.ts";
 import { searchReservations } from "../api/reservationDesk.ts";
 import type { Reservation, ReservationStatus } from "../api/reservations.ts";
+import { formatDate } from "../format/dates.ts";
 
 // Pure helpers of the admin reservations desk, in their own file so they can be unit-tested
 // (see reservationsDeskHelpers.test.ts). The pages import them from here.
@@ -54,6 +57,41 @@ export function todayInBucharest(now: Date = new Date()): string {
 // so we cut the string instead of using Date, which would shift it to the browser's zone.
 export function timeOf(iso: string): string {
   return iso.split("T")[1]?.slice(0, 5) ?? "";
+}
+
+// Formats a booking's day and window for the desk cancel dialog ("4 Nov 2026, 14:00 – 16:00"),
+// keeping Stefania's shared formatDate() and cutting local HH:mm text without timezone conversion.
+export function formatDeskSlot(startTime: string, endTime: string): string {
+  const day = formatDate(startTime);
+  const start = timeOf(startTime);
+  const end = timeOf(endTime);
+  if (day && start && end) return `${day}, ${start} – ${end}`;
+  if (day && start) return `${day}, ${start}`;
+  return day || start;
+}
+
+// Only CONFIRMED bookings can be cancelled (matches ReservationService.cancelReservation, which
+// returns 409 CANCELLATION_NOT_ALLOWED for CHECKED_OUT, OVERDUE, or already-finished statuses).
+export function canCancelFromDesk(status: ReservationStatus): boolean {
+  return status === "CONFIRMED";
+}
+
+// The shared errorMessages.ts text for CANCELLATION_NOT_ALLOWED explains the student rule ("before
+// start time"). Admins are allowed to cancel after startTime, so on the admin desk that 409 means
+// the booking left CONFIRMED while the page was open (checked out, already cancelled, or no-show).
+export function cancelDeskErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === "CANCELLATION_NOT_ALLOWED") {
+    return "This reservation is no longer confirmed. It may have already been checked out, cancelled, or marked no-show.";
+  }
+  return errorMessage(error);
+}
+
+export function cancelDeskNotice(
+  reservationId: number,
+  assetName: string,
+  studentName: string,
+): string {
+  return `Reservation #${reservationId} (${assetName} for ${studentName}) cancelled. The time slot is now free.`;
 }
 
 export function defaultContactSubject(
