@@ -6,7 +6,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -484,19 +483,6 @@ async function safeCloseResource(res) {
   }
 }
 
-function allocateLoopbackPort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      const port = typeof addr === 'object' && addr ? addr.port : 0;
-      srv.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
-}
-
 function createTempProfileDir(prefix = 'campus-cockpit-chrome-') {
   const suffix = `${prefix}${crypto.randomBytes(6).toString('hex')}`;
   try {
@@ -604,8 +590,21 @@ function detachChildListener(child, event, handler) {
   }
 }
 
-async function waitForCdpReady(port, child, assertActive, timeoutMs = 8000) {
+function readDevToolsActivePort(profileDir) {
+  try {
+    const raw = fs.readFileSync(path.join(profileDir, 'DevToolsActivePort'), 'utf8');
+    const firstLine = raw.split(/\r?\n/, 1)[0]?.trim() ?? '';
+    if (!/^\d+$/.test(firstLine)) return null;
+    const port = Number(firstLine);
+    return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
+async function waitForCdpReady({ profileDir, child, assertActive, timeoutMs = 10000 }) {
   const deadline = Date.now() + timeoutMs;
+  let lastPort = null;
   let childExited = child?.exitCode != null || child?.signalCode != null;
   let exitCode = child?.exitCode ?? null;
   let spawnErr = null;
@@ -631,18 +630,22 @@ async function waitForCdpReady(port, child, assertActive, timeoutMs = 8000) {
         const code = exitCode ?? child?.exitCode;
         throw new Error(`Google Chrome exited early before CDP became ready (code ${code ?? 'unknown'})`);
       }
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
-          signal: AbortSignal.timeout(800),
-        });
-        if (res.ok) {
-          const info = await res.json().catch(() => null);
-          if (info && typeof info === 'object') {
-            return info;
+      const port = readDevToolsActivePort(profileDir);
+      if (port !== null) {
+        lastPort = port;
+        try {
+          const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
+            signal: AbortSignal.timeout(800),
+          });
+          if (res.ok) {
+            const info = await res.json().catch(() => null);
+            if (info && typeof info === 'object') {
+              return { port, info };
+            }
           }
+        } catch {
+          // CDP socket not listening yet; retry shortly.
         }
-      } catch {
-        // CDP socket not listening yet; retry shortly.
       }
       assertActive();
       if (spawnErr || childExited || child?.exitCode != null || child?.signalCode != null) {
@@ -660,7 +663,8 @@ async function waitForCdpReady(port, child, assertActive, timeoutMs = 8000) {
         };
       });
     }
-    throw new Error(`Timed out waiting for Google Chrome CDP on 127.0.0.1:${port}`);
+    const targetDesc = lastPort ? `127.0.0.1:${lastPort}` : `DevToolsActivePort in ${profileDir}`;
+    throw new Error(`Timed out waiting for Google Chrome CDP (${targetDesc})`);
   } finally {
     wakeSleep = null;
     detachChildListener(child, 'exit', onExit);
@@ -949,13 +953,13 @@ export function createBrowserDriver({
       const sizeArg = `--window-size=${rect.width},${rect.height}`;
 
       if (resolvedChromeInfo?.kind === 'wsl-windows-chrome') {
-        const port = await allocateLoopbackPort();
         assertLaunchActive(launchEpoch);
         const { linuxDir, winDir } = createTempProfileDir(`campus-cockpit-${side.toLowerCase()}-`);
         localProfileDir = linuxDir;
 
+        // Bug fixed: picking a port from Linux WSL2 conflicted with Windows Winsock (0x2740). Fix: pass --remote-debugging-port=0 so Windows Chrome picks its own free port and writes it to DevToolsActivePort.
         const args = [
-          `--remote-debugging-port=${port}`,
+          '--remote-debugging-port=0',
           `--user-data-dir=${winDir}`,
           '--no-first-run',
           '--no-default-browser-check',
@@ -970,7 +974,12 @@ export function createBrowserDriver({
         });
         assertLaunchActive(launchEpoch);
 
-        await waitForCdpReady(port, localChild, () => assertLaunchActive(launchEpoch), 8000);
+        const { port } = await waitForCdpReady({
+          profileDir: localProfileDir,
+          child: localChild,
+          assertActive: () => assertLaunchActive(launchEpoch),
+          timeoutMs: 10000,
+        });
         assertLaunchActive(launchEpoch);
 
         if (typeof pw.chromium?.connectOverCDP !== 'function') {

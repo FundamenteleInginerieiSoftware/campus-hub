@@ -3358,6 +3358,14 @@ describe('driver.mjs', () => {
 
     const fakeCdp = makeCdpPlaywright();
 
+    const resolveProfileDir = async (winOrPosixDir) => {
+      if (/^[A-Za-z]:\\/.test(winOrPosixDir)) {
+        const { stdout } = await promisify(execFile)('wslpath', ['-u', winOrPosixDir]);
+        return stdout.trim();
+      }
+      return winOrPosixDir;
+    };
+
     const driver = createBrowserDriver({
       getConfig: () => ({
         baseUrl: 'https://demo.example.com',
@@ -3371,14 +3379,20 @@ describe('driver.mjs', () => {
       detectWorkArea: () => ({ x: 0, y: 0, width: 1440, height: 900 }),
       loadPlaywright: async () => fakeCdp.pw,
       spawnChrome: (bin, args, opts) => {
-        const entry = { bin, args, opts, killed: false, exitHandlers: [] };
+        const entry = { bin, args, opts, killed: false, exitHandlers: [], mockPort: null };
         spawned.push(entry);
 
         const portArg = args.find((a) => a.startsWith('--remote-debugging-port='));
         if (portArg) {
-          const port = Number(portArg.split('=')[1]);
+          assert.equal(portArg, '--remote-debugging-port=0');
+          const userDataArg = args.find((a) => a.startsWith('--user-data-dir='));
+          assert.ok(userDataArg, 'Expected --user-data-dir arg for wsl-windows-chrome');
+          const rawProfileDir = userDataArg.slice('--user-data-dir='.length);
+
           const srv = http.createServer((req, res) => {
             if (req.url === '/json/version') {
+              const addr = srv.address();
+              const port = typeof addr === 'object' && addr ? addr.port : 0;
               res.writeHead(200, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ Browser: 'Chrome/131.0', webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/mock` }));
               return;
@@ -3386,7 +3400,23 @@ describe('driver.mjs', () => {
             res.writeHead(404);
             res.end();
           });
-          srv.listen(port, '127.0.0.1');
+          srv.listen(0, '127.0.0.1', async () => {
+            const addr = srv.address();
+            const mockPort = typeof addr === 'object' && addr ? addr.port : 0;
+            entry.mockPort = mockPort;
+            try {
+              const linuxProfileDir = await resolveProfileDir(rawProfileDir);
+              if (!entry.killed) {
+                await fs.writeFile(
+                  path.join(linuxProfileDir, 'DevToolsActivePort'),
+                  `${mockPort}\n/devtools/browser/mock\n`,
+                  'utf8',
+                );
+              }
+            } catch {
+              // Ignore if temp profile dir was already cleaned up during teardown.
+            }
+          });
           cdpServers.push(srv);
           entry.srv = srv;
         }
@@ -3428,6 +3458,7 @@ describe('driver.mjs', () => {
       assert.equal(spawnA.bin, '/mock/chrome.exe');
       assert.equal(spawnA.opts.cwd, '/mnt/c');
       assert.equal(spawnA.opts.stdio, 'ignore');
+      assert.ok(spawnA.args.includes('--remote-debugging-port=0'));
       assert.ok(spawnA.args.includes('--window-position=0,0'));
       assert.ok(spawnA.args.includes('--window-size=720,711'));
       assert.ok(spawnA.args.includes('--no-first-run'));
@@ -3436,12 +3467,15 @@ describe('driver.mjs', () => {
       assert.ok(spawnA.args.includes('about:blank'));
       assert.ok(spawnA.args.some((a) => a.startsWith('--user-data-dir=')));
 
+      assert.ok(spawnB.args.includes('--remote-debugging-port=0'));
       assert.ok(spawnB.args.includes('--window-position=720,0'));
       assert.ok(spawnB.args.includes('--window-size=720,711'));
       assert.notEqual(
         spawnA.args.find((a) => a.startsWith('--user-data-dir=')),
         spawnB.args.find((a) => a.startsWith('--user-data-dir=')),
       );
+      assert.equal(cdpConnections[0].endpointUrl, `http://127.0.0.1:${spawnA.mockPort}`);
+      assert.equal(cdpConnections[1].endpointUrl, `http://127.0.0.1:${spawnB.mockPort}`);
 
       assert.equal(fakeCdp.initScripts.length, 2);
 
@@ -3613,10 +3647,12 @@ describe('driver.mjs', () => {
 
     const spawned = [];
     const cdpServers = [];
+    const cdpEndpoints = [];
     let sideSeq = 0;
     const mockCdpPw = {
       chromium: {
-        async connectOverCDP() {
+        async connectOverCDP(endpointUrl) {
+          cdpEndpoints.push(endpointUrl);
           const side = sideSeq === 0 ? 'A' : 'B';
           sideSeq += 1;
           const page = {
@@ -3672,11 +3708,15 @@ describe('driver.mjs', () => {
       detectWorkArea: () => ({ x: 0, y: 0, width: 1440, height: 900 }),
       loadPlaywright: async () => mockCdpPw,
       spawnChrome: (bin, args) => {
-        const entry = { bin, args, killed: false, exitHandlers: [], errorHandlers: [], srv: null };
+        const entry = { bin, args, killed: false, exitHandlers: [], errorHandlers: [], srv: null, mockPort: null };
         spawned.push(entry);
         const portArg = args.find((a) => a.startsWith('--remote-debugging-port='));
         if (portArg) {
-          const port = Number(portArg.split('=')[1]);
+          assert.equal(portArg, '--remote-debugging-port=0');
+          const userDataArg = args.find((a) => a.startsWith('--user-data-dir='));
+          assert.ok(userDataArg, 'Expected --user-data-dir arg for wsl-windows-chrome');
+          const rawProfileDir = userDataArg.slice('--user-data-dir='.length);
+
           const srv = http.createServer((req, res) => {
             if (req.url === '/json/version') {
               res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -3686,7 +3726,23 @@ describe('driver.mjs', () => {
             res.writeHead(404);
             res.end();
           });
-          srv.listen(port, '127.0.0.1');
+          srv.listen(0, '127.0.0.1', async () => {
+            const addr = srv.address();
+            const mockPort = typeof addr === 'object' && addr ? addr.port : 0;
+            entry.mockPort = mockPort;
+            try {
+              const linuxProfileDir = await resolveLinuxProfileDir(rawProfileDir);
+              if (!entry.killed) {
+                await fs.writeFile(
+                  path.join(linuxProfileDir, 'DevToolsActivePort'),
+                  `${mockPort}\n/devtools/browser/mock\n`,
+                  'utf8',
+                );
+              }
+            } catch {
+              // Ignore if temp profile dir was already cleaned up during teardown.
+            }
+          });
           cdpServers.push(srv);
           entry.srv = srv;
         }
@@ -3710,6 +3766,10 @@ describe('driver.mjs', () => {
 
     try {
       await driver.launchWindows();
+      assert.deepEqual(cdpEndpoints, [
+        `http://127.0.0.1:${spawned[0].mockPort}`,
+        `http://127.0.0.1:${spawned[1].mockPort}`,
+      ]);
       // Port 80 dock URL must be accepted (new URL().port is "" for :80!)
       const port80Dock = await driver.openDockWindow('http://127.0.0.1:80/?dock=1');
       assert.equal(port80Dock.ok, true);
