@@ -2,8 +2,9 @@
 // Localhost Backend-for-Frontend (BFF) server for the Campus Hub Interactive Demo Presenter Cockpit.
 // Keeps all credentials and JWTs strictly inside Node memory while exposing a locked-down localhost UI.
 
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createDemoController } from './demo-cockpit/api.mjs';
 import { loadAutoConfig, maskEmail, sanitizeConfigForUi } from './demo-cockpit/config.mjs';
-import { createBrowserDriver } from './demo-cockpit/driver.mjs';
+import { createBrowserDriver, findGoogleChrome } from './demo-cockpit/driver.mjs';
 import { DEMO_STEPS, PLAN_B, VARIANTS, WHO_ANSWERS } from './demo-cockpit/steps.mjs';
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -307,8 +308,60 @@ function tryExecBrowser(cmd, args) {
   });
 }
 
-async function openUrlInBrowser(url) {
-  if (typeof url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) return;
+function trySpawnDetachedBrowser(cmd, args, spawnOpts = {}) {
+  return new Promise((resolve) => {
+    try {
+      const opts = {
+        detached: true,
+        stdio: 'ignore',
+        ...spawnOpts,
+      };
+      if (opts.cwd && !existsSync(opts.cwd)) {
+        delete opts.cwd;
+      }
+      const child = spawn(cmd, args, opts);
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          child.unref?.();
+          resolve(true);
+        }
+      }, 200);
+      timer.unref?.();
+      child.once('error', () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(false);
+        }
+      });
+      child.once('exit', (code) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(code === 0);
+        }
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+export async function openUrlInBrowser(
+  url,
+  { findChrome = findGoogleChrome, spawnBrowser = trySpawnDetachedBrowser, execBrowser = tryExecBrowser } = {},
+) {
+  if (typeof url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) return false;
+
+  const chrome = findChrome();
+  if (chrome?.kind === 'wsl-windows-chrome') {
+    if (await spawnBrowser(chrome.path, [url], { cwd: '/mnt/c' })) return true;
+  } else if (chrome?.kind === 'native-chrome' && process.platform !== 'darwin') {
+    if (await spawnBrowser(chrome.path, [url], {})) return true;
+  }
+
   const candidates =
     process.platform === 'darwin'
       ? [['open', [url]]]
@@ -321,8 +374,9 @@ async function openUrlInBrowser(url) {
           ];
 
   for (const [bin, args] of candidates) {
-    if (await tryExecBrowser(bin, args)) return;
+    if (await execBrowser(bin, args)) return true;
   }
+  return false;
 }
 
 export async function startCockpitServer(opts = {}) {
@@ -707,8 +761,25 @@ export async function startCockpitServer(opts = {}) {
     }
 
     if (pathname === '/api/driver/close') {
-      await driver.closeWindows();
+      if (body.keepDock !== undefined && typeof body.keepDock !== 'boolean') {
+        throw new HttpError(400, 'keepDock must be a boolean');
+      }
+      const keepDock = body.keepDock ?? false;
+      await driver.closeWindows({ includeDock: !keepDock });
       sendJson(res, 200, { driver: scrubDriverForUi(driver.getDriverStatus()), logs: getLogs() });
+      return;
+    }
+
+    if (pathname === '/api/driver/dock') {
+      const dockUrl = `http://127.0.0.1:${boundPort}/?dock=1`;
+      const result = scrubDriverResult(await driver.openDockWindow(dockUrl));
+      sendJson(res, 200, { result, driver: scrubDriverForUi(driver.getDriverStatus()), logs: getLogs() });
+      return;
+    }
+
+    if (pathname === '/api/driver/dock-close') {
+      const result = scrubDriverResult(await driver.closeDockWindow());
+      sendJson(res, 200, { result, driver: scrubDriverForUi(driver.getDriverStatus()), logs: getLogs() });
       return;
     }
 

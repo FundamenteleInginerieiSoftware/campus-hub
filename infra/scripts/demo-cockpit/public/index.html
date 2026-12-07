@@ -8,6 +8,53 @@
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
+    <section class="dock-bar" id="dock-bar" data-channel="A" aria-label="Compact presenter dock">
+      <div class="dock-row-1">
+        <div class="dock-identity">
+          <span class="dock-step-counter" id="dock-step-counter">Step 1/12</span>
+          <span class="channel-badge dock-channel-badge" id="dock-channel-badge" data-channel="A">Window A</span>
+          <h2 class="dock-step-title" id="dock-step-title">Loading cue sheet...</h2>
+          <span class="milestone-badge dock-milestone-badge" id="dock-milestone-badge" hidden></span>
+        </div>
+        <div class="dock-status-cluster">
+          <span class="status-pill dock-verdict-pill" id="dock-verdict-pill" data-tone="neutral">Checking</span>
+          <span class="dock-autocheckout-chip" id="dock-autocheckout-chip" hidden>
+            Checkout <span class="mono" id="dock-autocheckout-countdown">00:00</span>
+          </span>
+          <button type="button" class="btn btn-secondary btn-xs" id="dock-btn-windows">Launch</button>
+          <button type="button" class="btn btn-quiet btn-xs" id="dock-btn-reset">Reset</button>
+          <button type="button" class="btn btn-quiet btn-xs" id="dock-btn-full-view">Full view</button>
+          <a
+            class="btn btn-quiet btn-xs dock-quiet-link"
+            id="dock-link-full-tab"
+            href="/"
+            target="_blank"
+            rel="noopener noreferrer"
+            hidden
+          >
+            Open full tab
+          </a>
+        </div>
+      </div>
+
+      <div class="dock-row-2">
+        <div class="dock-cue-col">
+          <p class="dock-say" id="dock-say"></p>
+          <div class="dock-status-line" id="dock-status-line" data-tone="neutral" aria-live="polite"></div>
+        </div>
+        <div class="dock-controls-col">
+          <div class="dock-action-buttons">
+            <button type="button" class="btn btn-channel btn-sm" id="dock-btn-drive" data-channel="A">
+              Drive step (D)
+            </button>
+            <button type="button" class="btn btn-quiet btn-sm" id="dock-btn-prev">Prev</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="dock-btn-next">Next</button>
+          </div>
+          <div class="dock-step-strip" id="dock-step-strip" role="group" aria-label="Demo steps"></div>
+        </div>
+      </div>
+    </section>
+
     <div class="cockpit-shell" id="cockpit-shell">
       <header class="instrument-strip" aria-label="Demo controls">
         <div class="instrument-brand">
@@ -39,6 +86,8 @@
             <button type="button" class="btn btn-primary" id="btn-prep">Prepare demo</button>
             <button type="button" class="btn btn-secondary" id="btn-reset">Reset demo</button>
             <button type="button" class="btn btn-secondary" id="btn-windows">Launch windows</button>
+            <button type="button" class="btn btn-secondary" id="btn-pop-dock">Dock strip</button>
+            <button type="button" class="btn btn-quiet" id="btn-toggle-dock" aria-pressed="false">Compact view</button>
             <button type="button" class="btn btn-quiet" id="btn-refresh">Refresh</button>
           </div>
         </div>

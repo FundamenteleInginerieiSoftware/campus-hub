@@ -150,6 +150,7 @@ Each PR I push comes with one numbered note here (`NN-topic.md`). Every note sta
 | 122 | [122-weekly-fold-progress-wiki-6-dec.md](122-weekly-fold-progress-wiki-6-dec.md) | Nightly fold of 18 status notes (`#529–#546`) into `docs/status.md` and `docs/whats-left.md`, plus calibrated refresh of `PROGRESS.md`, 5 `progress-*.svg` pictures, and `README.md` to `3cc10f87` (407 PRs, 871 reviews, 1,684 JUnit + 100 Vitest tests); auto-syncs the GitHub Wiki | #547 |
 | 123 | [123-readme-presentation-frontpage.md](123-readme-presentation-frontpage.md) | Rewrote root `README.md` (300 → 141 lines) into a concise presentation front page deferring Week 1 onboarding to `CONTRIBUTING.md`/`AGENTS.md` and technical deep dives to the GitHub Wiki / `PROGRESS.md` | #548 |
 | 124 | [124-demo-cockpit.md](124-demo-cockpit.md) | `infra/scripts/demo-cockpit.mjs`: local web Presenter Cockpit (`http://127.0.0.1:4321`) with auto-loaded AWS/local config, one-click prep/auto-checkout/reset/seed/variants, 12-step live verification, and optional Playwright dual-window driver (64/64 tests) | #551 |
+| 125 | [125-demo-cockpit-chrome-dock.md](125-demo-cockpit-chrome-dock.md) | Demo cockpit Chrome & Dock upgrade: real Google Chrome over loopback CDP with isolated temp profiles, single-screen `WorkingArea` tiling (`720×711` A/B + `1440×189` `?dock=1` bottom strip), and `SIGINT`/race/focus hardening (74/74 tests) | #552 |
 
 **Team docs:**
 - [PROGRESS.md](../../PROGRESS.md): what each of us has done, ownership map, timeline and contribution visuals
