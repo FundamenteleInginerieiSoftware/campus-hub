@@ -1,4 +1,4 @@
-# Campus Equipment & Incident Hub
+# Campus Equipment & Incident Hub - https://d1ohl7dkgmammi.cloudfront.net/
 
 **Campus Equipment & Incident Hub** is a full-stack university lab management platform where students reserve shared equipment by time slot and report damaged gear with photos. When an asset breaks or is retired, an event-driven auto-reassignment engine shifts affected future bookings to an available substitute (or safely cancels them) and notifies students in real time.
 
